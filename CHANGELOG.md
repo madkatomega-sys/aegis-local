@@ -51,6 +51,12 @@ All notable changes to this project are recorded here. The format follows
   GUIDE §8 now says how to give the app that environment, and what's still missing under 2.x:
   OpenCode 2.x doesn't load the Aegis plugins. The investigation and a draft upstream report are
   in `docs/validation/opencode2-service-2026-11-27-windows11/`.
+- `opencode --web`: after a canceled sign-in, the Reload button on Chrome's error page was refused as
+  cross-site, and so was every refresh after it, until the browser was closed. Those requests are
+  still refused, but a refused page load now shows a page with a link to the sign-in. The page
+  can't be framed and doesn't redirect.
+- `opencode --web`: the proxy reads a refused request's body, within limits, before it closes the
+  connection. On Windows the client could get a reset instead of the 403.
 
 ### Security
 

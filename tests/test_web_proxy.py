@@ -281,3 +281,87 @@ def test_the_proxy_only_listens_on_loopback(proxied):
     with socket.socket() as s:
         s.settimeout(1)
         assert s.connect_ex((lan, port)) != 0
+
+
+# -- what a refused client gets -----------------------------------------------------------------
+
+NAVIGATE = {"sec_fetch_site": "cross-site", "sec_fetch_mode": "navigate", "sec_fetch_dest": "document"}
+
+
+def test_a_refused_page_load_offers_a_way_to_sign_in(proxied):
+    """The Reload button on Chrome's error page, after a canceled sign-in: refused, but not a dead end."""
+    port, _ = proxied
+    status, got, body = call(port, **NAVIGATE)
+    assert status == 403 and b"a cross-site request isn" in body
+    assert got["Content-Type"].startswith("text/html")
+    assert b'<a href="/">' in body
+    assert "Www-Authenticate" not in {k.title() for k in got} and "Location" not in got
+    assert b"http-equiv" not in body and b"<script" not in body  # it must not move on by itself
+    assert got["X-Frame-Options"] == "DENY" and "frame-ancestors 'none'" in got["Content-Security-Policy"]
+    assert FakeOpenCode.seen == []
+
+
+def test_a_refused_page_load_stays_refused_with_the_password(proxied):
+    port, _ = proxied
+    assert call(port, path="/session", authorization="Basic c2VjcmV0", **NAVIGATE)[0] == 403
+    assert FakeOpenCode.seen == []
+
+
+def test_following_the_link_is_an_ordinary_request(proxied):
+    port, _ = proxied
+    link = {"sec_fetch_site": "same-origin", "sec_fetch_mode": "navigate", "sec_fetch_dest": "document"}
+    assert call(port, referer=f"http://127.0.0.1:{port}/", **link)[0] == 200
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"method": "POST", "body": b"{}", "content_type": "application/json"},
+        {"sec_fetch_dest": "iframe"},
+        {"sec_fetch_mode": "no-cors", "sec_fetch_dest": "script"},
+        {"host": "evil.example:4096"},
+    ],
+)
+def test_other_refusals_are_plain_text(proxied, change):
+    port, _ = proxied
+    status, got, body = call(port, **{**NAVIGATE, **change})
+    assert status == 403 and got["Content-Type"].startswith("text/plain") and b"<a" not in body
+    assert FakeOpenCode.seen == []
+
+
+def test_the_refusal_page_escapes_what_it_repeats(proxied):
+    port, _ = proxied
+    _, _, body = call(port, origin="http://<b>x</b>", **NAVIGATE)
+    assert b"<b>" not in body and b"&lt;b&gt;" in body
+
+
+def test_a_refusal_arrives_when_the_body_comes_late(proxied):
+    """Closing without reading the body resets the connection, and the 403 can be lost with it."""
+    port, _ = proxied
+    with socket.create_connection(("127.0.0.1", port), timeout=5) as s:
+        s.sendall(
+            f"POST /session HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nOrigin: http://attacker.example\r\n"
+            "Content-Type: text/plain\r\nContent-Length: 200000\r\n\r\n".encode()
+        )
+        time.sleep(0.3)
+        for _ in range(4):
+            s.sendall(b"x" * 50000)
+            time.sleep(0.05)
+        reply = b""
+        while data := s.recv(4096):
+            reply += data
+    assert reply.startswith(b"HTTP/1.0 403") and b"attacker.example" in reply
+    assert FakeOpenCode.seen == []
+
+
+def test_a_refused_client_cannot_hold_the_connection(proxied, monkeypatch):
+    monkeypatch.setattr(aegis_web, "DRAIN_SECONDS", 0.5)
+    port, _ = proxied
+    with socket.create_connection(("127.0.0.1", port), timeout=5) as s:
+        s.sendall(b"POST / HTTP/1.1\r\nHost: evil.example\r\nContent-Length: 999999999\r\n\r\n")
+        started = time.monotonic()
+        with pytest.raises(OSError):  # noqa: PT011 - reset or aborted, by platform
+            while time.monotonic() - started < 4:
+                s.sendall(b"x")
+                time.sleep(0.05)
+        assert time.monotonic() - started < 3

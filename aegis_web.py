@@ -18,15 +18,22 @@ terminal), tunnelled both ways. OpenCode itself listens on another loopback port
 caches the password for the proxy's origin only, so a page reaching OpenCode's port directly
 carries no password and gets a 401.
 
+A refused page load gets a small page with a link to the start page. After a canceled sign-in,
+Chrome shows its own error page; that page's Reload button sends a cross-site request, and so does
+every refresh after it. Without a way on, the user would be locked out. Nothing is let through:
+following the link is a new request from this origin, checked like any other.
+
 Standard library only.
 """
 
 from __future__ import annotations
 
 import contextlib
+import html
 import http.client
 import socket
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
 
@@ -35,6 +42,9 @@ STATE_CHANGING = {"POST", "PUT", "PATCH", "DELETE"}
 # Hop-by-hop headers (RFC 9110 7.6.1) are about one connection, so they aren't passed on.
 HOP_BY_HOP = {"connection", "keep-alive", "proxy-connection", "te", "trailer", "transfer-encoding", "upgrade"}
 CHUNK = 64 * 1024
+# How long, and how much, to read of a request that was refused before its body was read.
+DRAIN_SECONDS = 2.0
+DRAIN_BYTES = 1024 * 1024
 
 
 def allowed_hosts(port: int) -> set[str]:
@@ -76,6 +86,16 @@ def refusal(method: str, headers: dict[str, str], port: int) -> str | None:
     return None
 
 
+def is_page_load(method: str, headers: dict[str, str], port: int) -> bool:
+    """A browser tab loading a page from this server's own address (not a frame, script or fetch)."""
+    return (
+        method == "GET"
+        and headers.get("host", "").strip().lower() in allowed_hosts(port)
+        and headers.get("sec-fetch-mode", "").strip().lower() == "navigate"
+        and headers.get("sec-fetch-dest", "").strip().lower() == "document"
+    )
+
+
 def free_port() -> int:
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
@@ -95,12 +115,43 @@ class _Handler(BaseHTTPRequestHandler):
         return {k.lower(): v for k, v in self.headers.items()}
 
     def _refuse(self, reason: str) -> None:
-        body = f"Aegis refused this request: {reason}\n".encode()
+        text, kind = f"Aegis refused this request: {reason}\n", "text/plain"
+        if is_page_load(self.command, self._headers(), self.server.public_port):
+            # A link, never a redirect: the next request has to come from the user, on this page.
+            kind = "text/html"
+            text = (
+                "<!doctype html><meta charset=utf-8><title>Aegis refused this request</title>"
+                f"<p>{html.escape(text)}</p>"
+                "<p>This can happen when you reload after canceling the sign-in, or come from another site.</p>"
+                '<p><a href="/">Go to sign-in</a></p>\n'
+            )
+        body = text.encode()
         self.send_response(403)
-        self.send_header("Content-Type", "text/plain; charset=utf-8")
+        self.send_header("Content-Type", f"{kind}; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header(
+            "Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+        )
+        self.send_header("Cache-Control", "no-store")
         self.end_headers()
-        self.wfile.write(body)
+        with contextlib.suppress(OSError):
+            self.wfile.write(body)
+        self._drain()
+
+    def _drain(self) -> None:
+        """Read what the client is still sending, within limits. Closing a connection with unread
+        data resets it, and the client can lose the answer it was just sent."""
+        deadline, left = time.monotonic() + DRAIN_SECONDS, DRAIN_BYTES
+        with contextlib.suppress(OSError):
+            self.connection.shutdown(socket.SHUT_WR)
+            while left > 0 and (wait := deadline - time.monotonic()) > 0:
+                self.connection.settimeout(wait)
+                data = self.connection.recv(min(CHUNK, left))
+                if not data:
+                    break
+                left -= len(data)
 
     def _handle(self) -> None:
         headers = self._headers()
@@ -119,6 +170,7 @@ class _Handler(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length") or 0)
         if self.headers.get("Transfer-Encoding"):
             self.send_error(411, "send a Content-Length")
+            self._drain()
             return
         body = self.rfile.read(length) if length else None
         upstream = http.client.HTTPConnection("127.0.0.1", self.server.upstream_port, timeout=None)
