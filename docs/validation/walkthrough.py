@@ -15,6 +15,7 @@ from __future__ import annotations
 import argparse
 import os
 import re
+import shutil
 import socket
 import statistics
 import subprocess
@@ -70,12 +71,11 @@ def tier_speeds() -> None:
             )
         else:
             log(f"  {tier}: no generation lines found")
-    used = subprocess.run(
-        ["nvidia-smi", "--query-gpu=memory.used,memory.total", "--format=csv,noheader"],
-        capture_output=True,
-        text=True,
-        check=False,
-    ).stdout.strip()
+    query = ["nvidia-smi", "--query-gpu=memory.used,memory.total", "--format=csv,noheader"]
+    if shutil.which(query[0]):
+        used = subprocess.run(query, capture_output=True, text=True, check=False).stdout.strip()
+    else:
+        used = "unknown (nvidia-smi not found)"
     log(f"  GPU memory in use with both tiers loaded: {used}")
 
 
@@ -231,6 +231,8 @@ def main() -> int:
         time.sleep(3)
         still = [p for p in (4000, 4100, 8080, 8081) if aegis.port_in_use("127.0.0.1", p)]
         smoke.check("all ports closed after down", not still, str(still))
+        # Also when a check crashed: the transcript up to there is what explains it.
+        Path(args.out).write_text("\n".join(OUT) + "\n", encoding="utf-8")
 
     log(
         f"\n{len(smoke.FAILURES)} failure(s): {smoke.FAILURES}" if smoke.FAILURES else "\nall walkthrough checks passed"
