@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from pathlib import Path
 from typing import Any
@@ -65,7 +66,7 @@ def chat(client: TestClient, model: str, **extra):
 def test_models_lists_aliases(router):
     client, _ = router
     ids = {m["id"] for m in client.get("/v1/models").json()["data"]}
-    assert ids == {"aegis-reasoner", "aegis-fast", "aegis-extractor"}
+    assert ids == {"aegis-reasoner", "aegis-summary", "aegis-fast", "aegis-extractor"}
 
 
 def test_alias_routes_and_caps_tokens(router):
@@ -127,3 +128,47 @@ def test_status_reports_tier_health(router):
     client, _ = router
     status = client.get("/status").json()
     assert status["tiers"]["tier0"]["healthy"] and status["tiers"]["tier1"]["healthy"]
+
+
+# -- a client that leaves ------------------------------------------------------------------------
+
+
+class Leaver:
+    """A request whose client leaves after `looks` checks."""
+
+    def __init__(self, looks: int) -> None:
+        self.looks = looks
+
+    async def is_disconnected(self) -> bool:
+        self.looks -= 1
+        return self.looks < 0
+
+
+def test_work_nobody_waits_for_is_stopped(monkeypatch):
+    """It went on for 62 s after the client left, with the tier's only slot."""
+    monkeypatch.setattr(router_module, "GONE_SECONDS", 0.01)
+    state = {}
+
+    async def slow():
+        try:
+            await asyncio.sleep(30)
+        except asyncio.CancelledError:
+            state["stopped"] = True
+            raise
+
+    async def run():
+        result = await router_module.unless_gone(Leaver(2), slow())
+        await asyncio.sleep(0)
+        return result
+
+    assert asyncio.run(run()) is None and state == {"stopped": True}
+
+
+def test_work_someone_waits_for_is_finished(monkeypatch):
+    monkeypatch.setattr(router_module, "GONE_SECONDS", 0.01)
+
+    async def quick():
+        await asyncio.sleep(0.05)
+        return "done"
+
+    assert asyncio.run(router_module.unless_gone(Leaver(10**6), quick())) == "done"

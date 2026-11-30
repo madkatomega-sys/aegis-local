@@ -213,8 +213,8 @@ def test_opencode_config_points_at_loopback(repo_root):
     config = json.loads((repo_root / "config" / "opencode.json").read_text(encoding="utf-8"))
     assert config["provider"]["aegis"]["options"]["baseURL"].startswith("http://127.0.0.1:")
     assert config["mcp"]["aegis"]["url"].startswith("http://127.0.0.1:")
-    for agent in config["agent"].values():
-        if agent.get("disable"):
+    for name, agent in config["agent"].items():
+        if agent.get("disable") or name == "compaction":  # OpenCode's own, with its own prompt
             continue
         prompt = agent["prompt"].removeprefix("{file:").removesuffix("}")
         assert (repo_root / "config" / prompt).is_file()
@@ -230,6 +230,7 @@ def test_opencode_host_tools_and_builtin_agents_are_off(repo_root):
     assert set(config["permission"].values()) == {"deny"}
     for builtin in ("build", "plan", "general", "explore"):
         assert config["agent"][builtin] == {"disable": True}
+    assert set(config["agent"]["compaction"]) == {"model"}  # only its model: OpenCode gives it no tools
     assert config["enabled_providers"] == ["aegis"]
     assert config["default_agent"] == "planner"
     # Only the planner may delegate, and only to the verifier.
@@ -411,3 +412,48 @@ def test_sees_no_gpu(monkeypatch, output, expected):
     done = aegis.subprocess.CompletedProcess([], 0, output, "")
     monkeypatch.setattr(aegis.subprocess, "run", lambda *a, **k: done)
     assert aegis.sees_no_gpu("llama-server") is expected
+
+
+# -- context limits --------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("name", aegis.list_profiles())
+def test_opencode_is_told_what_the_profile_holds(name):
+    """Without limits OpenCode never summarizes a long chat, and it ends in an overflow error."""
+    profile = aegis.load_profile(name)
+    models = aegis.context_limits(profile)["provider"]["aegis"]["models"]
+    for model, tier in (("aegis-reasoner", "tier1"), ("aegis-summary", "tier1"), ("aegis-fast", "tier0")):
+        assert models[model]["limit"]["context"] == profile["tiers"][tier]["ctx"]
+        assert 0 < models[model]["limit"]["output"] <= profile["tiers"][tier]["ctx"] // 4
+
+
+def test_the_default_limits_fit_every_profile(repo_root):
+    import json
+
+    config = json.loads((repo_root / "config" / "opencode.json").read_text(encoding="utf-8"))
+    for model, tier in (("aegis-reasoner", "tier1"), ("aegis-summary", "tier1"), ("aegis-fast", "tier0")):
+        limit = config["provider"]["aegis"]["models"][model]["limit"]
+        smallest = min(aegis.load_profile(n)["tiers"][tier]["ctx"] for n in aegis.list_profiles())
+        assert 0 < limit["context"] <= smallest and 0 < limit["output"] < limit["context"]
+    assert config["compaction"]["auto"] is True
+    assert config["agent"]["compaction"]["model"] == "aegis/aegis-summary"
+
+
+def test_the_launcher_passes_the_limits():
+    import json
+
+    env = aegis.opencode_env("token", aegis.load_profile("nvidia-12gb"))
+    content = json.loads(env["OPENCODE_CONFIG_CONTENT"])
+    assert content["provider"]["aegis"]["models"]["aegis-reasoner"]["limit"] == {"context": 32768, "output": 8192}
+    assert set(content) == {"provider"} and set(content["provider"]) == {"aegis"}  # nothing but limits
+    assert "OPENCODE_CONFIG_CONTENT" not in aegis.opencode_env("token")
+
+
+def test_each_tier_takes_one_request_at_a_time():
+    """With shared slots, 26,731 and 7,345 tokens at once overflowed a 32,768 context, and both failed."""
+    assert aegis.slot_args({"extra_args": ["--jinja"]}) == ["--parallel", "1"]
+    for own in (["--parallel", "2"], ["-np", "2"], ["--parallel=2"]):
+        assert aegis.slot_args({"extra_args": own}) == []
+    for name in aegis.list_profiles():
+        for tier in aegis.TIERS:
+            assert aegis.slot_args(aegis.load_profile(name)["tiers"][tier]) == ["--parallel", "1"], (name, tier)

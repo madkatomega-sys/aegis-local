@@ -599,6 +599,15 @@ def pid_alive(pid: int) -> bool:
     return True
 
 
+def slot_args(spec: dict[str, Any]) -> list[str]:
+    """One request at a time, unless the profile says otherwise.
+
+    llama-server's default is several slots that share the context, so two requests that each fit could
+    overflow it together, and both failed. With one slot the second waits, and each has all of it."""
+    given = {str(a).split("=")[0] for a in spec.get("extra_args", [])}
+    return [] if given & {"-np", "--parallel"} else ["--parallel", "1"]
+
+
 def start_tier(binary: str, tier: str, spec: dict[str, Any], model: str, host: str) -> subprocess.Popen[bytes]:
     RUN.mkdir(parents=True, exist_ok=True)
     LOGS.mkdir(parents=True, exist_ok=True)
@@ -614,6 +623,7 @@ def start_tier(binary: str, tier: str, spec: dict[str, Any], model: str, host: s
         host,
         "--port",
         str(spec["port"]),
+        *slot_args(spec),
         *[str(a) for a in spec.get("extra_args", [])],
     ]
     log = (LOGS / f"{tier}.log").open("ab")
@@ -965,7 +975,22 @@ def cmd_workspace(args: argparse.Namespace) -> int:
     return 0
 
 
-def opencode_env(token: str) -> dict[str, str]:
+def context_limits(profile: dict[str, Any]) -> dict[str, Any]:
+    """How much each tier of this profile holds, as OpenCode config.
+
+    OpenCode summarizes a chat before it outgrows `context` less `output`. Without limits it waits for an
+    error, and by then the summary request may not fit either. config/opencode.json has limits that are
+    safe on every profile, for an OpenCode started by hand."""
+
+    def limit(tier: str) -> dict[str, int]:
+        ctx = int(profile["tiers"][tier]["ctx"])
+        return {"context": ctx, "output": min(8192, ctx // 4)}
+
+    models = {"aegis-reasoner": "tier1", "aegis-summary": "tier1", "aegis-fast": "tier0"}
+    return {"provider": {"aegis": {"models": {m: {"limit": limit(t)} for m, t in models.items()}}}}
+
+
+def opencode_env(token: str, profile: dict[str, Any] | None = None) -> dict[str, str]:
     """What OpenCode needs to use the harness: the config, the plugin folder, and the client token.
 
     OPENCODE_CONFIG_DIR loads the plugins in .opencode/plugins, including aegis-chat.ts, which tags
@@ -974,6 +999,7 @@ def opencode_env(token: str) -> dict[str, str]:
         "OPENCODE_CONFIG": str(ROOT / "config" / "opencode.json"),
         "OPENCODE_CONFIG_DIR": str(ROOT / ".opencode"),
         "AEGIS_CLIENT_TOKEN": token,
+        **({"OPENCODE_CONFIG_CONTENT": json.dumps(context_limits(profile))} if profile else {}),
     }
 
 
@@ -984,7 +1010,8 @@ def opencode_version(binary: str) -> str:
 
 def cmd_opencode(args: argparse.Namespace) -> int:
     binary = shutil.which("opencode") or die("opencode not found; install it with `npm install -g opencode-ai@1.19.5`")
-    env = {**os.environ, **opencode_env(ensure_tokens()["AEGIS_CLIENT_TOKEN"])}
+    name = running_profile() or settings().get("AEGIS_PROFILE")
+    env = {**os.environ, **opencode_env(ensure_tokens()["AEGIS_CLIENT_TOKEN"], load_profile(name) if name else None)}
     if not args.web:
         return subprocess.call([binary, *([args.project] if args.project else [])], env=env)
 

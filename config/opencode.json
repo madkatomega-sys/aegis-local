@@ -8,8 +8,9 @@
         "baseURL": "http://127.0.0.1:4000/v1"
       },
       "models": {
-        "aegis-reasoner": { "name": "Aegis reasoner (tier 1)" },
-        "aegis-fast": { "name": "Aegis fast (tier 0)" }
+        "aegis-reasoner": { "name": "Aegis reasoner (tier 1)", "limit": { "context": 16384, "output": 4096 } },
+        "aegis-summary": { "name": "Aegis summary (tier 1)", "limit": { "context": 16384, "output": 4096 } },
+        "aegis-fast": { "name": "Aegis fast (tier 0)", "limit": { "context": 16384, "output": 4096 } }
       }
     }
   },
@@ -17,6 +18,7 @@
   "model": "aegis/aegis-reasoner",
   "small_model": "aegis/aegis-fast",
   "default_agent": "planner",
+  "compaction": { "auto": true, "prune": true },
   "mcp": {
     "aegis": {
       "type": "remote",
@@ -62,6 +64,7 @@
     "plan": { "disable": true },
     "general": { "disable": true },
     "explore": { "disable": true },
+    "compaction": { "model": "aegis/aegis-summary" },
     "planner": {
       "description": "Read-only architect. Investigates, plans, and delegates verification. Never writes.",
       "mode": "primary",

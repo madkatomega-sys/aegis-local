@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
+from collections.abc import Coroutine
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Any
 
 import httpx
 import yaml
@@ -76,6 +79,23 @@ async def models(request: Request) -> dict:
     }
 
 
+GONE_SECONDS = 0.5  # how often to look whether the client is still there
+
+
+async def unless_gone(request: Request, work: Coroutine[Any, Any, httpx.Response]) -> httpx.Response | None:
+    """The result of `work`, or None if the client left first, and then the work is stopped.
+
+    A tier takes one request at a time, so one that nobody is waiting for would hold up the rest."""
+    task = asyncio.ensure_future(work)
+    try:
+        while not (await asyncio.wait({task}, timeout=GONE_SECONDS))[0]:
+            if await request.is_disconnected():
+                return None
+        return task.result()
+    finally:
+        task.cancel()
+
+
 @app.post("/v1/chat/completions")
 async def chat_completions(request: Request):
     config: RouterConfig = request.app.state.config
@@ -100,9 +120,11 @@ async def chat_completions(request: Request):
     if payload.get("stream"):
         upstream_req = client.build_request("POST", url, json=payload)
         try:
-            upstream = await client.send(upstream_req, stream=True)
+            upstream = await unless_gone(request, client.send(upstream_req, stream=True))
         except httpx.HTTPError as exc:
             return error(f"{route.tier.name} unavailable: {exc}", 502)
+        if upstream is None:
+            return error("the client left", 499)
 
         async def relay():
             try:
@@ -119,9 +141,11 @@ async def chat_completions(request: Request):
         )
 
     try:
-        upstream = await client.post(url, json=payload)
+        upstream = await unless_gone(request, client.post(url, json=payload))
     except httpx.HTTPError as exc:
         return error(f"{route.tier.name} unavailable: {exc}", 502)
+    if upstream is None:
+        return error("the client left", 499)
     try:
         data = upstream.json()
     except ValueError:
