@@ -457,6 +457,8 @@ def test_each_tier_takes_one_request_at_a_time():
     for name in aegis.list_profiles():
         for tier in aegis.TIERS:
             assert aegis.slot_args(aegis.load_profile(name)["tiers"][tier]) == ["--parallel", "1"], (name, tier)
+
+
 # -- web sources -----------------------------------------------------------------------------
 
 
@@ -487,7 +489,7 @@ def test_only_the_researcher_is_offered_the_web_and_nothing_private(repo_root):
 
     agents = json.loads((repo_root / "config" / "opencode.json").read_text(encoding="utf-8"))["agent"]
     for name, agent in agents.items():
-        if agent.get("disable"):
+        if agent.get("disable") or name == "compaction":  # a summary, with no tools at all
             continue
         tools = agent["tools"]
         assert tools.get("aegis_web__*", tools.get("aegis_*")) is (name == "researcher"), name

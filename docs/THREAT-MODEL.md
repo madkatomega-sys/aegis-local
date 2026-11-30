@@ -40,6 +40,10 @@ triggers. (The sandbox limits the damage such weights could do, but detecting th
 | LAN exposure | All ports bound to `127.0.0.1` (or the container bridge on Linux; not yet verified on real Linux hardware, see the known limitations) | Compose, `aegis.py` |
 | Wrong math or physics | Numeric and symbolic answers come from SymPy, pint, SciPy | `math-physics-mcp` |
 | Wrong code | Changes judged by exit codes of tests, type checks, linters | `code-worker` |
+| Web content reaching the model, or the model reaching the web, uncontrolled | Off by default. A fixed source list; the model never supplies a URL; every web call waits for approval and shows its query; output is quarantined and taints the chat | Guard, `web-reader` |
+| Private data leaving through a search or a URL | Web calls are always held. After one, reading code, notes or GitHub waits too. A GitHub search waits once the chat has read both private data and untrusted content. A page is opened by the ID of an earlier result | Guard policy (`private`, `outbound`, `isolates`) |
+| A web request aimed at this machine or its network | The container that parses pages has no route out. Its gateway connects only to listed hosts on public addresses, to the address it checked, and parses nothing. Its container can't reach private ranges or the host, whatever its code does, and drops all privileges before it serves | `web-egress`, `netblock.py` |
+| Untrusted text that forges chat control tokens | Quarantine breaks such text apart before and after the extractor | Guard |
 | Invented citations | Quotes checked byte for byte against hashed source chunks | `writing-auditor` |
 | Bypass through the IDE | Enforcement never depends on OpenCode, its plugins, or agent prompts. Every OpenCode tool that reaches the host, the web, or another agent is turned off (edit, shell, web, file reading and search, skills, delegation to OpenCode's built-in agents), and only the local models are listed; checked on OpenCode 1.19.5 and 2.3.0 by capturing the tools each agent is offered. OpenCode 2.x's code-mode `execute` tool can call OpenCode's own tools, which the permission rules don't cover; one of them, `worktree_create`, ran `git` on the host. Those tools are turned off by name. `fetch` inside code mode is the `webfetch` permission, which stays denied. Both were checked on 2.3.0 by asking the agents to reach around them ([W8](validation/opencode2-plugins-2026-11-27-windows11/README.md#what-code-mode-can-reach)) | Design rule, `config/opencode.json` |
 | Sandboxed code calling the guard | `/mcp` requires a client token and `/admin` a separate admin token; sandboxes hold neither | Guard, `aegis.py` |
@@ -100,6 +104,14 @@ triggers. (The sandbox limits the damage such weights could do, but detecting th
   closed.
 - **The extractor is a model.** Quarantine reduces injection risk; it doesn't remove it. A
   crafted payload could still shape the extracted fields. Approvals are the backstop.
+- **A page can shape its own summary.** In the [injection tests](validation/web-sources-2026-11-30-windows11/README.md), 1 of 8 new
+  pages dictated it. Facts were kept, and it can't act, but it can mislead.
+- **Chat control text in trusted content isn't broken apart.** Workspace files and test output are passed
+  on as they are, and llama-server reads text such as `<|im_start|>` in them as a control token.
+- **The guard can't see what you type.** A private detail pasted into a fresh chat can end up in a web
+  query. That is why every query waits; read it before you approve it.
+- **An approval to open a page shows a result's number,** not its title or address.
+- **Whoever runs a source sees the query,** your IP address, and the contact, if you set one.
 - **Approvals rely on the user reading them.** `aegis approve` shows the tool, arguments, and
   taint sources. Approving blindly defeats the gate.
 - **Prose can be wrong without a citation.** The writing auditor flags unsupported claims; it
