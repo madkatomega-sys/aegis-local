@@ -447,3 +447,13 @@ def test_the_launcher_passes_the_limits():
     assert content["provider"]["aegis"]["models"]["aegis-reasoner"]["limit"] == {"context": 32768, "output": 8192}
     assert set(content) == {"provider"} and set(content["provider"]) == {"aegis"}  # nothing but limits
     assert "OPENCODE_CONFIG_CONTENT" not in aegis.opencode_env("token")
+
+
+def test_each_tier_takes_one_request_at_a_time():
+    """With shared slots, 26,731 and 7,345 tokens at once overflowed a 32,768 context, and both failed."""
+    assert aegis.slot_args({"extra_args": ["--jinja"]}) == ["--parallel", "1"]
+    for own in (["--parallel", "2"], ["-np", "2"], ["--parallel=2"]):
+        assert aegis.slot_args({"extra_args": own}) == []
+    for name in aegis.list_profiles():
+        for tier in aegis.TIERS:
+            assert aegis.slot_args(aegis.load_profile(name)["tiers"][tier]) == ["--parallel", "1"], (name, tier)

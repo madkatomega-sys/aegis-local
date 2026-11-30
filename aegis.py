@@ -599,6 +599,15 @@ def pid_alive(pid: int) -> bool:
     return True
 
 
+def slot_args(spec: dict[str, Any]) -> list[str]:
+    """One request at a time, unless the profile says otherwise.
+
+    llama-server's default is several slots that share the context, so two requests that each fit could
+    overflow it together, and both failed. With one slot the second waits, and each has all of it."""
+    given = {str(a).split("=")[0] for a in spec.get("extra_args", [])}
+    return [] if given & {"-np", "--parallel"} else ["--parallel", "1"]
+
+
 def start_tier(binary: str, tier: str, spec: dict[str, Any], model: str, host: str) -> subprocess.Popen[bytes]:
     RUN.mkdir(parents=True, exist_ok=True)
     LOGS.mkdir(parents=True, exist_ok=True)
@@ -614,6 +623,7 @@ def start_tier(binary: str, tier: str, spec: dict[str, Any], model: str, host: s
         host,
         "--port",
         str(spec["port"]),
+        *slot_args(spec),
         *[str(a) for a in spec.get("extra_args", [])],
     ]
     log = (LOGS / f"{tier}.log").open("ab")
