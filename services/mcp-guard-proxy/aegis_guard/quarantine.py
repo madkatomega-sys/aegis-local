@@ -39,13 +39,13 @@ def content_to_text(content: list[dict[str, Any]]) -> str:
     return "\n".join(parts)
 
 
-def build_extraction_request(tool: str, raw_text: str, config: TaintConfig) -> dict[str, Any]:
+def build_extraction_request(tool: str, raw_text: str, config: TaintConfig, alias: str | None = None) -> dict[str, Any]:
     truncated = raw_text[: config.max_input_chars]
     note = "" if len(raw_text) <= config.max_input_chars else f"\n[truncated from {len(raw_text)} characters]"
     # Neutralize marker spoofing inside the untrusted text.
     safe = truncated.replace(BEGIN, "[marker removed]").replace(END, "[marker removed]")
     return {
-        "model": config.extractor_alias,
+        "model": alias or config.extractor_alias,
         "temperature": 0,
         "messages": [
             {"role": "system", "content": EXTRACTOR_SYSTEM_PROMPT},

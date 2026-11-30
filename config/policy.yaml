@@ -32,10 +32,17 @@ approvals:
   # always       : hold every call until the user approves it
   # when_tainted : hold only after the session has read untrusted content
   # never        : don't hold (use for read-only tools)
+  # For outbound tools (see below) only:
+  # when_private : hold once the session has read your own data (the default for them)
+  # when_exposed : hold once it has read both your own data and untrusted content
   default_for_mutating: when_tainted
 
 # Tool rules. The first matching pattern wins. Tools that match no rule are denied and hidden.
 # Names are "<server>__<tool>" as the guard exposes them.
+#
+# private  : the tool returns your own data (code, notes, repositories)
+# outbound : the tool's arguments leave this machine, so they could carry that data out
+# isolates : once this tool is used, private tools in the session wait for approval
 tools:
   # Math and physics: pure computation, no side effects.
   - match: "math__*"
@@ -58,8 +65,10 @@ tools:
     progress: true
   - match: "code__run_check"
     mutating: true                    # runs code from the workspace
+    private: true
   - match: "code__*"
     mutating: false
+    private: true
 
   # Writing auditor.
   - match: "writing__index_vault"
@@ -68,6 +77,7 @@ tools:
     progress: true
   - match: "writing__*"
     mutating: false
+    private: true
 
   # GitHub: reads are allowed and tainted; writes always need approval; destructive calls are denied.
   - match: "github__delete_*"
@@ -89,7 +99,19 @@ tools:
     approval: always
   - match: "github__get_*"
     mutating: false
+    private: true                     # may be a private repository
   - match: "github__list_*"
     mutating: false
+    private: true
   - match: "github__search_*"
     mutating: false
+    private: true
+    outbound: true                    # a search query is free text
+    approval: when_exposed
+
+  # Web sources. Every query is held: the guard can't see what you typed or pasted into the chat,
+  # so only you can tell whether a query gives something away.
+  - match: "web__*"
+    outbound: true
+    approval: always
+    isolates: true

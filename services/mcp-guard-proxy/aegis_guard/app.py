@@ -122,10 +122,11 @@ async def _all_tools(app: FastAPI) -> list[dict[str, Any]]:
     return tools
 
 
-async def _quarantine(app: FastAPI, tool: str, source: str, result: dict[str, Any]) -> dict[str, Any]:
+async def _quarantine(app: FastAPI, tool: str, spec: ServerSpec, result: dict[str, Any]) -> dict[str, Any]:
     policy: Policy = app.state.policy
+    source = spec.name
     raw_text = content_to_text(result.get("content", []))
-    body = build_extraction_request(tool, raw_text, policy.taint)
+    body = build_extraction_request(tool, raw_text, policy.taint, spec.extractor)
     try:
         resp = await app.state.http.post(
             f"{app.state.router_url}/chat/completions", json=body, headers={"X-Aegis-Task": "extract"}
@@ -191,20 +192,31 @@ async def _call_tool(app: FastAPI, session_id: str, state: SessionState, params:
             "Summarize what you tried and what failed, and ask the user how to proceed."
         )
 
+    # Marked before the call, so a second call sent while this one runs is already judged by it.
+    rule = policy.rule_for(name)
+    state.taint.private |= rule is not None and rule.private
+    state.taint.isolated |= rule is not None and rule.isolates
     try:
         result = await upstream.call_tool(tool, arguments)
     except UpstreamError as exc:
         state.breaker.record_result(digest, ok=False)
+        if upstream.spec.trust is Trust.UNTRUSTED:
+            # The error's text can come from the server, so it gets no closer to the model than its output.
+            state.taint.mark(server)
+            record("error", reason=str(exc), ok=False)
+            return _tool_error(
+                f"[AEGIS] {name} failed. Its error text came from an untrusted source and is withheld; "
+                "the user can find it in the guard's ledger."
+            )
         record("error", reason=str(exc), ok=False)
         return _tool_error(f"[AEGIS] {exc}")
 
     ok = not result.get("isError", False)
-    rule = policy.rule_for(name)
     state.breaker.record_result(digest, ok=ok, progress=rule is not None and rule.progress)
     if upstream.spec.trust is Trust.UNTRUSTED:
         state.taint.mark(server)
         if policy.taint.quarantine:
-            result = await _quarantine(app, name, server, result)
+            result = await _quarantine(app, name, upstream.spec, result)
     record("allow", rule=verdict.rule, ok=ok, result_digest=content_digest(result.get("content", [])))
     return result
 
@@ -323,6 +335,8 @@ async def status(request: Request) -> Response:
             "remaining_budget": s.breaker.remaining_budget,
             "tainted": s.taint.tainted,
             "taint_sources": sorted(s.taint.sources),
+            "read_private": s.taint.private,
+            "isolated": s.taint.isolated,
             "tripped": None
             if s.breaker.tripped is None
             else {"rule": s.breaker.tripped.rule, "reason": s.breaker.tripped.reason},
