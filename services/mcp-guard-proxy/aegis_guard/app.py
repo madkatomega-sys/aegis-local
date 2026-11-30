@@ -31,7 +31,13 @@ from aegis_guard.breaker import BreakerConfig, CycleBreaker
 from aegis_guard.canonical import call_digest, content_digest
 from aegis_guard.ledger import Ledger
 from aegis_guard.policy import Action, Policy, SessionTaint, Trust
-from aegis_guard.quarantine import build_extraction_request, content_to_text, parse_extraction, render_quarantined
+from aegis_guard.quarantine import (
+    build_extraction_request,
+    content_to_text,
+    neutralize,
+    parse_extraction,
+    render_quarantined,
+)
 from aegis_guard.upstream import ServerSpec, UpstreamClient, UpstreamError
 
 log = logging.getLogger("aegis.guard")
@@ -136,7 +142,10 @@ async def _quarantine(app: FastAPI, tool: str, spec: ServerSpec, result: dict[st
     except (httpx.HTTPError, ValueError) as exc:
         if policy.taint.on_extractor_failure == "raw_with_warning":
             warning = {"type": "text", "text": f"[AEGIS] Quarantine failed ({exc}). Raw untrusted content follows."}
-            return {**result, "content": [warning, *result.get("content", [])]}
+            return {
+                "content": [warning, {"type": "text", "text": neutralize(raw_text)}],
+                "isError": bool(result.get("isError")),
+            }
         return _tool_error(
             f"[AEGIS] Output of {tool} came from an untrusted source and could not be quarantined: {exc}"
         )

@@ -102,14 +102,14 @@ class Reader:
         number, lines = next(self._sets), []
         with self._lock:
             for place, (source, item) in enumerate(found[:RESULTS], 1):
-                key = f"{number}-{place}-{source.id}"
+                key = f"{number}-{place}"
                 self._known[key] = (source, item)
                 line = f"[{key}] {item.title} | {item.date or 'no date'} | {source.name} | {item.url}"
                 lines.append(line + (f"\n    {item.summary[:300]}" if item.summary else ""))
             while len(self._known) > REMEMBERED:
                 self._known.popitem(last=False)
-        head = f"{len(lines)} results, fetched {datetime.now(UTC):%Y-%m-%d %H:%M} UTC."
-        return "\n".join([head, *lines, *notes])
+        notes = [*notes, f"Fetched {datetime.now(UTC):%Y-%m-%d %H:%M} UTC."]
+        return "\n".join([*(lines or ["No results."]), *notes])
 
     def headlines(self, query: str = "", source: str = "", days: int = 7) -> str:
         feeds = [s for s in self.listed.values() if s.kind == "feed" and (not source or source in (s.id, s.group))]

@@ -111,12 +111,6 @@ kind = "feed"
 group = "tools"
 url = "https://github.com/anomalyco/opencode/releases.atom"
 
-[sources.python-insider]
-name = "Python Insider"
-kind = "feed"
-group = "tools"
-url = "https://blog.python.org/feeds/posts/default?alt=rss"
-
 [sources.hugging-face-blog]
 name = "Hugging Face blog"
 kind = "feed"

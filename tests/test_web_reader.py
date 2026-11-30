@@ -391,7 +391,7 @@ def web():
 def test_headlines_are_searched_here_and_the_words_go_nowhere(web):
     r = web.reader(FEED_A)
     shown = r.headlines("llama secret") + r.headlines("llama")
-    assert "[2-1-feed-a] New llama release" in shown and "Old llama" not in shown
+    assert "[2-1] New llama release" in shown and "Old llama" not in shown
     assert web.asked == ["https://a.example/feed"]  # once: the second search used the cache
     assert not any("llama" in url or "secret" in url for url in web.asked)
     web.now += reader.FEED_SECONDS + 1
@@ -414,9 +414,9 @@ def test_headlines_by_group(web):
 def test_reading_takes_only_an_id_this_worker_gave(web):
     r = web.reader(FEED_A)
     r.headlines("")
-    page = r.read("1-1-feed-a")
+    page = r.read("1-1")
     assert "Body text" in page and "script" not in page and "https://a.example/new" in page
-    for bad in ("https://a.example/new", "1-9-feed-a", "", "1-1-feed-a/../x", "1-1-FEED-A"):
+    for bad in ("https://a.example/new", "1-9", "", "1-1/../x", "1-1 "):
         with pytest.raises(reader.ReaderError):
             r.read(bad)
 
@@ -424,14 +424,14 @@ def test_reading_takes_only_an_id_this_worker_gave(web):
 def test_a_result_on_another_site_is_not_opened():
     """A feed can link anywhere. The fetcher checks the host, not only the gateway."""
     r = reader.Reader({"feed-a": FEED_A}, lambda url, hosts: fetch.get(url, hosts, Site([])))
-    r._known["1-1-feed-a"] = (FEED_A, sources.Item("t", "https://evil.example/x", "", ""))
+    r._known["1-1"] = (FEED_A, sources.Item("t", "https://evil.example/x", "", ""))
     with pytest.raises(fetch.FetchError):
-        r.read("1-1-feed-a")
+        r.read("1-1")
 
 
 def test_search_sends_the_query_to_the_chosen_source_only(web):
     r = web.reader(SEARCH, FEED_A)
-    assert "[1-1-s] Llama" in r.search("s", "llama")
+    assert "[1-1] Llama" in r.search("s", "llama")
     assert web.asked == ["https://a.example/q?x=llama&n=5"]
     for bad in ("feed-a", "nothing", ""):
         with pytest.raises(reader.ReaderError):
@@ -461,7 +461,7 @@ def test_results_are_forgotten_in_order(web, monkeypatch):
     r = web.reader(SEARCH)
     for _ in range(3):
         r.search("s", "llama")
-    assert list(r._known) == ["2-1-s", "3-1-s"]
+    assert list(r._known) == ["2-1", "3-1"]
 
 
 @pytest.mark.parametrize("text", ["", "yesterday", "Mon, 99 Foo 2026", "9999-99-99", "Mon, 30 Nov 99999 10:00:00 GMT"])
