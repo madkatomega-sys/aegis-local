@@ -4,8 +4,9 @@ The 0.3 release check drove `opencode --web` through its HTTP API. This is the s
 a person, in Chrome: the sign-in prompt, one chat, and the status toast.
 
 **Result:** sign-in and chat work. **The status toast doesn't appear in the browser.** The plugin
-sends it, but nothing in the browser page handles the event. And **refreshing after a canceled
-sign-in is refused by the Aegis proxy**, until the browser is closed and opened again.
+sends it, but nothing in the browser page handles the event. And **reloading from
+Chrome's error page after a canceled sign-in is refused by the Aegis proxy**, until the browser is
+closed and opened again.
 
 | | |
 |---|---|
@@ -36,9 +37,20 @@ or the machine at the time.
 **Refresh after Cancel is a bug in the proxy** (`aegis_web.py`). The message comes from one place: a
 request with no `Origin` whose `Sec-Fetch-Site` is `cross-site`. Sending `GET /` with that header
 gives the same 403, with no challenge, so the browser never asks for the password. The same request
-with `none` or `same-origin` gets the 401. That Chrome sends `cross-site` here because the reload
-starts from its own error page is an inference; the browser's headers weren't captured. The refusal
-fails safe, but it locks out the user it's meant to protect.
+with `none` or `same-origin` gets the 401. The refusal fails safe, but it locks out the
+user it's meant to protect.
+
+What Chrome sends was then recorded with the same Chrome version, headless with a temporary profile,
+driven through DevTools against the proxy and a stand-in server:
+
+| After canceling the sign-in | `Sec-Fetch-Site` | Result |
+|---|---|---|
+| Reload (as F5 does) | `none` | asked again |
+| The Reload button on Chrome's error page | `cross-site` | refused |
+| Reload after that | `cross-site` | refused |
+
+So F5 works at first; the error page's button is what starts the lockout. The person reported a
+refresh, and didn't say which kind.
 
 ## Chat
 

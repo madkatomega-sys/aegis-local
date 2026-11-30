@@ -389,8 +389,8 @@ Sizes: S is up to half a day, M one to two days.
   - Sign-in, the refusals and one chat work.
   - The toast can't be confirmed, because the browser page doesn't show it. The plugin sends the
     event, and no script of the page handles it. A browser status display is open.
-  - Refreshing after a canceled sign-in is refused by the W1 proxy as cross-site, until the browser
-    is closed and opened again. Open.
+  - After a canceled sign-in, the Reload button on Chrome's error page is refused by the W1 proxy as
+    cross-site, and so is every refresh after it. The fix is in its own pull request.
   - Still to check: stopping the server.
 - **W4 is done, with fewer runs than planned:**
   - `nvidia-8gb` fixed 17 of 18 eval runs. Its tier 1 ran at about 49 tokens/s on the GPU
