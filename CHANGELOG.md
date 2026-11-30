@@ -45,6 +45,12 @@ All notable changes to this project are recorded here. The format follows
 
 ### Fixed
 
+- Linux with Docker Desktop (for example under WSL2): `up` bound llama-server to Docker's bridge
+  address, which that machine doesn't have. It now uses `127.0.0.1` there. Evidence:
+  `docs/validation/linux-wsl2-2026-11-30/`.
+- `up` fails as soon as a llama-server it started exits. It used to wait out its timeout.
+- `doctor` warns when llama-server lists no GPU for a GPU profile, as a CUDA build does without its
+  runtime files. The guide says where they go on Linux.
 - The eval suite's `manifest.json` names the profile the tiers were started with. It took the
   name from `.env`, which was wrong after `up --profile`. `up` records the profile, `down` clears
   it, and the manifest says `unknown` when `up` didn't start both tiers.
