@@ -32,6 +32,11 @@ tiers:
 aliases:
   aegis-reasoner:
     tier: tier1
+  aegis-summary:
+    tier: tier1
+    # OpenCode's chat summaries, which make room in a long chat. The chat is too long for tier 0, and
+    # with thinking on, a summary took a minute.
+    reasoning: off
   aegis-fast:
     tier: tier0
     # OpenCode's small model: titles, summaries. With thinking on, a 4B model reasons out loud in

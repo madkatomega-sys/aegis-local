@@ -139,7 +139,9 @@ def select_route(config: RouterConfig, body: dict[str, Any], headers: dict[str, 
         tier_name, reason = "tier1", f"{reason}+escalated:prompt_tokens>{config.tier0_max_prompt_tokens}"
 
     tier = config.tiers[tier_name]
-    if estimate > tier.max_context_tokens:
+    # The estimate can be off by a factor of two either way (prose has more characters a token, hex and
+    # code fewer), so only what can't fit is refused here. llama-server counts exactly and refuses the rest.
+    if estimate > 2 * tier.max_context_tokens:
         raise RoutingError(
             f"prompt is about {estimate} tokens; {tier.name} accepts at most {tier.max_context_tokens}",
             status=413,

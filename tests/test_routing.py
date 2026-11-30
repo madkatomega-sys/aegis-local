@@ -100,10 +100,16 @@ def test_max_tokens_is_clamped(config):
 
 
 def test_oversized_prompt_is_rejected(config):
-    huge = "x" * (config.tiers["tier1"].max_context_tokens * config.chars_per_token + 10)
+    huge = "x" * (2 * config.tiers["tier1"].max_context_tokens * config.chars_per_token + 10)
     with pytest.raises(RoutingError) as err:
         select_route(config, body("aegis-reasoner", huge), {})
     assert err.value.status == 413
+
+
+def test_a_prompt_the_estimate_may_have_overcounted_is_left_to_llama_server(config):
+    """Prose has more characters a token than the estimate assumes: 39,000 estimated were 23,000 real ones."""
+    prose = "x" * int(1.5 * config.tiers["tier1"].max_context_tokens * config.chars_per_token)
+    assert select_route(config, body("aegis-reasoner", prose), {}).tier.name == "tier1"
 
 
 def test_config_rejects_unknown_tier():
