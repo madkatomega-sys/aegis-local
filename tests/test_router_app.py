@@ -66,7 +66,7 @@ def chat(client: TestClient, model: str, **extra):
 def test_models_lists_aliases(router):
     client, _ = router
     ids = {m["id"] for m in client.get("/v1/models").json()["data"]}
-    assert ids == {"aegis-reasoner", "aegis-summary", "aegis-fast", "aegis-extractor"}
+    assert ids == {"aegis-reasoner", "aegis-summary", "aegis-fast", "aegis-extractor", "aegis-web-extractor"}
 
 
 def test_alias_routes_and_caps_tokens(router):

@@ -8,6 +8,8 @@
 #   untrusted : output taints the session and, if quarantine is on, passes through the extractor
 #
 # All sandbox URLs are on internal container networks with no route to the internet.
+#
+# extractor : the router alias that quarantines the server's output, if not policy.yaml's
 
 version: 1
 
@@ -39,3 +41,11 @@ servers:
     headers:
       Authorization: "Bearer ${GITHUB_PAT}"
       X-MCP-Toolsets: "repos,issues,pull_requests"
+
+  web:
+    # Headlines, searches and pages from config/web-sources.toml. Other people write all of it.
+    url: http://web-reader:8000/mcp
+    trust: untrusted
+    extractor: aegis-web-extractor
+    enabled: false                    # set AEGIS_WEB_ENABLED=true in .env to turn on
+    enabled_env: AEGIS_WEB_ENABLED

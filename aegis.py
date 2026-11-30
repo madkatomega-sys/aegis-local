@@ -70,6 +70,7 @@ BACKENDS = {"cuda", "hip", "rocm", "sycl", "vulkan", "metal", "cpu"}
 # HOME and disappears with the container. The mount is read-only, so trusting it is safe.
 SAFE_DIRECTORY = "git config --global safe.directory '*'"
 IS_WINDOWS = os.name == "nt"
+WEB_SERVICES = ("web-reader", "web-egress")
 
 
 # -- small utilities -------------------------------------------------------------------------
@@ -534,6 +535,11 @@ def compose(
     return subprocess.run(cmd, env=full, cwd=ROOT, text=text, capture_output=capture, input=stdin, check=False)
 
 
+def web_enabled(cfg: dict[str, str]) -> bool:
+    """As the guard reads it (aegis_guard/upstream.py), so the two can't disagree."""
+    return cfg.get("AEGIS_WEB_ENABLED", "").lower() in {"1", "true", "yes"}
+
+
 def is_local_address(address: str) -> bool:
     """Whether a server on this machine could listen on `address`."""
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
@@ -783,9 +789,11 @@ def cmd_up(args: argparse.Namespace) -> int:
 
     host = llama_bind_host(cfg, runtime)
     env = {**tokens}
-    for key in ("AEGIS_VAULT_PATH", "AEGIS_GITHUB_ENABLED", "GITHUB_PAT"):
+    for key in ("AEGIS_VAULT_PATH", "AEGIS_GITHUB_ENABLED", "GITHUB_PAT", "AEGIS_WEB_ENABLED"):
         if cfg.get(key):
             env[key] = cfg[key]
+    if web_enabled(cfg):
+        env["COMPOSE_PROFILES"] = "web"
     for tier in TIERS:
         env[f"AEGIS_{tier.upper()}_URL"] = f"http://host.docker.internal:{profile['tiers'][tier]['port']}/v1"
 
@@ -829,6 +837,9 @@ def cmd_up(args: argparse.Namespace) -> int:
         up_args = ["up", "-d", "--no-build"]
     else:
         up_args = ["up", "-d"] + ([] if args.no_build else ["--build"])
+    if not web_enabled(cfg):
+        # It may be running from when it was on: Compose leaves services of an inactive profile alone.
+        compose(runtime, "--profile", "web", "rm", "--stop", "--force", *WEB_SERVICES, env=env, capture=True)
     # --wait returns once every container's health check passes, so the stack is usable on return.
     if compose(runtime, *up_args, "--wait", "--wait-timeout", "180", env=env).returncode != 0:
         die("container stack failed to start or become healthy; see `docker compose logs`")
@@ -841,7 +852,7 @@ def cmd_down(args: argparse.Namespace) -> int:
     cfg = settings()
     runtime = detect_runtime(cfg)
     if runtime:
-        compose(runtime, "down", env=read_env_file(TOKENS))
+        compose(runtime, "--profile", "web", "down", env=read_env_file(TOKENS))
     stop_tiers()
     return 0
 

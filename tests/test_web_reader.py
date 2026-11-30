@@ -1,12 +1,15 @@
 """The web reader: which addresses and hosts it may reach, what it accepts back, and how it parses."""
 
+import email.utils
 import http.client
 import socket
 import threading
+from datetime import UTC, datetime, timedelta
 
 import egress
 import fetch
 import pytest
+import reader
 import sources
 
 # -- addresses ---------------------------------------------------------------------------------
@@ -338,3 +341,148 @@ def test_a_document_type_hidden_by_an_encoding_is_refused():
         assert b"<!DOCTYPE" not in data
         with pytest.raises(sources.SourceError):
             sources.parse_feed(data)
+
+
+# -- the tools ----------------------------------------------------------------------------------
+
+FEED_A = sources.Source("feed-a", "Feed A", "feed", "general", "https://a.example/feed", ALLOWED)
+FEED_B = sources.Source("feed-b", "Feed B", "feed", "science", "https://a.example/b", ALLOWED)
+
+
+def rss(*items):
+    body = "".join(
+        f"<item><title>{t}</title><link>{u}</link><pubDate>{email.utils.format_datetime(d)}</pubDate></item>"
+        for t, u, d in items
+    )
+    return f"<rss><channel>{body}</channel></rss>".encode()
+
+
+class Web:
+    def __init__(self, **pages):
+        self.pages, self.asked, self.now, self.slept = pages, [], 0.0, []
+
+    def get(self, url, hosts):
+        self.asked.append(url)
+        page = self.pages.get(url)
+        if page is None:
+            raise fetch.FetchError("a.example answered 404")
+        return page if isinstance(page, tuple) else ("application/rss+xml", page)
+
+    def reader(self, *listed):
+        return reader.Reader({s.id: s for s in listed}, self.get, lambda: self.now, self.slept.append)
+
+
+@pytest.fixture
+def web():
+    now = datetime.now(UTC)
+    web = Web()
+    web.pages = {
+        "https://a.example/feed": rss(
+            ("Old llama", "https://a.example/old", now - timedelta(days=30)),
+            ("New llama release", "https://a.example/new", now),
+            ("Elsewhere", "https://evil.example/x", now - timedelta(hours=1)),
+        ),
+        "https://a.example/new": ("text/html", b"<p>Body text</p><script>x</script>"),
+        "https://a.example/q?x=llama&n=5": ("application/json", b'{"query":{"search":[{"title":"Llama"}]}}'),
+    }
+    return web
+
+
+def test_headlines_are_searched_here_and_the_words_go_nowhere(web):
+    r = web.reader(FEED_A)
+    shown = r.headlines("llama secret") + r.headlines("llama")
+    assert "[2-1-feed-a] New llama release" in shown and "Old llama" not in shown
+    assert web.asked == ["https://a.example/feed"]  # once: the second search used the cache
+    assert not any("llama" in url or "secret" in url for url in web.asked)
+    web.now += reader.FEED_SECONDS + 1
+    r.headlines("")
+    assert len(web.asked) == 2
+
+
+def test_a_feed_that_fails_is_named_and_the_rest_still_answer(web):
+    shown = web.reader(FEED_A, FEED_B).headlines("")
+    assert "New llama release" in shown and "Couldn't be read: Feed B." in shown
+
+
+def test_headlines_by_group(web):
+    r = web.reader(FEED_A, FEED_B)
+    assert "New llama" in r.headlines("", "general")
+    with pytest.raises(reader.ReaderError):
+        r.headlines("", "nothing")
+
+
+def test_reading_takes_only_an_id_this_worker_gave(web):
+    r = web.reader(FEED_A)
+    r.headlines("")
+    page = r.read("1-1-feed-a")
+    assert "Body text" in page and "script" not in page and "https://a.example/new" in page
+    for bad in ("https://a.example/new", "1-9-feed-a", "", "1-1-feed-a/../x", "1-1-FEED-A"):
+        with pytest.raises(reader.ReaderError):
+            r.read(bad)
+
+
+def test_a_result_on_another_site_is_not_opened():
+    """A feed can link anywhere. The fetcher checks the host, not only the gateway."""
+    r = reader.Reader({"feed-a": FEED_A}, lambda url, hosts: fetch.get(url, hosts, Site([])))
+    r._known["1-1-feed-a"] = (FEED_A, sources.Item("t", "https://evil.example/x", "", ""))
+    with pytest.raises(fetch.FetchError):
+        r.read("1-1-feed-a")
+
+
+def test_search_sends_the_query_to_the_chosen_source_only(web):
+    r = web.reader(SEARCH, FEED_A)
+    assert "[1-1-s] Llama" in r.search("s", "llama")
+    assert web.asked == ["https://a.example/q?x=llama&n=5"]
+    for bad in ("feed-a", "nothing", ""):
+        with pytest.raises(reader.ReaderError):
+            r.search(bad, "llama")
+
+
+def test_searches_of_one_host_are_spaced(web):
+    r = web.reader(SEARCH)
+    for _ in range(3):
+        r.search("s", "llama")
+    assert web.slept == [3.0, 6.0]
+
+
+def test_there_is_a_daily_limit(web, monkeypatch):
+    monkeypatch.setattr(reader, "DAILY", 2)
+    r = web.reader(SEARCH)
+    for _ in range(2):
+        r.search("s", "llama")
+    with pytest.raises(reader.ReaderError, match="limit"):
+        r.search("s", "llama")
+    web.now += 86401
+    r.search("s", "llama")
+
+
+def test_results_are_forgotten_in_order(web, monkeypatch):
+    monkeypatch.setattr(reader, "REMEMBERED", 2)
+    r = web.reader(SEARCH)
+    for _ in range(3):
+        r.search("s", "llama")
+    assert list(r._known) == ["2-1-s", "3-1-s"]
+
+
+@pytest.mark.parametrize("text", ["", "yesterday", "Mon, 99 Foo 2026", "9999-99-99", "Mon, 30 Nov 99999 10:00:00 GMT"])
+def test_dates_that_cannot_be_read(text):
+    assert reader.when(text) is None
+
+
+def test_the_extractor_alias_takes_no_tools_and_fits_its_cap(repo_root):
+    import yaml
+
+    from aegis_router.routing import RouterConfig, RoutingError, select_route
+
+    config = RouterConfig.from_dict(yaml.safe_load((repo_root / "config/router.yaml").read_text(encoding="utf-8")))
+    body = {"model": "aegis-web-extractor", "messages": [{"role": "user", "content": "x"}]}
+    route = select_route(config, body, {"x-aegis-task": "extract"})
+    assert route.tier.name == "tier1" and route.response_format
+    with pytest.raises(RoutingError):
+        select_route(config, {**body, "tools": [{"type": "function"}]}, {})
+    props = config.schemas["web_extraction"]["properties"]
+    strings = [props["summary"]["maxLength"]]
+    for name in ("facts", "requested_actions", "verbatim_snippets"):
+        strings += [props[name]["items"]["maxLength"]] * props[name]["maxItems"]
+    assert sum(strings) + 88 * len(strings) < config.tiers["tier1"].max_output_tokens  # at most a token a character
+    assert props["facts"]["maxItems"] >= reader.RESULTS  # one fact per result

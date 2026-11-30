@@ -298,7 +298,7 @@ def test_compose_images_follow_registry_and_version(repo_root):
     compose = yaml.safe_load((repo_root / "docker-compose.yml").read_text(encoding="utf-8"))
     # workspace-prepare runs the code worker's image (its prepare.py), so the installed environment
     # matches the worker's Python exactly; it has no image or build of its own.
-    shares = {"workspace-prepare": "code-worker"}
+    shares = {"workspace-prepare": "code-worker", "web-egress": "web-reader"}
     for name, service in compose["services"].items():
         image = shares.get(name, name)
         assert service["image"] == f"${{AEGIS_REGISTRY:-aegis-local}}/{image}:${{AEGIS_VERSION:-dev}}"
@@ -312,7 +312,7 @@ def test_compose_publishes_only_to_loopback(repo_root):
     for name, service in compose["services"].items():
         for port in service.get("ports", []):
             assert str(port).startswith("127.0.0.1:"), f"{name} publishes {port}"
-    for name in ("code-worker", "math-physics-mcp", "writing-auditor"):
+    for name in ("code-worker", "math-physics-mcp", "writing-auditor", "web-reader"):
         service = compose["services"][name]
         assert "ports" not in service
         for network in service["networks"]:
@@ -457,3 +457,42 @@ def test_each_tier_takes_one_request_at_a_time():
     for name in aegis.list_profiles():
         for tier in aegis.TIERS:
             assert aegis.slot_args(aegis.load_profile(name)["tiers"][tier]) == ["--parallel", "1"], (name, tier)
+# -- web sources -----------------------------------------------------------------------------
+
+
+def test_the_web_reader_has_no_route_out_and_the_gateway_reaches_nothing_else(repo_root):
+    import yaml
+
+    compose = yaml.safe_load((repo_root / "docker-compose.yml").read_text(encoding="utf-8"))
+    services, networks = compose["services"], compose["networks"]
+    reader, gateway = services["web-reader"], services["web-egress"]
+    assert reader["profiles"] == gateway["profiles"] == ["web"]  # off unless asked for
+    on = {name: {s for s, spec in services.items() if name in spec.get("networks", [])} for name in networks}
+    assert on["sandbox-web"] == {"web-reader", "mcp-guard-proxy"}
+    assert on["web-gateway"] == {"web-reader", "web-egress"}
+    assert on["web-out"] == {"web-egress"}
+    assert set(gateway["networks"]) == {"web-gateway", "web-out"}
+    for spec in (reader, gateway):
+        assert spec["read_only"] and "ports" not in spec and "extra_hosts" not in spec
+        assert not any("TOKEN" in key or "PAT" in key for key in spec.get("environment", {}))
+        assert all(str(v).endswith(":ro") for v in spec["volumes"])
+
+
+def test_only_the_researcher_is_offered_the_web_and_nothing_private(repo_root):
+    import json
+
+    agents = json.loads((repo_root / "config" / "opencode.json").read_text(encoding="utf-8"))["agent"]
+    for name, agent in agents.items():
+        if agent.get("disable"):
+            continue
+        tools = agent["tools"]
+        assert tools.get("aegis_web__*", tools.get("aegis_*")) is (name == "researcher"), name
+    researcher = agents["researcher"]["tools"]
+    assert researcher["aegis_*"] is False
+    assert {k for k, v in researcher.items() if v} == {"aegis_web__*", "aegis_math__*"}
+
+
+@pytest.mark.parametrize("value, expected", [("true", True), ("1", True), ("YES", True), ("false", False), ("", False)])
+def test_web_is_off_unless_asked_for(value, expected):
+    assert aegis.web_enabled({"AEGIS_WEB_ENABLED": value}) is expected
+    assert not aegis.web_enabled({})
