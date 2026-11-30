@@ -39,6 +39,9 @@ All notable changes to this project are recorded here. The format follows
   setup-buildx v4, login v4, metadata v6, build-push v7.
 - Higher minimum versions: fastapi 0.165.0, ruff 0.17.5, sympy 1.14.0, pint 0.25.3 (0.26.2 in
   the math worker).
+- The docs no longer say the browser interface shows Aegis status toasts. The plugin sends them,
+  but OpenCode 1.19.5's page doesn't show them; the earlier checks only listened for the event. Use
+  `aegis.py status` and `aegis.py pending`. Evidence: `docs/validation/browser-sign-in-2026-11-30-windows11/`.
 
 ### Fixed
 

@@ -93,6 +93,8 @@ and drives it through the HTTP API the browser page uses. Then it checks:
 - **Titles.** "Sandbox tests failure resolution" and "Sandbox tests execution status check": short
   titles, not tier 0's reasoning as before this release.
 - **Status.** The status plugin raised one toast in each chat, "Aegis: budget 79 | clean".
+  *Correction, 2026-11-30:* the check saw the toast's event, not a toast on a page. The browser page
+  doesn't show it ([evidence](../browser-sign-in-2026-11-30-windows11/README.md)).
 - **Stopping.** The port is closed after the server stops.
 
 **A cross-site request (recorded, not judged).** The check also sent requests the way a web page

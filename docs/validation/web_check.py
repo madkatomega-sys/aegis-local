@@ -9,7 +9,7 @@ uses, then checks what a user would see and what the guard recorded:
 - two Builder chats: the first fixes the sample project, the second runs its tests;
 - the guard ledger holds each chat's calls under its own session;
 - the chat titles are short titles, not reasoning;
-- the status plugin raised a toast in each chat.
+- the status plugin sent a toast event in each chat (the browser page doesn't show it).
 
 Run from the repository root with the stack up (`python aegis.py up`):
 
