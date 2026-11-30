@@ -56,7 +56,9 @@ refresh, and didn't say which kind.
 **Fixed, and retested by a person.** The server was restarted on the fix (`6a4cfe3`). That was checked
 first: a new process on port 4096, whose refusal carries the "Go to sign-in" link. The person then
 reported that, after Cancel, the Reload button showed the link and the link got them signed in.
-Whether F5 brought the prompt back wasn't reported; it did in the headless Chrome.
+They then repeated the other sign-ins on the same server and reported the same results as before:
+no password and a wrong password were refused, and the right one signed in. Whether F5 brought the
+prompt back wasn't reported; it did in the headless Chrome.
 
 **The landing page.** A fresh browser profile opens on "Nothing here yet", and **+** does nothing
 until a project is opened with **Add project**. It is OpenCode's own behavior: it was the same
