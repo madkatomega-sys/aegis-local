@@ -64,6 +64,9 @@ tagged correctly, but each version then logs a load error for the other's file.
 | `web_check.py`: two Builder chats in one browser server, titles, status toasts | 1.19.5 | all checks passed: every call tagged, a guard session per chat, a status toast in each chat |
 | One background service (one MCP connection), as the desktop app runs it: chats A and B, a fork F of A, and S, which delegates to the verifier subagent | 2.3.0 | A and B each have their own session. F's call is tagged with **A**. All five of S's subagent calls (list, read, `run_check`) are tagged with **S**. All on one connection, every call tagged |
 
+*Correction, 2026-11-30:* in the `web_check.py` row, "a status toast" means the toast's event. The
+browser page doesn't show it ([evidence](../browser-sign-in-2026-11-30-windows11/README.md)).
+
 ## What code mode can reach
 
 The probe logged the tools each agent is offered:

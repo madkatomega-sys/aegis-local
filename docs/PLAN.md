@@ -385,6 +385,11 @@ Sizes: S is up to half a day, M one to two days.
   - The desktop app is now **experimental**, not unsupported. It still has no status display (2.x
     gives toasts only to GUI and TUI plugins), and it hasn't been through the release checks.
   - `opencode --web` stays on 1.x.
+- **W2 ran on 2026-11-30, in Chrome 158** ([evidence](validation/browser-sign-in-2026-11-30-windows11/README.md)):
+  - Sign-in, the refusals and one chat work.
+  - The toast can't be confirmed, because the browser page doesn't show it. The plugin sends the
+    event, and no script of the page handles it. A browser status display is open.
+  - Still to check: stopping the server.
 - **W4 is done, with fewer runs than planned:**
   - `nvidia-8gb` fixed 17 of 18 eval runs. Its tier 1 ran at about 49 tokens/s on the GPU
     ([evidence](validation/8gb-and-cpu-2026-11-27-windows11-rtx4070/README.md)).

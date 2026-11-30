@@ -239,6 +239,14 @@ The address you open is an origin check in front of OpenCode, which itself liste
 port (the launcher prints which). The check refuses requests that other web pages in your
 browser could send there. Always use the address the launcher prints, not OpenCode's own port.
 
+If you cancel the sign-in prompt, a refresh may not bring it back. Open a new private window.
+
+**The browser page has no Aegis status display.** The status plugin sends its toasts, but OpenCode
+1.19.5's page doesn't show them
+([evidence](validation/browser-sign-in-2026-11-30-windows11/README.md)). Use
+`python aegis.py status` for a chat's budget, untrusted-content flag and breaker, and
+`python aegis.py pending` for calls waiting for approval.
+
 What the command sets up for you:
 - OpenCode uses the Aegis config: only the local models, and only the agents below. Its own file,
   shell, and web tools are off, so every action goes through the guard.

@@ -1,0 +1,72 @@
+# Signing in to the browser interface from a real browser (W2)
+
+The 0.3 release check drove `opencode --web` through its HTTP API. This is the same server used by
+a person, in Chrome: the sign-in prompt, one chat, and the status toast.
+
+**Result:** sign-in and chat work. **The status toast doesn't appear in the browser.** The plugin
+sends it, but nothing in the browser page handles the event.
+
+| | |
+|---|---|
+| Code under test | `main` at `935e990`, no uncommitted changes |
+| Date | 2026-11-30 |
+| Machine | Windows 11 Pro 26300, RTX 4070 12 GB, Docker Desktop, profile `nvidia-12gb` |
+| OpenCode | 1.19.5, `python aegis.py opencode --web --no-browser` |
+| Browser | Chrome 158.0.8127.36. The instructions asked for a private window. |
+
+"Reported" is what the person at the browser said. "Checked" was read from the server, the guard
+or the machine at the time.
+
+## Sign-in
+
+| Check | Result | How |
+|---|---|---|
+| The browser asks for a username and password | yes | reported |
+| A request without a password | 401, with `WWW-Authenticate: Basic` | checked |
+| A wrong password | refused at once, and the prompt comes back | reported; 401 checked |
+| An empty password | the same | reported; 401 checked |
+| Cancel | the browser's "page cannot be displayed" | reported |
+| Refresh after Cancel | the prompt doesn't come back in that browser session | reported |
+| The right password | signed in | reported; Chrome's connection to the proxy checked |
+| Listening address | `127.0.0.1:4096` only | checked |
+| The server stops, and the page stops loading | **not checked yet** | |
+
+**Refresh after Cancel.** The server sends the same 401 and challenge to a first visit, a reload and
+a hard reload, so it isn't withholding the prompt. Why the browser didn't ask again wasn't
+established. A new private window should ask again; that wasn't tried.
+
+## Chat
+
+One chat with the `builder` agent, which was sent the same message twice ("List the files in the
+sandbox workspace with the Aegis tools, then read one of them..."):
+
+- Both replies finished. Each called `aegis_code__list_files` and `aegis_code__read_file`, and all
+  four calls completed. The answers named the sandbox's three files and described `slug.py`.
+- The guard held the chat under its own session, `<connection>:<chat ID>`, with a budget of 76
+  after the four calls, no untrusted content and no tripped breaker.
+- The chat's project was a folder picked in the browser, outside the repository. The Aegis tools
+  and the chat tag worked there too.
+
+## The status toast
+
+The person saw the tool calls, but no toast. Then:
+
+- **It is sent.** A short `builder` chat through the API in the same folder put one event on both
+  streams, `/event` and `/global/event`: `tui.toast.show`, `Aegis: budget 79 | clean`, for 5000 ms.
+- **The page doesn't handle it.** Following every script reference from the page gave 835 scripts
+  (28 million characters, none failed to load). None contains `tui.toast.show`, `tui.toast` or
+  `toast.show`.
+
+So a browser user gets no warning from the plugin about untrusted content, a tripped breaker, a
+waiting approval or a low budget. The guard doesn't depend on the plugin and enforces the same
+rules. `python aegis.py status` and `python aegis.py pending` show the state.
+
+**This corrects earlier evidence.** The [0.3.0 validation](../0.3.0-windows11-rtx4070/README.md) and
+the [plugin check](../opencode2-plugins-2026-11-27-windows11/README.md) said the plugin raised a toast
+in each chat. `web_check.py` listens for the event, which is sent; neither check looked at a page.
+
+## Not covered
+
+- Edge, Vivaldi, Firefox, and the launcher opening the browser itself (`--no-browser` was used).
+- Whether the terminal interface shows the toast; it wasn't rechecked here.
+- Files, the terminal panel and other parts of the page.

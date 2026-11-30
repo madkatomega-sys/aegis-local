@@ -48,6 +48,9 @@ All notable changes to this project are recorded here. The format follows
   GUIDE §8 now says how to give the app that environment, and what's still missing under 2.x:
   OpenCode 2.x doesn't load the Aegis plugins. The investigation and a draft upstream report are
   in `docs/validation/opencode2-service-2026-11-27-windows11/`.
+- The docs no longer say the browser interface shows Aegis status toasts. The plugin sends them,
+  but OpenCode 1.19.5's page doesn't show them; the earlier checks only listened for the event. Use
+  `aegis.py status` and `aegis.py pending`. Evidence: `docs/validation/browser-sign-in-2026-11-30-windows11/`.
 
 ### Security
 
