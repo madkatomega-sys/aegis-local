@@ -9,7 +9,9 @@ unless `AEGIS_WEB_ENABLED=true`. Two containers run from this image:
 | `web-egress` | `egress.py`: connects to listed hosts on public addresses | the gateway's, and one with a route out |
 
 The container that parses pages has no route out, and the one with a route out parses nothing: TLS
-runs between the reader and the site, through the gateway.
+runs between the reader and the site, through the gateway. At startup the gateway makes private networks
+and the host unreachable in its own routing table (`netblock.py`), then gives up root and every
+capability. It doesn't start if that fails.
 
 | Tool | What leaves the machine |
 |---|---|

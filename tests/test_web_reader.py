@@ -2,12 +2,16 @@
 
 import email.utils
 import http.client
+import ipaddress
+import os
 import socket
+import struct
 import threading
 from datetime import UTC, datetime, timedelta
 
 import egress
 import fetch
+import netblock
 import pytest
 import reader
 import sources
@@ -486,3 +490,47 @@ def test_the_extractor_alias_takes_no_tools_and_fits_its_cap(repo_root):
         strings += [props[name]["items"]["maxLength"]] * props[name]["maxItems"]
     assert sum(strings) + 88 * len(strings) < config.tiers["tier1"].max_output_tokens  # at most a token a character
     assert props["facts"]["maxItems"] >= reader.RESULTS  # one fact per result
+
+
+# -- the network block ----------------------------------------------------------------------------
+
+
+def test_a_route_message_names_its_network():
+    message = netblock.route_message("192.168.0.0/16")
+    assert struct.unpack_from("I", message)[0] == len(message)
+    family, prefix = message[16], message[17]
+    assert (family, prefix, message[23]) == (socket.AF_INET, 16, netblock.RTN_UNREACHABLE)
+    assert message.endswith(bytes([192, 168, 0, 0]))
+
+
+def test_every_private_range_is_blocked():
+    blocked = [ipaddress.ip_network(n) for n in netblock.PRIVATE4]
+    for address in ("10.1.1.1", "172.31.255.255", "192.168.65.254", "169.254.169.254", "100.127.0.1", "224.0.0.1"):
+        assert any(ipaddress.ip_address(address) in n for n in blocked), address
+    for address in ("1.1.1.1", "151.101.1.69", "172.15.0.1", "172.32.0.1", "192.167.1.1", "100.128.0.1"):
+        assert not any(ipaddress.ip_address(address) in n for n in blocked), address
+
+
+def test_the_hosts_addresses_are_found():
+    table = (
+        "Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\tMTU\tWindow\tIRTT\n"
+        "eth1\t00000000\t010017AC\t0003\t0\t0\t0\t00000000\t0\t0\t0\n"  # default via 172.23.0.1
+        "eth1\t000017AC\t00000000\t0001\t0\t0\t0\t0000FFFF\t0\t0\t0\n"  # 172.23.0.0/16
+        "eth0\t000018AC\t00000000\t0001\t0\t0\t0\t0000FFFF\t0\t0\t0\n"  # 172.24.0.0/16
+    )
+    assert netblock.host_addresses(table) == ["172.23.0.1", "172.24.0.1"]
+    assert [str(n) for n in netblock.routes(table)[1]] == ["172.23.0.0/16", "172.24.0.0/16"]
+
+
+def test_leftover_capabilities_are_noticed():
+    zero = "0000000000000000"
+    clean = f"Uid:\t10001\nCapInh:\t{zero}\nCapPrm:\t{zero}\nCapEff:\t{zero}\nCapBnd:\t00000000000010c0\n"
+    assert netblock.capabilities(clean) == set()
+    assert netblock.capabilities(clean.replace(f"CapEff:\t{zero}", "CapEff:\t0000000000001000")) == {"CapEff"}
+
+
+@pytest.mark.skipif(not hasattr(os, "geteuid"), reason="Linux only")
+def test_the_gateway_does_not_start_unblocked(monkeypatch):
+    monkeypatch.setattr(os, "geteuid", lambda: 10001)
+    with pytest.raises(netblock.BlockError):
+        netblock.apply()

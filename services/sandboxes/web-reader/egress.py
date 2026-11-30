@@ -8,6 +8,8 @@ The worker that parses pages has no route to the internet. It asks this gateway,
 - limits how much and how long each connection may carry.
 
 TLS runs between the worker and the site, through the gateway, so this code never parses content.
+Should this code be taken over all the same, netblock.py has already cut the container off from
+private networks, with privileges it no longer has.
 Standard library only.
 """
 
@@ -23,6 +25,7 @@ import socketserver
 import time
 from collections.abc import Callable
 
+import netblock
 import sources
 
 MAX_BYTES = 8 * 1024 * 1024
@@ -138,6 +141,7 @@ class Gateway(socketserver.ThreadingTCPServer):
 
 
 if __name__ == "__main__":
+    netblock.apply()
     listed = sources.load(os.environ.get("AEGIS_WEB_SOURCES", "/config/web-sources.toml"))
     with Gateway(("0.0.0.0", 8080), sources.all_hosts(listed)) as gateway:
         gateway.serve_forever()

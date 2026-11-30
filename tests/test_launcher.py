@@ -472,7 +472,11 @@ def test_the_web_reader_has_no_route_out_and_the_gateway_reaches_nothing_else(re
     assert on["web-gateway"] == {"web-reader", "web-egress"}
     assert on["web-out"] == {"web-egress"}
     assert set(gateway["networks"]) == {"web-gateway", "web-out"}
+    assert gateway["user"] == "0:0" and set(gateway["cap_add"]) == {"NET_ADMIN", "SETGID", "SETUID"}  # netblock.py
+    others = {k: v for k, v in services.items() if k != "web-egress"}
+    assert not any("cap_add" in v or "user" in v or v.get("privileged") for v in others.values())
     for spec in (reader, gateway):
+        assert spec["cap_drop"] == ["ALL"] and "no-new-privileges:true" in spec["security_opt"]
         assert spec["read_only"] and "ports" not in spec and "extra_hosts" not in spec
         assert not any("TOKEN" in key or "PAT" in key for key in spec.get("environment", {}))
         assert all(str(v).endswith(":ro") for v in spec["volumes"])

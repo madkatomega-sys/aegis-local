@@ -182,6 +182,10 @@ services:
     profiles: [web]
     image: ${AEGIS_REGISTRY:-aegis-local}/web-reader:${AEGIS_VERSION:-dev}
     command: ["python", "egress.py"]
+    # To cut itself off from private networks at startup (netblock.py). It then becomes uid 10001
+    # with no capabilities, before it listens, and doesn't start if any of that fails.
+    user: "0:0"
+    cap_add: [NET_ADMIN, SETGID, SETUID]
     volumes:
       - ./config/web-sources.toml:/config/web-sources.toml:ro
     tmpfs:
