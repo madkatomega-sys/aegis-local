@@ -42,6 +42,9 @@ All notable changes to this project are recorded here. The format follows
 
 ### Fixed
 
+- The eval suite's `manifest.json` names the profile the tiers were started with. It took the
+  name from `.env`, which was wrong after `up --profile`. `up` records the profile, `down` clears
+  it, and the manifest says `unknown` when `up` didn't start both tiers.
 - The guide's explanation of why the OpenCode 2.3.0 desktop app hangs was wrong. The app starts
   its background service without `AEGIS_CLIENT_TOKEN`, and the service reads the token from its
   own environment. So the guard refuses the connection, and the agent loops without Aegis tools.

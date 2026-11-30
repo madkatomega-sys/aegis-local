@@ -395,8 +395,8 @@ Sizes: S is up to half a day, M one to two days.
     an hour.
   - Both profiles' `[measured]` blocks and their catalog files are filled in. They stay
     `tested = false`.
-  - Found along the way: the eval's `manifest.json` takes the profile name from `.env`, not from
-    the running stack.
+  - Found along the way, and fixed: the eval's `manifest.json` took the profile name from `.env`,
+    not from the running stack. `up` now records the profile it starts.
 
 #### Order
 

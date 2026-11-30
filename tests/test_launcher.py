@@ -314,3 +314,47 @@ def test_compose_publishes_only_to_loopback(repo_root):
         assert "ports" not in service
         for network in service["networks"]:
             assert compose["networks"][network].get("internal") is True
+
+
+# -- the running profile ---------------------------------------------------------------------
+
+
+@pytest.fixture
+def run_dir(monkeypatch, tmp_path):
+    monkeypatch.setattr(aegis, "RUN", tmp_path)
+    monkeypatch.setattr(aegis, "RUN_PROFILE", tmp_path / "profile")
+    monkeypatch.setattr(aegis, "pid_alive", lambda pid: pid == 111)
+    for tier in aegis.TIERS:
+        (tmp_path / f"{tier}.pid").write_text("111")
+    return tmp_path
+
+
+def test_running_profile_is_what_up_started(run_dir):
+    assert aegis.running_profile() is None  # tiers from before the record existed
+    aegis.record_profile("nvidia-8gb", left_running=False)
+    assert aegis.running_profile() == "nvidia-8gb"
+
+
+@pytest.mark.parametrize("pid", ["222", "", None])
+def test_running_profile_is_unknown_when_a_tier_is_gone(run_dir, pid):
+    aegis.record_profile("nvidia-8gb", left_running=False)
+    if pid is None:
+        (run_dir / "tier0.pid").unlink()
+    else:
+        (run_dir / "tier0.pid").write_text(pid)
+    assert aegis.running_profile() is None
+
+
+def test_a_tier_left_running_makes_another_profile_unknown(run_dir):
+    aegis.record_profile("nvidia-12gb", left_running=False)
+    aegis.record_profile("nvidia-12gb", left_running=True)  # one tier restarted, same profile
+    assert aegis.running_profile() == "nvidia-12gb"
+    aegis.record_profile("cpu-only", left_running=True)  # a mix of two profiles
+    assert aegis.running_profile() is None
+
+
+def test_stopping_the_tiers_forgets_the_profile(run_dir, monkeypatch):
+    aegis.record_profile("nvidia-8gb", left_running=False)
+    monkeypatch.setattr(aegis, "pid_alive", lambda pid: False)
+    aegis.stop_tiers()
+    assert not (run_dir / "profile").exists()
