@@ -51,7 +51,10 @@ async def search(source: str, query: str) -> str:
     return await _run(reader.search, source, query)
 
 
-@mcp.tool(description="Read the text of one result, by the ID that headlines or search gave it.")
+@mcp.tool(
+    description="Read the text of one result, by the ID that headlines or search gave it. Results marked "
+    "(listed only) can't be read here; give the user their address."
+)
 async def read(result: str) -> str:
     return await _run(reader.read, result)
 

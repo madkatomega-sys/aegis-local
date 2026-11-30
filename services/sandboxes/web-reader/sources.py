@@ -36,6 +36,7 @@ class Source:
     hosts: frozenset[str]  # every host this source may use: its own, redirects, and its articles
     format: str = "feed"
     note: str = ""
+    read: bool = True  # whether its results may be opened, or only listed
 
 
 @dataclass(frozen=True)
@@ -75,7 +76,17 @@ def load(path: str | Path) -> dict[str, Source]:
             raise SourceError(f"{key}: unknown format {fmt!r}")
         if bad := [h for h in hosts if not HOST.fullmatch(h) or re.fullmatch(r"[0-9.]+", h)]:
             raise SourceError(f"{key}: bad hosts {bad}")
-        found[key] = Source(key, entry["name"], kind, entry["group"], url, hosts, fmt, entry.get("note", ""))
+        found[key] = Source(
+            key,
+            entry["name"],
+            kind,
+            entry["group"],
+            url,
+            hosts,
+            fmt,
+            entry.get("note", ""),
+            entry.get("read", True) is True,
+        )
     return found
 
 

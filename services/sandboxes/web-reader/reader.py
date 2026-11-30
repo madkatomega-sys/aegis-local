@@ -104,7 +104,8 @@ class Reader:
             for place, (source, item) in enumerate(found[:RESULTS], 1):
                 key = f"{number}-{place}"
                 self._known[key] = (source, item)
-                line = f"[{key}] {item.title} | {item.date or 'no date'} | {source.name} | {item.url}"
+                name = source.name if source.read else f"{source.name} (listed only)"
+                line = f"[{key}] {item.title} | {item.date or 'no date'} | {name} | {item.url}"
                 lines.append(line + (f"\n    {item.summary[:300]}" if item.summary else ""))
             while len(self._known) > REMEMBERED:
                 self._known.popitem(last=False)
@@ -147,6 +148,8 @@ class Reader:
         if known is None:
             raise ReaderError("no such result; use an ID from headlines or search, exactly as given")
         source, item = known
+        if not source.read:
+            raise ReaderError(f"{source.name} is listed only; give the user its address to open")
         kind, data = self._fetch(item.url, source, spaced=True)
         if kind not in ("text/html", "application/xhtml+xml", "text/plain"):
             raise ReaderError("that result isn't a page of text")

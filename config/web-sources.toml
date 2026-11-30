@@ -4,6 +4,8 @@
 # kind = "feed"   : headlines, fetched whole and searched here. The search words go nowhere.
 # kind = "search" : a search service. It receives the query, so every call waits for your approval.
 # hosts           : other hosts of the source, such as where its articles are.
+# read = false    : headlines or results only. The site's robots.txt refuses AI crawlers, or it couldn't
+#                   be checked. Its article hosts aren't listed, so the gateway can't open them either.
 #
 # Checked on 2026-11-30. Each site's terms of use are its own; read them before adding one.
 
@@ -12,27 +14,28 @@ name = "BBC News"
 kind = "feed"
 group = "general"
 url = "https://feeds.bbci.co.uk/news/rss.xml"
-hosts = ["www.bbc.co.uk"]
+read = false
 
 [sources.bbc-world]
 name = "BBC World"
 kind = "feed"
 group = "general"
 url = "https://feeds.bbci.co.uk/news/world/rss.xml"
-hosts = ["www.bbc.co.uk"]
+read = false
 
 [sources.npr-news]
 name = "NPR News"
 kind = "feed"
 group = "general"
 url = "https://feeds.npr.org/1001/rss.xml"
-hosts = ["www.npr.org"]
+read = false
 
 [sources.the-guardian-world]
 name = "The Guardian World"
 kind = "feed"
 group = "general"
 url = "https://www.theguardian.com/world/rss"
+read = false
 
 [sources.propublica]
 name = "ProPublica"
@@ -45,8 +48,8 @@ name = "Deutsche Welle"
 kind = "feed"
 group = "general"
 url = "https://rss.dw.com/rdf/rss-en-all"
-hosts = ["www.dw.com"]
 note = "state-funded (Germany)"
+read = false
 
 [sources.al-jazeera]
 name = "Al Jazeera"
@@ -54,37 +57,42 @@ kind = "feed"
 group = "general"
 url = "https://www.aljazeera.com/xml/rss/all.xml"
 note = "state-funded (Qatar)"
+read = false
 
 [sources.the-conversation-us]
 name = "The Conversation US"
 kind = "feed"
 group = "general"
 url = "https://theconversation.com/us/articles.atom"
+read = false
 
 [sources.ars-technica]
 name = "Ars Technica"
 kind = "feed"
 group = "technology"
 url = "https://feeds.arstechnica.com/arstechnica/index"
-hosts = ["arstechnica.com"]
+read = false
 
 [sources.ieee-spectrum]
 name = "IEEE Spectrum"
 kind = "feed"
 group = "technology"
 url = "https://spectrum.ieee.org/feeds/feed.rss"
+read = false
 
 [sources.mit-technology-review]
 name = "MIT Technology Review"
 kind = "feed"
 group = "technology"
 url = "https://www.technologyreview.com/feed/"
+read = false
 
 [sources.lwn]
 name = "LWN"
 kind = "feed"
 group = "technology"
 url = "https://lwn.net/headlines/rss"
+read = false
 
 [sources.llama-cpp-releases]
 name = "llama.cpp releases"
@@ -121,12 +129,14 @@ name = "Nature"
 kind = "feed"
 group = "science"
 url = "https://www.nature.com/nature.rss"
+read = false
 
 [sources.science-news]
 name = "Science (AAAS) news"
 kind = "feed"
 group = "science"
 url = "https://www.science.org/rss/news_current.xml"
+read = false
 
 [sources.quanta-magazine]
 name = "Quanta Magazine"
@@ -139,6 +149,7 @@ name = "Phys.org"
 kind = "feed"
 group = "science"
 url = "https://phys.org/rss-feed/"
+read = false
 
 [sources.sciencedaily]
 name = "ScienceDaily"
@@ -242,6 +253,7 @@ group = "research"
 url = "https://api.crossref.org/works?rows=8&query={query}"
 format = "crossref"
 note = "titles and sometimes abstracts, across most publishers"
+read = false
 
 [sources.openalex]
 name = "OpenAlex"
@@ -250,6 +262,7 @@ group = "research"
 url = "https://api.openalex.org/works?per-page=8&search={query}"
 format = "openalex"
 note = "titles and citation counts, across most publishers"
+read = false
 
 [sources.europepmc]
 name = "Europe PMC"
@@ -257,8 +270,8 @@ kind = "search"
 group = "research"
 url = "https://www.ebi.ac.uk/europepmc/webservices/rest/search?format=json&pageSize=8&resultType=core&query={query}"
 format = "europepmc"
-hosts = ["europepmc.org"]
 note = "biomedical, including PubMed and preprints"
+read = false
 
 [sources.openlibrary]
 name = "Open Library"
@@ -274,6 +287,7 @@ group = "security"
 url = "https://services.nvd.nist.gov/rest/json/cves/2.0?resultsPerPage=8&keywordSearch={query}"
 format = "nvd"
 note = "software vulnerabilities"
+read = false
 
 [sources.federalregister]
 name = "Federal Register"

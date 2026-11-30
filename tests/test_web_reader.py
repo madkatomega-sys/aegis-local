@@ -1,5 +1,6 @@
 """The web reader: which addresses and hosts it may reach, what it accepts back, and how it parses."""
 
+import dataclasses
 import email.utils
 import http.client
 import ipaddress
@@ -534,3 +535,19 @@ def test_the_gateway_does_not_start_unblocked(monkeypatch):
     monkeypatch.setattr(os, "geteuid", lambda: 10001)
     with pytest.raises(netblock.BlockError):
         netblock.apply()
+
+
+def test_a_listed_only_source_is_shown_but_never_opened(web):
+    quiet = dataclasses.replace(FEED_A, read=False)
+    r = web.reader(quiet)
+    assert "Feed A (listed only)" in r.headlines("")
+    with pytest.raises(reader.ReaderError, match="listed only"):
+        r.read("1-1")
+    assert web.asked == ["https://a.example/feed"]
+
+
+def test_the_gateway_cannot_open_listed_only_articles(repo_root):
+    """Their article hosts aren't in the list, unless the feed itself is on the same host."""
+    for source in sources.load(repo_root / "config" / "web-sources.toml").values():
+        if not source.read:
+            assert source.hosts == {sources.host_of(source.url.replace("{query}", "x"))}, source.id
