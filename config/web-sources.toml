@@ -1,0 +1,321 @@
+# The sources the web reader may use. Nothing else can be reached: the worker has no route out, and
+# the gateway in front of it connects only to the hosts listed here, on public addresses.
+#
+# kind = "feed"   : headlines, fetched whole and searched here. The search words go nowhere.
+# kind = "search" : a search service. It receives the query, so every call waits for your approval.
+# hosts           : other hosts of the source, such as where its articles are.
+#
+# Checked on 2026-11-30. Each site's terms of use are its own; read them before adding one.
+
+[sources.bbc-news]
+name = "BBC News"
+kind = "feed"
+group = "general"
+url = "https://feeds.bbci.co.uk/news/rss.xml"
+hosts = ["www.bbc.co.uk"]
+
+[sources.bbc-world]
+name = "BBC World"
+kind = "feed"
+group = "general"
+url = "https://feeds.bbci.co.uk/news/world/rss.xml"
+hosts = ["www.bbc.co.uk"]
+
+[sources.npr-news]
+name = "NPR News"
+kind = "feed"
+group = "general"
+url = "https://feeds.npr.org/1001/rss.xml"
+hosts = ["www.npr.org"]
+
+[sources.the-guardian-world]
+name = "The Guardian World"
+kind = "feed"
+group = "general"
+url = "https://www.theguardian.com/world/rss"
+
+[sources.pbs-newshour]
+name = "PBS NewsHour"
+kind = "feed"
+group = "general"
+url = "https://www.pbs.org/newshour/feeds/rss/headlines"
+
+[sources.propublica]
+name = "ProPublica"
+kind = "feed"
+group = "general"
+url = "https://www.propublica.org/feeds/propublica/main"
+
+[sources.deutsche-welle]
+name = "Deutsche Welle"
+kind = "feed"
+group = "general"
+url = "https://rss.dw.com/rdf/rss-en-all"
+hosts = ["www.dw.com"]
+note = "state-funded (Germany)"
+
+[sources.al-jazeera]
+name = "Al Jazeera"
+kind = "feed"
+group = "general"
+url = "https://www.aljazeera.com/xml/rss/all.xml"
+note = "state-funded (Qatar)"
+
+[sources.the-conversation-us]
+name = "The Conversation US"
+kind = "feed"
+group = "general"
+url = "https://theconversation.com/us/articles.atom"
+
+[sources.ars-technica]
+name = "Ars Technica"
+kind = "feed"
+group = "technology"
+url = "https://feeds.arstechnica.com/arstechnica/index"
+hosts = ["arstechnica.com"]
+
+[sources.ieee-spectrum]
+name = "IEEE Spectrum"
+kind = "feed"
+group = "technology"
+url = "https://spectrum.ieee.org/feeds/feed.rss"
+
+[sources.mit-technology-review]
+name = "MIT Technology Review"
+kind = "feed"
+group = "technology"
+url = "https://www.technologyreview.com/feed/"
+
+[sources.the-register]
+name = "The Register"
+kind = "feed"
+group = "technology"
+url = "https://www.theregister.com/headlines.atom"
+hosts = ["api.theregister.com"]
+
+[sources.lwn]
+name = "LWN"
+kind = "feed"
+group = "technology"
+url = "https://lwn.net/headlines/rss"
+
+[sources.llama-cpp-releases]
+name = "llama.cpp releases"
+kind = "feed"
+group = "tools"
+url = "https://github.com/ggml-org/llama.cpp/releases.atom"
+
+[sources.opencode-releases]
+name = "OpenCode releases"
+kind = "feed"
+group = "tools"
+url = "https://github.com/anomalyco/opencode/releases.atom"
+
+[sources.python-insider]
+name = "Python Insider"
+kind = "feed"
+group = "tools"
+url = "https://blog.python.org/feeds/posts/default?alt=rss"
+
+[sources.hugging-face-blog]
+name = "Hugging Face blog"
+kind = "feed"
+group = "tools"
+url = "https://huggingface.co/blog/feed.xml"
+
+[sources.krebs-on-security]
+name = "Krebs on Security"
+kind = "feed"
+group = "security"
+url = "https://krebsonsecurity.com/feed/"
+
+[sources.sans-isc]
+name = "SANS ISC"
+kind = "feed"
+group = "security"
+url = "https://isc.sans.edu/rssfeed_full.xml"
+
+[sources.nature]
+name = "Nature"
+kind = "feed"
+group = "science"
+url = "https://www.nature.com/nature.rss"
+
+[sources.science-news]
+name = "Science (AAAS) news"
+kind = "feed"
+group = "science"
+url = "https://www.science.org/rss/news_current.xml"
+
+[sources.quanta-magazine]
+name = "Quanta Magazine"
+kind = "feed"
+group = "science"
+url = "https://www.quantamagazine.org/feed/"
+
+[sources.phys-org]
+name = "Phys.org"
+kind = "feed"
+group = "science"
+url = "https://phys.org/rss-feed/"
+
+[sources.sciencedaily]
+name = "ScienceDaily"
+kind = "feed"
+group = "science"
+url = "https://www.sciencedaily.com/rss/all.xml"
+
+[sources.nasa]
+name = "NASA"
+kind = "feed"
+group = "science"
+url = "https://www.nasa.gov/feed/"
+hosts = ["science.nasa.gov"]
+
+[sources.physics-aps]
+name = "Physics (APS)"
+kind = "feed"
+group = "science"
+url = "https://feeds.aps.org/rss/recent/physics.xml"
+hosts = ["link.aps.org"]
+
+[sources.pnas]
+name = "PNAS"
+kind = "feed"
+group = "journals"
+url = "https://www.pnas.org/action/showFeed?type=etoc&feed=rss&jc=pnas"
+
+[sources.plos-one]
+name = "PLOS ONE"
+kind = "feed"
+group = "journals"
+url = "https://journals.plos.org/plosone/feed/atom"
+
+[sources.elife]
+name = "eLife"
+kind = "feed"
+group = "journals"
+url = "https://elifesciences.org/rss/recent.xml"
+
+[sources.physical-review-letters]
+name = "Physical Review Letters"
+kind = "feed"
+group = "journals"
+url = "https://feeds.aps.org/rss/recent/prl.xml"
+hosts = ["link.aps.org"]
+
+[sources.the-lancet]
+name = "The Lancet"
+kind = "feed"
+group = "journals"
+url = "https://www.thelancet.com/rssfeed/lancet_current.xml"
+
+[sources.nejm]
+name = "NEJM"
+kind = "feed"
+group = "journals"
+url = "https://www.nejm.org/action/showFeed?jc=nejm&type=etoc&feed=rss"
+
+[sources.arxiv-cs-ai]
+name = "arXiv cs.AI"
+kind = "feed"
+group = "arxiv"
+url = "https://rss.arxiv.org/rss/cs.AI"
+hosts = ["arxiv.org"]
+
+[sources.arxiv-cs-cl]
+name = "arXiv cs.CL"
+kind = "feed"
+group = "arxiv"
+url = "https://rss.arxiv.org/rss/cs.CL"
+hosts = ["arxiv.org"]
+
+[sources.arxiv-cs-cr]
+name = "arXiv cs.CR"
+kind = "feed"
+group = "arxiv"
+url = "https://rss.arxiv.org/rss/cs.CR"
+hosts = ["arxiv.org"]
+
+[sources.mit-press-reader]
+name = "MIT Press Reader"
+kind = "feed"
+group = "publishers"
+url = "https://thereader.mitpress.mit.edu/feed/"
+
+[sources.oupblog]
+name = "OUPblog (Oxford)"
+kind = "feed"
+group = "publishers"
+url = "https://blog.oup.com/feed/"
+
+[sources.jstor-daily]
+name = "JSTOR Daily"
+kind = "feed"
+group = "publishers"
+url = "https://daily.jstor.org/feed/"
+
+[sources.wikipedia]
+name = "Wikipedia"
+kind = "search"
+group = "reference"
+url = "https://en.wikipedia.org/w/api.php?action=query&list=search&srlimit=8&format=json&srsearch={query}"
+format = "wikipedia"
+note = "anyone can edit it"
+
+[sources.arxiv]
+name = "arXiv"
+kind = "search"
+group = "research"
+url = "https://export.arxiv.org/api/query?max_results=8&search_query={query}"
+format = "feed"
+hosts = ["arxiv.org"]
+note = "preprints, not peer reviewed"
+
+[sources.crossref]
+name = "Crossref"
+kind = "search"
+group = "research"
+url = "https://api.crossref.org/works?rows=8&query={query}"
+format = "crossref"
+note = "titles and sometimes abstracts, across most publishers"
+
+[sources.openalex]
+name = "OpenAlex"
+kind = "search"
+group = "research"
+url = "https://api.openalex.org/works?per-page=8&search={query}"
+format = "openalex"
+note = "titles and citation counts, across most publishers"
+
+[sources.europepmc]
+name = "Europe PMC"
+kind = "search"
+group = "research"
+url = "https://www.ebi.ac.uk/europepmc/webservices/rest/search?format=json&pageSize=8&resultType=core&query={query}"
+format = "europepmc"
+hosts = ["europepmc.org"]
+note = "biomedical, including PubMed and preprints"
+
+[sources.openlibrary]
+name = "Open Library"
+kind = "search"
+group = "books"
+url = "https://openlibrary.org/search.json?limit=8&q={query}"
+format = "openlibrary"
+
+[sources.nvd]
+name = "NIST NVD"
+kind = "search"
+group = "security"
+url = "https://services.nvd.nist.gov/rest/json/cves/2.0?resultsPerPage=8&keywordSearch={query}"
+format = "nvd"
+note = "software vulnerabilities"
+
+[sources.federalregister]
+name = "Federal Register"
+kind = "search"
+group = "government"
+url = "https://www.federalregister.gov/api/v1/documents.json?per_page=8&conditions%5Bterm%5D={query}"
+format = "federalregister"
+note = "US rules and notices"
