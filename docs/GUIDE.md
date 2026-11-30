@@ -240,8 +240,10 @@ port (the launcher prints which). The check refuses requests that other web page
 browser could send there. Always use the address the launcher prints, not OpenCode's own port.
 
 If you cancel the sign-in prompt, press F5 to get it back. The Reload button on Chrome's error page
-gets "Aegis refused this request: a cross-site request isn't allowed"; if you see that, close the
-browser and open the address again.
+gets a page saying Aegis refused the request; follow its "Go to sign-in" link.
+
+In a fresh browser profile or private window, click **Add project** and pick your folder first. The
+**+** button does nothing until a project is open.
 
 **The browser page has no Aegis status display.** The status plugin sends its toasts, but OpenCode
 1.19.5's page doesn't show them

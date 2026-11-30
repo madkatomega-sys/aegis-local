@@ -32,7 +32,7 @@ or the machine at the time.
 | Closing the browser and opening it again | the prompt is back | reported |
 | The right password | signed in | reported; Chrome's connection to the proxy checked |
 | Listening address | `127.0.0.1:4096` only | checked |
-| The server stops, and the page stops loading | **not checked yet** | |
+| Ctrl+C stops the server, and the page stops loading | yes | reported; the server process from the first run was gone (checked) |
 
 **Refresh after Cancel is a bug in the proxy** (`aegis_web.py`). The message comes from one place: a
 request with no `Origin` whose `Sec-Fetch-Site` is `cross-site`. Sending `GET /` with that header
@@ -51,6 +51,15 @@ driven through DevTools against the proxy and a stand-in server:
 
 So F5 works at first; the error page's button is what starts the lockout. The person reported a
 refresh, and didn't say which kind.
+
+**Fixed and retested.** On the fix (`6a4cfe3`), the person repeated it in a new private Chrome
+window and reported that every step went as described: after Cancel, F5 brought the prompt back;
+after a second Cancel, the error page's Reload button got the refusal with its "Go to sign-in" link;
+and the link led to the prompt and a sign-in.
+
+**The landing page.** A fresh browser profile opens on "Nothing here yet", and **+** does nothing
+until a project is opened with **Add project**. It is OpenCode's own behavior: it was the same
+without the proxy, with no failed request or page error.
 
 ## Chat
 
