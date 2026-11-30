@@ -1,5 +1,7 @@
 import json
 import subprocess
+import sys
+import time
 
 import pytest
 
@@ -358,3 +360,54 @@ def test_stopping_the_tiers_forgets_the_profile(run_dir, monkeypatch):
     monkeypatch.setattr(aegis, "pid_alive", lambda pid: False)
     aegis.stop_tiers()
     assert not (run_dir / "profile").exists()
+
+
+# -- llama-server on Linux -------------------------------------------------------------------
+
+
+@pytest.fixture
+def linux_docker(monkeypatch):
+    """Linux with Docker, whose bridge gateway is 172.17.0.1."""
+    monkeypatch.setattr(aegis, "IS_WINDOWS", False)
+    monkeypatch.setattr(aegis.platform, "system", lambda: "Linux")
+    gateway = aegis.subprocess.CompletedProcess([], 0, "172.17.0.1\n", "")
+    monkeypatch.setattr(aegis.subprocess, "run", lambda *a, **k: gateway)
+
+
+def test_llama_server_binds_the_bridge_when_this_machine_has_it(linux_docker, monkeypatch):
+    monkeypatch.setattr(aegis, "is_local_address", lambda address: address == "172.17.0.1")
+    assert aegis.llama_bind_host({}, "docker") == "172.17.0.1"
+
+
+def test_llama_server_binds_loopback_when_the_bridge_is_docker_desktops(linux_docker, monkeypatch):
+    monkeypatch.setattr(aegis, "is_local_address", lambda address: False)
+    assert aegis.llama_bind_host({}, "docker") == "127.0.0.1"
+    assert aegis.llama_bind_host({"AEGIS_LLAMA_HOST": "10.0.0.5"}, "docker") == "10.0.0.5"
+
+
+def test_is_local_address():
+    assert aegis.is_local_address("127.0.0.1")
+    assert not aegis.is_local_address("192.0.2.1")  # reserved for documentation
+
+
+def test_waiting_stops_when_llama_server_exits():
+    proc = aegis.subprocess.Popen([sys.executable, "-c", "raise SystemExit(3)"])
+    proc.wait()
+    started = time.monotonic()
+    assert not aegis.wait_healthy("127.0.0.1", 9, 60, proc)
+    assert time.monotonic() - started < 5
+
+
+@pytest.mark.parametrize(
+    "output, expected",
+    [
+        ("Available devices:\n  (none)\n", True),
+        ("Available devices:\n", True),
+        ("Available devices:\n  CUDA0: NVIDIA GeForce RTX 4070 (12281 MiB, 11090 MiB free)\n", False),
+        ("error: unknown argument: --list-devices\n", False),
+    ],
+)
+def test_sees_no_gpu(monkeypatch, output, expected):
+    done = aegis.subprocess.CompletedProcess([], 0, output, "")
+    monkeypatch.setattr(aegis.subprocess, "run", lambda *a, **k: done)
+    assert aegis.sees_no_gpu("llama-server") is expected

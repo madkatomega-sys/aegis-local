@@ -81,12 +81,19 @@ def tier_speeds() -> None:
 
 def listening() -> None:
     log("\n## Listening sockets for the harness ports")
-    out = subprocess.run(["netstat", "-ano", "-p", "tcp"], capture_output=True, text=True, check=False).stdout
+    windows = os.name == "nt"
+    command = ["netstat", "-ano", "-p", "tcp"] if windows else ["ss", "-Hltn"]
+    column = 1 if windows else 3  # where the local address is
+    out = subprocess.run(command, capture_output=True, text=True, check=False).stdout
     ports = (":4000 ", ":4100 ", ":8080 ", ":8081 ")
-    rows = [line.strip() for line in out.splitlines() if "LISTENING" in line and any(p in line + " " for p in ports)]
+    rows = [
+        line.strip()
+        for line in out.splitlines()
+        if (not windows or "LISTENING" in line) and any(p in line + " " for p in ports)
+    ]
     for row in rows:
         log("  " + row)
-    exposed = [r for r in rows if not r.split()[1].startswith(("127.0.0.1:", "[::1]:"))]
+    exposed = [r for r in rows if not r.split()[column].startswith(("127.0.0.1:", "[::1]:"))]
     smoke.check("every harness port listens on loopback only", bool(rows) and not exposed, "; ".join(exposed))
 
     probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)

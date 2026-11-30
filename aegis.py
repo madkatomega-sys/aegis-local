@@ -534,6 +534,16 @@ def compose(
     return subprocess.run(cmd, env=full, cwd=ROOT, text=text, capture_output=capture, input=stdin, check=False)
 
 
+def is_local_address(address: str) -> bool:
+    """Whether a server on this machine could listen on `address`."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        try:
+            sock.bind((address, 0))
+        except OSError:
+            return False
+    return True
+
+
 def llama_bind_host(cfg: dict[str, str], runtime: str | None) -> str:
     if cfg.get("AEGIS_LLAMA_HOST"):
         return cfg["AEGIS_LLAMA_HOST"]
@@ -550,7 +560,9 @@ def llama_bind_host(cfg: dict[str, str], runtime: str | None) -> str:
         )
         gateway = probe.stdout.strip()
         if probe.returncode == 0 and gateway:
-            return gateway
+            # With Docker Desktop (WSL2 integration, for one) the bridge is inside its own VM, so this
+            # machine doesn't have that address. There, containers reach this machine's loopback.
+            return gateway if is_local_address(gateway) else "127.0.0.1"
     print("warning: could not determine the container bridge address; binding llama-server to 127.0.0.1.")
     print("         Containers may not reach it. Set AEGIS_LLAMA_HOST in .env (see docs/PLATFORMS.md).")
     return "127.0.0.1"
@@ -566,6 +578,16 @@ def llama_binary(cfg: dict[str, str]) -> str | None:
     return shutil.which("llama-server")
 
 
+def sees_no_gpu(binary: str) -> bool:
+    """Whether llama-server itself lists no GPU, as a CUDA build does when it can't load its runtime."""
+    try:
+        out = subprocess.run([binary, "--list-devices"], capture_output=True, text=True, timeout=60, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    _, found, devices = (out.stdout + out.stderr).partition("Available devices:")
+    return out.returncode == 0 and bool(found) and devices.strip() in ("", "(none)")
+
+
 def pid_alive(pid: int) -> bool:
     if IS_WINDOWS:
         out = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"], capture_output=True, text=True, check=False)
@@ -577,7 +599,7 @@ def pid_alive(pid: int) -> bool:
     return True
 
 
-def start_tier(binary: str, tier: str, spec: dict[str, Any], model: str, host: str) -> int:
+def start_tier(binary: str, tier: str, spec: dict[str, Any], model: str, host: str) -> subprocess.Popen[bytes]:
     RUN.mkdir(parents=True, exist_ok=True)
     LOGS.mkdir(parents=True, exist_ok=True)
     args = [
@@ -602,7 +624,7 @@ def start_tier(binary: str, tier: str, spec: dict[str, Any], model: str, host: s
         kwargs["start_new_session"] = True
     proc = subprocess.Popen(args, **kwargs)
     (RUN / f"{tier}.pid").write_text(str(proc.pid), encoding="utf-8")
-    return proc.pid
+    return proc
 
 
 def record_profile(name: str, left_running: bool) -> None:
@@ -630,9 +652,12 @@ def running_profile() -> str | None:
     return RUN_PROFILE.read_text(encoding="utf-8").strip() or None
 
 
-def wait_healthy(host: str, port: int, timeout: float) -> bool:
+def wait_healthy(host: str, port: int, timeout: float, proc: subprocess.Popen[bytes] | None = None) -> bool:
+    """Wait for llama-server to answer; give up at once if `proc`, the server we started, has exited."""
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
+        if proc is not None and proc.poll() is not None:
+            return False
         try:
             with urllib.request.urlopen(f"http://{host}:{port}/health", timeout=3) as resp:
                 if resp.status == 200:
@@ -693,6 +718,8 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     for problem in problems:
         say("", problem)
     failures += bool(problems)
+    if binary and not problems and profile["backend"][os_key()] != "cpu" and sees_no_gpu(binary):
+        say("warn", "llama-server lists no GPU, so it would run on the CPU; a CUDA build also needs its runtime files")
 
     if not problems:
         for tier in TIERS:
@@ -756,7 +783,8 @@ def cmd_up(args: argparse.Namespace) -> int:
         binary = llama_binary(cfg)
         if binary is None:
             die("llama-server not found; set AEGIS_LLAMA_SERVER in .env")
-        started, left = [], []
+        started: dict[str, subprocess.Popen[bytes]] = {}
+        left = []
         for tier in TIERS:
             spec = profile["tiers"][tier]
             model = model_path(cfg, profile, tier)
@@ -766,14 +794,17 @@ def cmd_up(args: argparse.Namespace) -> int:
                 print(f"{tier}: something is already listening on {host}:{spec['port']}; leaving it")
                 left.append(tier)
                 continue
-            pid = start_tier(binary, tier, spec, model, host)
-            started.append(tier)
-            print(f"{tier}: starting llama-server (pid {pid}) on {host}:{spec['port']}; log in .aegis/logs/{tier}.log")
+            started[tier] = proc = start_tier(binary, tier, spec, model, host)
+            where = f"{host}:{spec['port']}"
+            print(f"{tier}: starting llama-server (pid {proc.pid}) on {where}; log in .aegis/logs/{tier}.log")
         if started:
             record_profile(name, left_running=bool(left))
         for tier in TIERS:
             port = profile["tiers"][tier]["port"]
-            if not wait_healthy(host, port, args.timeout):
+            proc = started.get(tier)
+            if not wait_healthy(host, port, args.timeout, proc):
+                if proc is not None and proc.poll() is not None:
+                    die(f"{tier}: llama-server exited (code {proc.returncode}); see .aegis/logs/{tier}.log")
                 die(f"{tier} did not become healthy within {args.timeout:.0f}s; see .aegis/logs/{tier}.log")
             print(f"{tier}: healthy")
 
