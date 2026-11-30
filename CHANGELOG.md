@@ -45,6 +45,14 @@ All notable changes to this project are recorded here. The format follows
 
 ### Fixed
 
+- Long chats no longer end in a context overflow. OpenCode wasn't told how much the models hold, so it never
+  summarized a chat in time. The launcher passes the profile's limits, and `config/opencode.json` has a default
+  that is safe on every profile. Summaries use tier 1 with thinking off (`aegis-summary`).
+- Two requests that each fit the context could overflow it together, and fail together: llama-server's slots
+  share it. Each tier now takes one request at a time, and the next one waits. A profile can set `--parallel`.
+- The router refused prompts that fit, because it counts four characters a token. It now refuses only what
+  can't fit, and leaves the exact count to llama-server.
+- The router stops a request whose client has left. One that wasn't streamed ran on to its end.
 - Linux with Docker Desktop (for example under WSL2): `up` bound llama-server to Docker's bridge
   address, which that machine doesn't have. It now uses `127.0.0.1` there. Evidence:
   `docs/validation/linux-wsl2-2026-11-30/`.

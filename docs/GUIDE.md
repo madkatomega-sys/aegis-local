@@ -269,6 +269,10 @@ What the command sets up for you:
 | Builder | Change files in the sandbox, run tests, linters and type checks |
 | Essayist | Write prose with checked citations from your notes vault |
 
+**Long chats.** When a chat nears what the model holds, OpenCode replaces its older part with a summary and
+goes on. A summary can lose details, so put what must not be lost in a file, or start a new chat for a new task. Each
+model takes one request at a time: with two chats open, the second waits.
+
 A typical task: ask the Planner what's wrong, then switch to the Builder and ask it to fix it and
 show the tests pass. When you're happy, export the change and apply it yourself:
 
