@@ -75,8 +75,10 @@ nobody has reported numbers yet. All stay `tested = false` until a second person
 | OpenCode 1.19.5 | the release asset for your OS (below) | the same |
 
 **llama.cpp.** From the [llama.cpp releases](https://github.com/ggml-org/llama.cpp/releases), take
-the build for your profile's backend: CUDA (on Windows, also the matching CUDA runtime archive),
-HIP/ROCm, SYCL, Vulkan, or CPU. Unpack it anywhere. Aegis was validated with build b12361.
+the build for your profile's backend: CUDA (also the matching `cudart` archive), HIP/ROCm, SYCL,
+Vulkan, or CPU. Unpack it anywhere. On Windows, put the CUDA runtime's files beside `llama-server`;
+on Linux, put their folder on `LD_LIBRARY_PATH`. Without them llama-server runs on the CPU;
+`python aegis.py doctor` warns when it lists no GPU. Aegis was validated with build b12361.
 
 **OpenCode.** Use **1.19.5**. That is the version the browser interface and the Aegis config were
 checked with; see [section 8](#8-the-opencode-desktop-app-and-other-clients) for 2.x. Download the

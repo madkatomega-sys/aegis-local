@@ -161,7 +161,9 @@ triggers. (The sandbox limits the damage such weights could do, but detecting th
 - **The code worker trusts its workspace by default.** Set the `code` server to `untrusted` in
   `config/mcp-servers.yaml` when you load a repository you didn't write, so its file contents
   and test output taint the session.
-- **The Linux network binding is unverified.** On Linux, `llama-server` is bound to the container
+- **The Linux network binding is unverified.** Under WSL2 with Docker Desktop, `llama-server` listens
+  on loopback and nothing answered on the LAN address ([W5](validation/linux-wsl2-2026-11-30/README.md)). On
+  Linux with Docker Engine, `llama-server` is bound to the container
   bridge address so containers can reach it and the LAN can't. CI runs the stack on Linux only
   with a stub model, so that binding has never been checked on real hardware. Until it has, check
   from another machine that ports 8080 and 8081 don't answer.

@@ -392,6 +392,12 @@ Sizes: S is up to half a day, M one to two days.
   - After a canceled sign-in, the Reload button on Chrome's error page is refused by the W1 proxy as
     cross-site, and so is every refresh after it. Fixed, and retested by a person.
   - The server stops; whether the page then fails to load wasn't reported.
+- **W5 is done, under WSL2** ([evidence](validation/linux-wsl2-2026-11-30/README.md)):
+  - The launcher bound llama-server to an address that Docker Desktop's bridge keeps to itself, so it
+    couldn't start. That is fixed, and every walkthrough check passes in Ubuntu.
+  - `up` stops as soon as llama-server exits, and `doctor` warns when llama-server lists no GPU.
+  - The "native Linux" item is split: the launcher under WSL2 is done; bare-metal Linux with Docker
+    Engine is still open.
 - **W4 is done, with fewer runs than planned:**
   - `nvidia-8gb` fixed 17 of 18 eval runs. Its tier 1 ran at about 49 tokens/s on the GPU
     ([evidence](validation/8gb-and-cpu-2026-11-27-windows11-rtx4070/README.md)).
