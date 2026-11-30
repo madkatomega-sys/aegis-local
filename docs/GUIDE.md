@@ -239,7 +239,8 @@ The address you open is an origin check in front of OpenCode, which itself liste
 port (the launcher prints which). The check refuses requests that other web pages in your
 browser could send there. Always use the address the launcher prints, not OpenCode's own port.
 
-If you cancel the sign-in prompt, a refresh may not bring it back. Open a new private window.
+If you cancel the sign-in prompt, refreshing the page gets "Aegis refused this request: a
+cross-site request isn't allowed". Close the browser and open the address again.
 
 **The browser page has no Aegis status display.** The status plugin sends its toasts, but OpenCode
 1.19.5's page doesn't show them

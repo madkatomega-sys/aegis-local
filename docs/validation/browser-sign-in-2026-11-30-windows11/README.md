@@ -4,7 +4,8 @@ The 0.3 release check drove `opencode --web` through its HTTP API. This is the s
 a person, in Chrome: the sign-in prompt, one chat, and the status toast.
 
 **Result:** sign-in and chat work. **The status toast doesn't appear in the browser.** The plugin
-sends it, but nothing in the browser page handles the event.
+sends it, but nothing in the browser page handles the event. And **refreshing after a canceled
+sign-in is refused by the Aegis proxy**, until the browser is closed and opened again.
 
 | | |
 |---|---|
@@ -26,14 +27,18 @@ or the machine at the time.
 | A wrong password | refused at once, and the prompt comes back | reported; 401 checked |
 | An empty password | the same | reported; 401 checked |
 | Cancel | the browser's "page cannot be displayed" | reported |
-| Refresh after Cancel | the prompt doesn't come back in that browser session | reported |
+| Refresh after Cancel | refused by the proxy: "a cross-site request isn't allowed" | reported; reproduced |
+| Closing the browser and opening it again | the prompt is back | reported |
 | The right password | signed in | reported; Chrome's connection to the proxy checked |
 | Listening address | `127.0.0.1:4096` only | checked |
 | The server stops, and the page stops loading | **not checked yet** | |
 
-**Refresh after Cancel.** The server sends the same 401 and challenge to a first visit, a reload and
-a hard reload, so it isn't withholding the prompt. Why the browser didn't ask again wasn't
-established. A new private window should ask again; that wasn't tried.
+**Refresh after Cancel is a bug in the proxy** (`aegis_web.py`). The message comes from one place: a
+request with no `Origin` whose `Sec-Fetch-Site` is `cross-site`. Sending `GET /` with that header
+gives the same 403, with no challenge, so the browser never asks for the password. The same request
+with `none` or `same-origin` gets the 401. That Chrome sends `cross-site` here because the reload
+starts from its own error page is an inference; the browser's headers weren't captured. The refusal
+fails safe, but it locks out the user it's meant to protect.
 
 ## Chat
 
