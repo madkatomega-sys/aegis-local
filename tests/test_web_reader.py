@@ -1,8 +1,10 @@
 """The web reader: which addresses and hosts it may reach, what it accepts back, and how it parses."""
 
+import asyncio
 import dataclasses
 import email.utils
 import http.client
+import importlib.util
 import ipaddress
 import os
 import socket
@@ -396,7 +398,7 @@ def web():
 
 def test_headlines_are_searched_here_and_the_words_go_nowhere(web):
     r = web.reader(FEED_A)
-    shown = r.headlines("llama secret") + r.headlines("llama")
+    shown = r.headlines("llama secret").text + r.headlines("llama").text
     assert "[2-1] New llama release" in shown and "Old llama" not in shown
     assert web.asked == ["https://a.example/feed"]  # once: the second search used the cache
     assert not any("llama" in url or "secret" in url for url in web.asked)
@@ -406,13 +408,13 @@ def test_headlines_are_searched_here_and_the_words_go_nowhere(web):
 
 
 def test_a_feed_that_fails_is_named_and_the_rest_still_answer(web):
-    shown = web.reader(FEED_A, FEED_B).headlines("")
+    shown = web.reader(FEED_A, FEED_B).headlines("").text
     assert "New llama release" in shown and "Couldn't be read: Feed B." in shown
 
 
 def test_headlines_by_group(web):
     r = web.reader(FEED_A, FEED_B)
-    assert "New llama" in r.headlines("", "general")
+    assert "New llama" in r.headlines("", "general").text
     with pytest.raises(reader.ReaderError):
         r.headlines("", "nothing")
 
@@ -420,9 +422,9 @@ def test_headlines_by_group(web):
 def test_reading_takes_only_an_id_this_worker_gave(web):
     r = web.reader(FEED_A)
     r.headlines("")
-    page = r.read("1-1")
+    page = r.read("1-1").text
     assert "Body text" in page and "script" not in page and "https://a.example/new" in page
-    for bad in ("https://a.example/new", "1-9", "", "1-1/../x", "1-1 "):
+    for bad in ("https://a.example/new", "1-9", "", "1-1/../x"):
         with pytest.raises(reader.ReaderError):
             r.read(bad)
 
@@ -437,7 +439,7 @@ def test_a_result_on_another_site_is_not_opened():
 
 def test_search_sends_the_query_to_the_chosen_source_only(web):
     r = web.reader(SEARCH, FEED_A)
-    assert "[1-1] Llama" in r.search("s", "llama")
+    assert "[1-1] Llama" in r.search("s", "llama").text
     assert web.asked == ["https://a.example/q?x=llama&n=5"]
     for bad in ("feed-a", "nothing", ""):
         with pytest.raises(reader.ReaderError):
@@ -585,7 +587,7 @@ def test_the_gateway_does_not_start_unblocked(monkeypatch):
 def test_a_listed_only_source_is_shown_but_never_opened(web):
     quiet = dataclasses.replace(FEED_A, read=False)
     r = web.reader(quiet)
-    assert "Feed A (listed only)" in r.headlines("")
+    assert "Feed A (listed only)" in r.headlines("").text
     with pytest.raises(reader.ReaderError, match="listed only"):
         r.read("1-1")
     assert web.asked == ["https://a.example/feed"]
@@ -596,3 +598,52 @@ def test_the_gateway_cannot_open_listed_only_articles(repo_root):
     for source in sources.load(repo_root / "config" / "web-sources.toml").values():
         if not source.read:
             assert source.hosts == {sources.host_of(source.url.replace("{query}", "x"))}, source.id
+
+
+def test_what_went_out_is_logged(web):
+    lines = []
+    r = reader.Reader({s.id: s for s in (SEARCH, FEED_A)}, web.get, lambda: web.now, web.slept.append, lines.append)
+    r.headlines("llama")
+    r.search("s", "llama")
+    r.read("1-1")
+    assert lines == [
+        "web headlines all 'llama' (searched here)",
+        "web search s 'llama'",
+        "web read feed-a https://a.example/new",
+    ]
+    with pytest.raises(sources.SourceError):
+        r.search("s", "a\x1b[31m\nweb search s forged")
+    assert len(lines) == 3
+
+
+def test_the_tools_offer_only_the_listed_sources(repo_root, monkeypatch):
+    """A model asked for a source called github, which isn't one."""
+    monkeypatch.setenv("AEGIS_WEB_SOURCES", str(repo_root / "config" / "web-sources.toml"))
+    path = repo_root / "services/sandboxes/web-reader/server.py"
+    spec = importlib.util.spec_from_file_location("web_reader_server", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    tools = {t.name: t for t in asyncio.run(module.mcp.list_tools())}
+    assert set(tools) == {"headlines", "search", "read"}
+    offered = tools["search"].input_schema["properties"]["source"]["enum"]
+    listed = sources.load(repo_root / "config" / "web-sources.toml")
+    assert set(offered) == {s.id for s in listed.values() if s.kind == "search"}
+    assert "releases" in tools["headlines"].input_schema["properties"]["source"]["enum"]
+    assert all(t.output_schema is None for t in tools.values())
+
+
+def test_each_result_keeps_its_own_source(web):
+    """The extractor credited a Guardian story to Ars Technica. This record doesn't pass through it."""
+    r = web.reader(FEED_A)
+    first, second = r.headlines("").origins
+    today = f"{datetime.now(UTC):%Y-%m-%d}"
+    assert first == {"id": "1-1", "source": "Feed A", "date": today, "url": "https://a.example/new"}
+    assert second["url"] == "https://evil.example/x"
+    assert r.read("[1-1]").origins == [first]  # brackets around an ID are fine
+
+
+def test_a_group_with_nothing_falls_back_to_every_feed(web):
+    r = web.reader(FEED_A, dataclasses.replace(FEED_B, url="https://a.example/b"))
+    web.pages["https://a.example/b"] = rss(("Other", "https://a.example/o", datetime.now(UTC)))
+    shown = r.headlines("llama", "science").text
+    assert "New llama release" in shown and "Nothing in science, so every feed was searched." in shown

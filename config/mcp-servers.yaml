@@ -47,5 +47,6 @@ servers:
     url: http://web-reader:8000/mcp
     trust: untrusted
     extractor: aegis-web-extractor
+    origins: true                     # its record of each result's source, date and address is shown as it is
     enabled: false                    # set AEGIS_WEB_ENABLED=true in .env to turn on
     enabled_env: AEGIS_WEB_ENABLED

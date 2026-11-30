@@ -18,6 +18,10 @@ x-hardening: &hardening
   security_opt: ["no-new-privileges:true"]
   restart: unless-stopped
 
+# Changes when a mounted config file does, so `up` recreates the services that read it.
+x-config-labels: &config-labels
+  aegis.config: ${AEGIS_CONFIG_HASH:-}
+
 x-healthcheck: &healthcheck
   test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3)"]
   interval: 15s
@@ -27,6 +31,7 @@ x-healthcheck: &healthcheck
 services:
   model-router:
     <<: *hardening
+    labels: *config-labels
     build: ./services/model-router
     image: ${AEGIS_REGISTRY:-aegis-local}/model-router:${AEGIS_VERSION:-dev}
     environment:
@@ -48,6 +53,7 @@ services:
 
   mcp-guard-proxy:
     <<: *hardening
+    labels: *config-labels
     build: ./services/mcp-guard-proxy
     image: ${AEGIS_REGISTRY:-aegis-local}/mcp-guard-proxy:${AEGIS_VERSION:-dev}
     environment:
@@ -160,6 +166,7 @@ services:
   # addresses, and parses nothing.
   web-reader:
     <<: *hardening
+    labels: *config-labels
     profiles: [web]
     build: ./services/sandboxes/web-reader
     image: ${AEGIS_REGISTRY:-aegis-local}/web-reader:${AEGIS_VERSION:-dev}
@@ -180,6 +187,7 @@ services:
 
   web-egress:
     <<: *hardening
+    labels: *config-labels
     profiles: [web]
     image: ${AEGIS_REGISTRY:-aegis-local}/web-reader:${AEGIS_VERSION:-dev}
     command: ["python", "egress.py"]

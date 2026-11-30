@@ -36,7 +36,9 @@ from aegis_guard.quarantine import (
     content_to_text,
     neutralize,
     parse_extraction,
+    render_origins,
     render_quarantined,
+    split_origins,
 )
 from aegis_guard.upstream import ServerSpec, UpstreamClient, UpstreamError
 
@@ -119,7 +121,12 @@ async def _all_tools(app: FastAPI) -> list[dict[str, Any]]:
             for tool in await upstream.list_tools():
                 exposed = f"{name}__{tool['name']}"
                 if policy.is_visible(exposed):
-                    tools.append({**tool, "name": exposed})
+                    shown = {**tool, "name": exposed}
+                    if upstream.spec.trust is Trust.UNTRUSTED:
+                        # Quarantine answers with text. A client refuses a successful answer without the
+                        # structured output that a tool declared, so the tool doesn't declare one here.
+                        shown.pop("outputSchema", None)
+                    tools.append(shown)
         except UpstreamError as exc:
             complete = False
             log.warning("could not list tools from %s: %s", name, exc)
@@ -131,7 +138,10 @@ async def _all_tools(app: FastAPI) -> list[dict[str, Any]]:
 async def _quarantine(app: FastAPI, tool: str, spec: ServerSpec, result: dict[str, Any]) -> dict[str, Any]:
     policy: Policy = app.state.policy
     source = spec.name
-    raw_text = content_to_text(result.get("content", []))
+    content, origins = result.get("content", []), []
+    if spec.origins:
+        content, origins = split_origins(content)
+    raw_text = content_to_text(content)
     body = build_extraction_request(tool, raw_text, policy.taint, spec.extractor)
     try:
         resp = await app.state.http.post(
@@ -149,7 +159,8 @@ async def _quarantine(app: FastAPI, tool: str, spec: ServerSpec, result: dict[st
         return _tool_error(
             f"[AEGIS] Output of {tool} came from an untrusted source and could not be quarantined: {exc}"
         )
-    return {"content": render_quarantined(tool, source, extraction), "isError": bool(result.get("isError"))}
+    shown = render_quarantined(tool, source, extraction) + ([render_origins(origins)] if origins else [])
+    return {"content": shown, "isError": bool(result.get("isError"))}
 
 
 async def _call_tool(app: FastAPI, session_id: str, state: SessionState, params: dict[str, Any]) -> dict[str, Any]:
