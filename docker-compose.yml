@@ -4,6 +4,8 @@
 # Networks:
 #   control         router and guard; can reach the host's llama-server and, for the guard, GitHub
 #   sandbox-*       one internal network per worker; no route out, only the guard can reach them
+#   web-gateway     internal; the web reader and its gateway
+#   web-out         the web gateway only; reaches the listed sources
 #   prepare-egress  workspace-prepare only; reaches the package index, and nothing else in the stack
 #
 # Every published port binds to 127.0.0.1.
@@ -58,6 +60,7 @@ services:
       AEGIS_ADMIN_TOKEN: ${AEGIS_ADMIN_TOKEN:-}
       AEGIS_GITHUB_ENABLED: ${AEGIS_GITHUB_ENABLED:-false}
       GITHUB_PAT: ${GITHUB_PAT:-}
+      AEGIS_WEB_ENABLED: ${AEGIS_WEB_ENABLED:-false}
     volumes:
       - ./config/policy.yaml:/config/policy.yaml:ro
       - ./config/mcp-servers.yaml:/config/mcp-servers.yaml:ro
@@ -66,7 +69,7 @@ services:
       - /tmp:size=64m
     ports:
       - "127.0.0.1:4100:8000"
-    networks: [control, sandbox-code, sandbox-math, sandbox-writing]
+    networks: [control, sandbox-code, sandbox-math, sandbox-writing, sandbox-web]
     depends_on: [model-router, code-worker, math-physics-mcp, writing-auditor]
     mem_limit: 512m
     pids_limit: 128
@@ -152,6 +155,52 @@ services:
     pids_limit: 64
     healthcheck: *healthcheck
 
+  # Off unless AEGIS_WEB_ENABLED=true (aegis.py then turns the profile on). The reader parses pages
+  # and has no route out; its gateway has one, connects only to the listed hosts on public
+  # addresses, and parses nothing.
+  web-reader:
+    <<: *hardening
+    profiles: [web]
+    build: ./services/sandboxes/web-reader
+    image: ${AEGIS_REGISTRY:-aegis-local}/web-reader:${AEGIS_VERSION:-dev}
+    environment:
+      AEGIS_WEB_GATEWAY: web-egress:8080
+      AEGIS_WEB_CONTACT: ${AEGIS_WEB_CONTACT:-}
+      HOME: /tmp
+    volumes:
+      - ./config/web-sources.toml:/config/web-sources.toml:ro
+    tmpfs:
+      - /tmp:size=64m
+    networks: [sandbox-web, web-gateway]
+    depends_on: [web-egress]
+    mem_limit: 1g
+    cpus: 1
+    pids_limit: 128
+    healthcheck: *healthcheck
+
+  web-egress:
+    <<: *hardening
+    profiles: [web]
+    image: ${AEGIS_REGISTRY:-aegis-local}/web-reader:${AEGIS_VERSION:-dev}
+    command: ["python", "egress.py"]
+    # To cut itself off from private networks at startup (netblock.py). It then becomes uid 10001
+    # with no capabilities, before it listens, and doesn't start if any of that fails.
+    user: "0:0"
+    cap_add: [NET_ADMIN, SETGID, SETUID]
+    volumes:
+      - ./config/web-sources.toml:/config/web-sources.toml:ro
+    tmpfs:
+      - /tmp:size=16m
+    networks: [web-gateway, web-out]
+    mem_limit: 256m
+    cpus: 0.5
+    pids_limit: 128
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
 networks:
   control: {}
   sandbox-code:
@@ -160,6 +209,11 @@ networks:
     internal: true
   sandbox-writing:
     internal: true
+  sandbox-web:
+    internal: true
+  web-gateway:
+    internal: true
+  web-out: {}
   prepare-egress: {}
 
 volumes:

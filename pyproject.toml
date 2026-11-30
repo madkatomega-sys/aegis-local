@@ -14,6 +14,7 @@ pythonpath = [
   "services/model-router",
   "services/mcp-guard-proxy",
   "services/sandboxes/writing-auditor",
+  "services/sandboxes/web-reader",
   "services/sandboxes/math-physics-mcp",
 ]
 addopts = "-q"

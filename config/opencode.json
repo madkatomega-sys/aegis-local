@@ -79,7 +79,8 @@
         "aegis_code__reset_workspace": false,
         "aegis_github__create_*": false,
         "aegis_github__update_*": false,
-        "aegis_github__merge_*": false
+        "aegis_github__merge_*": false,
+        "aegis_web__*": false
       }
     },
     "builder": {
@@ -88,7 +89,8 @@
       "model": "aegis/aegis-reasoner",
       "prompt": "{file:./agents/builder.md}",
       "tools": {
-        "aegis_writing__*": false
+        "aegis_writing__*": false,
+        "aegis_web__*": false
       }
     },
     "verifier": {
@@ -116,6 +118,17 @@
         "aegis_writing__get_chunk": true,
         "aegis_writing__verify_quote": true,
         "aegis_writing__audit_draft": true
+      }
+    },
+    "researcher": {
+      "description": "Looks things up in the listed web sources. Each lookup waits for your approval.",
+      "mode": "primary",
+      "model": "aegis/aegis-reasoner",
+      "prompt": "{file:./agents/researcher.md}",
+      "tools": {
+        "aegis_*": false,
+        "aegis_web__*": true,
+        "aegis_math__*": true
       }
     }
   }

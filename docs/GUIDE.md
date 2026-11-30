@@ -268,10 +268,19 @@ What the command sets up for you:
 | Planner (default) | Read the sandbox and run checks; plans, can't change files |
 | Builder | Change files in the sandbox, run tests, linters and type checks |
 | Essayist | Write prose with checked citations from your notes vault |
+| Researcher | Look things up in the listed web sources, if you turned them on (below) |
 
 **Long chats.** When a chat nears what the model holds, OpenCode replaces its older part with a summary and
 goes on. A summary can lose details, so put what must not be lost in a file, or start a new chat for a new task. Each
 model takes one request at a time: with two chats open, the second waits.
+
+**Web sources (off by default).** Set `AEGIS_WEB_ENABLED=true` in `.env` and run `python aegis.py up`. The
+researcher can then search news headlines, reference and research sources from
+[config/web-sources.toml](../config/web-sources.toml), and nothing else. Each call waits: run
+`python aegis.py pending` to see the exact query, then `python aegis.py approve <id>`, and tell it to go on.
+Start a new chat for research: after a chat uses the web, reading your code or notes in it waits for approval too.
+Many news sites are listed only, because they refuse AI crawlers: you get titles and links, and open them
+yourself. [How it was tested](validation/web-sources-2026-11-30-windows11/README.md).
 
 A typical task: ask the Planner what's wrong, then switch to the Builder and ask it to fix it and
 show the tests pass. When you're happy, export the change and apply it yourself:

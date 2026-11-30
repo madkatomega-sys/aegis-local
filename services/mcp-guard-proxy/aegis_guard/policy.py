@@ -23,6 +23,12 @@ class Approval(StrEnum):
     ALWAYS = "always"
     WHEN_TAINTED = "when_tainted"
     NEVER = "never"
+    WHEN_PRIVATE = "when_private"  # outbound tools: after the session read the user's data
+    WHEN_EXPOSED = "when_exposed"  # outbound tools: after it read both the user's data and untrusted content
+
+
+MUTATING_APPROVALS = {Approval.ALWAYS, Approval.WHEN_TAINTED, Approval.NEVER}
+OUTBOUND_APPROVALS = {Approval.ALWAYS, Approval.WHEN_PRIVATE, Approval.WHEN_EXPOSED, Approval.NEVER}
 
 
 class Trust(StrEnum):
@@ -37,6 +43,9 @@ class ToolRule:
     deny: bool = False
     approval: Approval | None = None
     progress: bool = False  # a success changes what later calls observe (see breaker.py)
+    private: bool = False  # returns the user's own data: code, notes, repositories
+    outbound: bool = False  # sends its arguments off the machine, so they can carry data out
+    isolates: bool = False  # after this tool is used, private tools wait for approval
 
     def matches(self, tool: str) -> bool:
         return fnmatch.fnmatchcase(tool, self.match)
@@ -51,10 +60,12 @@ class Decision:
 
 @dataclass
 class SessionTaint:
-    """High-water mark: once tainted, a session stays tainted."""
+    """High-water marks: once set, each stays set for the session."""
 
     tainted: bool = False
     sources: set[str] = field(default_factory=set)
+    private: bool = False  # the session has read the user's own data
+    isolated: bool = False  # the session has used a tool that keeps private data out
 
     def mark(self, source: str) -> None:
         self.tainted = True
@@ -80,14 +91,23 @@ class Policy:
     def from_dict(cls, raw: dict[str, Any]) -> Policy:
         rules = []
         for entry in raw.get("tools", []):
-            approval = entry.get("approval")
+            approval = Approval(entry["approval"]) if entry.get("approval") else None
+            mutating, outbound = bool(entry.get("mutating", False)), bool(entry.get("outbound", False))
+            if mutating and outbound:
+                raise ValueError(f"{entry['match']}: a tool is either mutating or outbound; changes are held anyway")
+            allowed = OUTBOUND_APPROVALS if outbound else MUTATING_APPROVALS
+            if approval is not None and approval not in allowed:
+                raise ValueError(f"{entry['match']}: approval {approval} doesn't apply to this kind of tool")
             rules.append(
                 ToolRule(
                     match=str(entry["match"]),
-                    mutating=bool(entry.get("mutating", False)),
+                    mutating=mutating,
                     deny=bool(entry.get("deny", False)),
-                    approval=Approval(approval) if approval else None,
+                    approval=approval,
                     progress=bool(entry.get("progress", False)),
+                    private=bool(entry.get("private", False)),
+                    outbound=outbound,
+                    isolates=bool(entry.get("isolates", False)),
                 )
             )
         approvals = raw.get("approvals", {})
@@ -124,6 +144,10 @@ class Policy:
             return Decision(Action.DENY, f"no policy rule matches {tool}")
         if rule.deny:
             return Decision(Action.DENY, f"{tool} is denied by policy", rule.match)
+        if rule.private and session.isolated:
+            return Decision(Action.HOLD, f"{tool} reads your own data and this session has used the web", rule.match)
+        if rule.outbound:
+            return self._decide_outbound(tool, rule, session)
         if not rule.mutating:
             return Decision(Action.ALLOW, "read-only tool", rule.match)
 
@@ -138,3 +162,17 @@ class Policy:
                 rule.match,
             )
         return Decision(Action.ALLOW, "mutating tool allowed in an untainted session", rule.match)
+
+    @staticmethod
+    def _decide_outbound(tool: str, rule: ToolRule, session: SessionTaint) -> Decision:
+        approval = rule.approval or Approval.WHEN_PRIVATE
+        if approval is Approval.ALWAYS:
+            return Decision(Action.HOLD, f"{tool} sends its arguments off this machine", rule.match)
+        exposed = session.private and (approval is Approval.WHEN_PRIVATE or session.tainted)
+        if approval is not Approval.NEVER and exposed:
+            return Decision(
+                Action.HOLD,
+                f"{tool} sends its arguments off this machine and this session has read your own data",
+                rule.match,
+            )
+        return Decision(Action.ALLOW, "outbound tool allowed in this session", rule.match)

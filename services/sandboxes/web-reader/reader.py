@@ -1,0 +1,160 @@
+"""What the web tools do: headlines from cached feeds, searches, and reading a result.
+
+A result can be read only by the ID this worker gave it, so a caller never supplies a URL. Error
+messages here are this worker's own words; nothing a site sent is put in them.
+Standard library only.
+"""
+
+from __future__ import annotations
+
+import email.utils
+import itertools
+import threading
+import time
+import urllib.parse
+from collections import OrderedDict
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime, timedelta
+
+import fetch
+import sources
+from sources import Item, Source, SourceError
+
+RESULTS = 8  # the extractor keeps at least this many facts, one per result
+FEED_SECONDS = 1800
+DAILY = 400  # requests a day, over all sources
+REMEMBERED = 400
+PAGE_CHARS = 24000
+
+
+class ReaderError(RuntimeError):
+    pass
+
+
+def when(text: str) -> datetime | None:
+    """A feed's date, or None. Feeds use two formats, and some leave it out."""
+    try:
+        found = email.utils.parsedate_to_datetime(text)
+    except (ValueError, TypeError, IndexError, OverflowError):
+        try:
+            found = datetime.fromisoformat(text.strip().replace("Z", "+00:00"))
+        except ValueError:
+            return None
+    return found.replace(tzinfo=UTC) if found.tzinfo is None else found
+
+
+class Reader:
+    def __init__(
+        self,
+        listed: dict[str, Source],
+        get: Callable[[str, frozenset[str]], tuple[str, bytes]] = fetch.get,
+        clock: Callable[[], float] = time.monotonic,
+        sleep: Callable[[float], None] = time.sleep,
+    ) -> None:
+        self.listed, self._get, self._clock, self._sleep = listed, get, clock, sleep
+        self._lock = threading.Lock()
+        self._feeds: dict[str, tuple[float, list[Item]]] = {}
+        self._known: OrderedDict[str, tuple[Source, Item]] = OrderedDict()
+        self._sets = itertools.count(1)
+        self._next: dict[str, float] = {}
+        self._gates: dict[str, threading.Lock] = {}
+        self._day: tuple[float, int] = (clock(), 0)
+
+    # -- requests
+
+    def _fetch(self, url: str, source: Source) -> tuple[str, bytes]:
+        """One request at a time to a site, `spacing` seconds apart, whichever source or host it is for."""
+        with self._lock:
+            now = self._clock()
+            start, used = self._day if now - self._day[0] < 86400 else (now, 0)
+            if used >= DAILY:
+                raise ReaderError("today's limit on web requests is used up")
+            self._day = (start, used + 1)
+            site = sources.site_of(url)
+            gate = self._gates.setdefault(site, threading.Lock())
+        with gate:
+            if (wait := self._next.get(site, 0.0) - self._clock()) > 0:
+                self._sleep(wait)
+            self._next[site] = max(self._next.get(site, 0.0), self._clock()) + source.spacing
+            return self._get(url, source.hosts)
+
+    def _refresh(self, feeds: list[Source]) -> list[str]:
+        """Fetch the feeds that are stale. Returns the names of those that couldn't be read."""
+        now = self._clock()
+        stale = [s for s in feeds if s.id not in self._feeds or now - self._feeds[s.id][0] > FEED_SECONDS]
+
+        def one(source: Source) -> str | None:
+            try:
+                items = sources.parse(source, self._fetch(source.url, source)[1])
+            except (fetch.FetchError, SourceError, ReaderError):
+                return source.name
+            with self._lock:
+                self._feeds[source.id] = (now, items)
+            return None
+
+        with ThreadPoolExecutor(8) as pool:
+            return [name for name in pool.map(one, stale) if name]
+
+    # -- results
+
+    def _show(self, found: list[tuple[Source, Item]], notes: list[str]) -> str:
+        number, lines = next(self._sets), []
+        with self._lock:
+            for place, (source, item) in enumerate(found[:RESULTS], 1):
+                key = f"{number}-{place}"
+                self._known[key] = (source, item)
+                name = source.name if source.read else f"{source.name} (listed only)"
+                line = f"[{key}] {item.title} | {item.date or 'no date'} | {name} | {item.url}"
+                lines.append(line + (f"\n    {item.summary[:300]}" if item.summary else ""))
+            while len(self._known) > REMEMBERED:
+                self._known.popitem(last=False)
+        notes = [*notes, f"Fetched {datetime.now(UTC):%Y-%m-%d %H:%M} UTC."]
+        return "\n".join([*(lines or ["No results."]), *notes])
+
+    def headlines(self, query: str = "", source: str = "", days: int = 7) -> str:
+        feeds = [s for s in self.listed.values() if s.kind == "feed" and (not source or source in (s.id, s.group))]
+        if not feeds:
+            raise ReaderError("no such feed or group")
+        words = sources.check_query(query).lower().split() if query.strip() else []
+        failed = self._refresh(feeds)
+        oldest = datetime.now(UTC) - timedelta(days=max(1, min(days, 90)))
+        unknown = datetime.min.replace(tzinfo=UTC)
+        matches = []
+        for feed in feeds:
+            for item in self._feeds.get(feed.id, (0, []))[1]:
+                text = f"{item.title} {item.summary}".lower()
+                date = when(item.date)
+                if all(w in text for w in words) and (date is None or date >= oldest):
+                    matches.append((date or unknown, feed, item))
+        matches.sort(key=lambda m: m[0], reverse=True)
+        seen: set[str] = set()
+        unique = [(f, i) for _, f, i in matches if i.url not in seen and not seen.add(i.url)]
+        return self._show(unique, [f"Couldn't be read: {', '.join(failed)}."] if failed else [])
+
+    def search(self, source: str, query: str) -> str:
+        chosen = self.listed.get(source)
+        if chosen is None or chosen.kind != "search":
+            names = ", ".join(s.id for s in self.listed.values() if s.kind == "search")
+            raise ReaderError(f"no such search; the searches are: {names}")
+        _, data = self._fetch(sources.search_url(chosen, query), chosen)
+        return self._show(
+            [(chosen, i) for i in sources.parse(chosen, data)], [f"Note: {chosen.note}."] if chosen.note else []
+        )
+
+    def read(self, result: str) -> str:
+        with self._lock:
+            known = self._known.get(result)
+        if known is None:
+            raise ReaderError("no such result; use an ID from headlines or search, exactly as given")
+        source, item = known
+        if not source.read:
+            raise ReaderError(f"{source.name} is listed only; give the user its address to open")
+        kind, data = self._fetch(item.url, source)
+        if kind not in ("text/html", "application/xhtml+xml", "text/plain"):
+            raise ReaderError("that result isn't a page of text")
+        decoded = data.decode("utf-8", "replace")
+        text = decoded[:PAGE_CHARS] if kind == "text/plain" else sources.plain(decoded, PAGE_CHARS)
+        where = urllib.parse.urlsplit(item.url)._replace(fragment="").geturl()
+        note = f" ({source.note})" if source.note else ""
+        return f"{source.name}{note}, {item.date or 'no date'}, fetched {datetime.now(UTC):%Y-%m-%d}\n{where}\n\n{text}"

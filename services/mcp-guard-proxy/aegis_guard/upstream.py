@@ -37,6 +37,7 @@ class ServerSpec:
     url: str
     trust: Trust
     headers: dict[str, str] = field(default_factory=dict)
+    extractor: str | None = None  # the router alias that quarantines this server's output, if not the default
 
     @classmethod
     def load_all(cls, raw: dict[str, Any]) -> list[ServerSpec]:
@@ -56,6 +57,7 @@ class ServerSpec:
                     url=str(entry["url"]),
                     trust=Trust(entry.get("trust", "untrusted")),
                     headers={k: expand_env(str(v)) for k, v in entry.get("headers", {}).items()},
+                    extractor=str(entry["extractor"]) if entry.get("extractor") else None,
                 )
             )
         return specs

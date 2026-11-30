@@ -8,6 +8,11 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- Web sources, off by default (`AEGIS_WEB_ENABLED=true`): headlines, searches and pages from a fixed list, for
+  a new researcher agent. The container that parses pages has no route out; a gateway connects only to listed
+  hosts and can't reach private networks. Every call waits for approval, and the model never supplies a URL.
+- Guard policy can mark a tool `private`, `outbound` or `isolates`. Private reads wait after a chat uses the web. A
+  GitHub search waits once a chat has read both private data and untrusted content.
 - `models get --only tier0|tier1` fetches and sets one tier's file. `models get --max-gb N`
   refuses, before downloading anything, if the files still missing add up to more than `N` GB.
 - `docs/validation/model_check.py`, the release check for the model helper (0.3's E9 as a
@@ -77,6 +82,10 @@ All notable changes to this project are recorded here. The format follows
 
 ### Security
 
+- Untrusted content could forge chat control tokens: llama-server reads text such as `<|im_start|>` in a message as
+  the real token. Quarantine breaks it apart, before and after the extractor. Trusted content isn't covered.
+- The text of a protocol error from an untrusted server reached the model without quarantine or taint. It is now
+  withheld, and the chat is tainted.
 - Under OpenCode 2.x, the Aegis agents can no longer reach OpenCode's own code-mode tools. 2.x's
   `execute` tool can call them, and the permission rules don't cover them. In the audit, one of
   them, `worktree_create`, ran `git` on the host. `config/opencode.json` turns off all eight by

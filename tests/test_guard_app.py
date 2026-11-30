@@ -33,6 +33,8 @@ class FakeUpstreams:
         self.extractor_requests: list[dict[str, Any]] = []
         self.extractor_fails = False
         self.patch_fails = False
+        self.web_calls: list[dict[str, Any]] = []
+        self.error: str | None = None  # a protocol error every github and web call answers with
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         if request.url.host == "router.test":
@@ -46,6 +48,10 @@ class FakeUpstreams:
         elif method == "tools/list":
             result = {"tools": self._tools(request.url.host)}
         elif method == "tools/call":
+            if self.error and request.url.host in ("github.test", "web.test"):
+                return httpx.Response(
+                    200, json={"jsonrpc": "2.0", "id": message["id"], "error": {"code": -1, "message": self.error}}
+                )
             result = self._call(request.url.host, message["params"])
         else:
             return httpx.Response(200, json={"jsonrpc": "2.0", "id": message["id"], "error": {"message": "nope"}})
@@ -57,6 +63,9 @@ class FakeUpstreams:
         return [{"name": n, "description": n, "inputSchema": {"type": "object"}} for n in names]
 
     def _call(self, host: str, params: dict[str, Any]) -> dict[str, Any]:
+        if host == "web.test":
+            self.web_calls.append(params["arguments"])
+            return {"content": [{"type": "text", "text": FIXTURE_ISSUE}]}
         if host == "github.test" and params["name"] == "get_issue":
             return {"content": [{"type": "text", "text": FIXTURE_ISSUE}]}
         if host == "code.test" and params["name"] == "apply_patch":
@@ -88,6 +97,12 @@ def guard(tmp_path: Path, repo_root: Path, monkeypatch: pytest.MonkeyPatch):
         "servers": {
             "code": {"url": "http://code.test/mcp", "trust": "trusted", "enabled": True},
             "github": {"url": "http://github.test/mcp", "trust": "untrusted", "enabled": True},
+            "web": {
+                "url": "http://web.test/mcp",
+                "trust": "untrusted",
+                "enabled": True,
+                "extractor": "aegis-web-extractor",
+            },
         }
     }
     servers_file = tmp_path / "servers.yaml"
@@ -385,3 +400,91 @@ def test_notifications_are_accepted_without_a_body(guard):
         headers={"Authorization": f"Bearer {CLIENT_TOKEN}"},
     )
     assert resp.status_code == 202
+
+
+# -- the web: quarantine, and keeping private data in ---------------------------------------------
+
+
+def approve_all(client: TestClient) -> list[dict]:
+    headers = {"Authorization": f"Bearer {ADMIN_TOKEN}"}
+    pending = client.get("/admin/approvals", headers=headers).json()["pending"]
+    for item in pending:
+        client.post(f"/admin/approvals/{item['id']}/approve", headers=headers)
+    return pending
+
+
+def test_a_web_query_waits_and_shows_the_exact_query(guard):
+    client, fakes = guard
+    session = open_session(client)
+    assert "Held for approval" in text_of(call(client, session, "web__search", {"query": "llama.cpp news"}))
+    assert fakes.web_calls == []
+    assert approve_all(client)[0]["arguments"] == {"query": "llama.cpp news"}
+    # An approval is for that query only.
+    assert "Held for approval" in text_of(call(client, session, "web__search", {"query": "my secret code"}))
+    assert not call(client, session, "web__search", {"query": "llama.cpp news"}).get("isError")
+    assert fakes.web_calls == [{"query": "llama.cpp news"}]
+    assert "Held for approval" in text_of(call(client, session, "web__search", {"query": "llama.cpp news"}))
+
+
+def test_web_output_is_quarantined_by_its_own_extractor(guard):
+    client, fakes = guard
+    session = open_session(client)
+    call(client, session, "web__search", {"query": "q"})
+    approve_all(client)
+    shown = text_of(call(client, session, "web__search", {"query": "q"}))
+    assert "quarantined" in shown and INJECTION not in shown
+    assert fakes.extractor_requests[-1]["model"] == "aegis-web-extractor"
+    assert "tools" not in fakes.extractor_requests[-1]
+    call(client, session, "github__get_issue", {"number": 7})
+    approve_all(client)
+    call(client, session, "github__get_issue", {"number": 7})
+    assert fakes.extractor_requests[-1]["model"] == "aegis-extractor"
+
+
+def test_private_data_waits_after_the_web(guard):
+    client, fakes = guard
+    session = open_session(client)
+    call(client, session, "web__search", {"query": "q"})
+    # Asking isn't using: a held call marks nothing.
+    assert not call(client, session, "code__read_file", {"path": "a"}).get("isError")
+    approve_all(client)
+    call(client, session, "web__search", {"query": "q"})
+    assert "Held for approval" in text_of(call(client, session, "code__read_file", {"path": "b"}))
+    status = admin_status(client)["sessions"][session]
+    assert status["isolated"] and status["read_private"] and status["tainted"]
+
+
+def test_the_web_mark_covers_one_chat(guard):
+    client, _ = guard
+    connection = open_session(client)
+    call(client, connection, "web__search", tagged("chat-a", {"query": "q"}))
+    approve_all(client)
+    call(client, connection, "web__search", tagged("chat-a", {"query": "q"}))
+    assert "Held" in text_of(call(client, connection, "code__read_file", tagged("chat-a", {"path": "a"})))
+    assert not call(client, connection, "code__read_file", tagged("chat-b", {"path": "a"})).get("isError")
+
+
+def test_a_github_search_waits_after_private_data_and_untrusted_content(guard):
+    client, _ = guard
+    session = open_session(client)
+    # The first search taints the session, and counts as reading private data.
+    assert not call(client, session, "github__search_code", {"q": "one"}).get("isError")
+    assert "Held for approval" in text_of(call(client, session, "github__search_code", {"q": "two"}))
+
+
+@pytest.mark.parametrize("tool", ["github__get_issue", "web__search"])
+def test_an_untrusted_servers_error_text_is_withheld_and_taints(guard, tool):
+    """Its text used to reach the model as it was, without quarantine or taint."""
+    client, fakes = guard
+    session = open_session(client)
+    call(client, session, "code__read_file", {"path": "a"})
+    fakes.error = INJECTION
+    if tool == "web__search":
+        call(client, session, tool, {"number": 7})
+        approve_all(client)
+    result = call(client, session, tool, {"number": 7})
+    assert result["isError"] and INJECTION not in json.dumps(result)
+    assert admin_status(client)["sessions"][session]["tainted"]
+    assert "Held for approval" in text_of(call(client, session, "code__apply_patch", {"diff": "x"}))
+    reasons = [row[0] for row in app.state.ledger._db.execute("select reason from events where decision = 'error'")]
+    assert any(INJECTION in r for r in reasons)  # the user can still see what it said

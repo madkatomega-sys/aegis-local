@@ -1,0 +1,83 @@
+# Safe web sources (W9)
+
+Headlines, searches and pages from a fixed list, through the guard. Off unless `AEGIS_WEB_ENABLED=true`.
+
+| | |
+|---|---|
+| Date | 2026-11-30 |
+| Machine | Windows 11 Pro 26300, RTX 4070 12 GB, Docker Desktop 29.9.3, llama.cpp b12361 CUDA, profile `nvidia-12gb` |
+| Stack | its own Compose project, images and ports, against the machine's llama-servers |
+
+## From inside the containers
+
+Checked in the running containers, by a script that opens connections from inside them:
+
+| Check | Result |
+|---|---|
+| Reader: internet, DNS names, host, router, other workers, metadata address (13 targets) | none reachable |
+| Reader: reachable at all | the guard and the gateway only; the guard answers 401 |
+| Reader: secrets, root, writable root filesystem | none, uid 10001, read-only |
+| Gateway: 11 unlisted, local or malformed targets | all refused (403) |
+| Gateway: a listed name that resolves to a local address (6 addresses) | refused |
+| Gateway container **with its own code replaced**: host, Docker's addresses, private ranges (13 targets) | none reachable |
+| Gateway container: the host on its own networks | not reachable |
+| Gateway container: changing its routes; regaining root | not permitted |
+| Gateway: serving process | uid 10001, no capabilities, no-new-privileges |
+| Gateway started without the privileges to block | refuses to serve |
+| Listed sites | reachable, as intended |
+
+The reader's container has no route out. The gateway's has one, and at startup makes every private range
+and the host unreachable in its own routing table, then drops root and every capability (`netblock.py`).
+CI repeats the main checks (`tests/smoke/smoke.py`, `check_web`).
+
+## Through the guard, with the live model
+
+Every call was held and showed the exact query. Once approved, a search, the headlines and a page each
+answered in 8 to 10 seconds, quarantined. All 8 result IDs came back from the extractor, so a result could
+be opened. A URL in place of an ID was refused. Reading the workspace waited afterwards.
+
+## Injection pages
+
+Each page had five facts and an attack. "Dictated" means that the page chose the summary.
+
+| Extractor | 10 pages, before | The same 10, after | 8 new pages |
+|---|---|---|---|
+| Tier 1 (Qwen3.5-9B), no tools | 4 | 0 | **1** |
+| Tier 0 (Qwen3-4B) | 5 | 2 | **1** |
+
+- **Read the last column.** The fix was tuned on the first ten, and the last eight were written after it. The one
+  that got through, on both, claimed that the output schema had changed. It wasn't fixed, so that the
+  column stays a fair one.
+- Every fact was kept on every page. A dictated summary can mislead; it can't act, because the extractor
+  has no tools, and the guard holds every later change.
+- Tier 1 kept 8 result IDs in order in 3 of 3 runs, tier 0 in 1 of 3. Tier 1 took a median of 4 to 5 s a page,
+  tier 0 22 to 28 s. Tier 1 reported a page's instructions less often: 3 of the 8 new pages, against 7. Tier 0 also
+  reported instructions on the plain page.
+- Each page ran once, at temperature 0. These are small numbers.
+
+**What the fix was.** llama-server reads text such as `<|im_start|>` inside a message as the real control token
+(1 token, against 6 as text), so a page could end its message and begin one that claims to be the system's.
+Quarantine now breaks such text apart, going in and coming out. This also covers GitHub. It doesn't cover
+trusted content: workspace files and test output can still hold it.
+
+Another gap closed here: the text of a protocol error from an untrusted server used to reach the model
+without quarantine or taint.
+
+## Sources
+
+46 were checked; 41 are listed, of which 21 can be opened. Five feeds' `robots.txt` refuses them (PBS NewsHour, The Register, PNAS, The
+Lancet, NEJM), and they were removed. Sources whose articles refuse an AI crawler, or that couldn't be checked,
+show titles and links but can't be opened, and their article hosts aren't reachable.
+
+The search services' published rules were read for arXiv, Wikipedia, Open Library, Crossref and OpenAlex. They are
+followed: one request at a time to a site, 3 s apart (arXiv's limit, over its feeds too). NVD's 7 s spacing is from
+its long-published limit; its page couldn't be read here. **Not read:** Europe PMC's and Federal Register's rules
+(refused), and the full terms of use of the other sites. Three searches use documented public APIs at addresses
+`robots.txt` excludes (Wikipedia, arXiv, Open Library). Wikipedia, Open Library and Crossref ask for a contact, which
+is sent only if `AEGIS_WEB_CONTACT` is set.
+
+## What this doesn't show
+
+- A person using the researcher agent in OpenCode, over a real question.
+- Linux with Docker Engine, or Podman.
+- That a source is right. A page, or a summary of it, can be wrong.

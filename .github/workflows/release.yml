@@ -52,6 +52,8 @@ jobs:
             context: services/sandboxes/math-physics-mcp
           - service: writing-auditor
             context: services/sandboxes/writing-auditor
+          - service: web-reader
+            context: services/sandboxes/web-reader
     env:
       IMAGE: ghcr.io/${{ github.repository }}/${{ matrix.service }}
       PUBLISH: ${{ needs.check.outputs.publish }}

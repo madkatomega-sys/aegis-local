@@ -31,7 +31,13 @@ from aegis_guard.breaker import BreakerConfig, CycleBreaker
 from aegis_guard.canonical import call_digest, content_digest
 from aegis_guard.ledger import Ledger
 from aegis_guard.policy import Action, Policy, SessionTaint, Trust
-from aegis_guard.quarantine import build_extraction_request, content_to_text, parse_extraction, render_quarantined
+from aegis_guard.quarantine import (
+    build_extraction_request,
+    content_to_text,
+    neutralize,
+    parse_extraction,
+    render_quarantined,
+)
 from aegis_guard.upstream import ServerSpec, UpstreamClient, UpstreamError
 
 log = logging.getLogger("aegis.guard")
@@ -122,10 +128,11 @@ async def _all_tools(app: FastAPI) -> list[dict[str, Any]]:
     return tools
 
 
-async def _quarantine(app: FastAPI, tool: str, source: str, result: dict[str, Any]) -> dict[str, Any]:
+async def _quarantine(app: FastAPI, tool: str, spec: ServerSpec, result: dict[str, Any]) -> dict[str, Any]:
     policy: Policy = app.state.policy
+    source = spec.name
     raw_text = content_to_text(result.get("content", []))
-    body = build_extraction_request(tool, raw_text, policy.taint)
+    body = build_extraction_request(tool, raw_text, policy.taint, spec.extractor)
     try:
         resp = await app.state.http.post(
             f"{app.state.router_url}/chat/completions", json=body, headers={"X-Aegis-Task": "extract"}
@@ -135,7 +142,10 @@ async def _quarantine(app: FastAPI, tool: str, source: str, result: dict[str, An
     except (httpx.HTTPError, ValueError) as exc:
         if policy.taint.on_extractor_failure == "raw_with_warning":
             warning = {"type": "text", "text": f"[AEGIS] Quarantine failed ({exc}). Raw untrusted content follows."}
-            return {**result, "content": [warning, *result.get("content", [])]}
+            return {
+                "content": [warning, {"type": "text", "text": neutralize(raw_text)}],
+                "isError": bool(result.get("isError")),
+            }
         return _tool_error(
             f"[AEGIS] Output of {tool} came from an untrusted source and could not be quarantined: {exc}"
         )
@@ -191,20 +201,31 @@ async def _call_tool(app: FastAPI, session_id: str, state: SessionState, params:
             "Summarize what you tried and what failed, and ask the user how to proceed."
         )
 
+    # Marked before the call, so a second call sent while this one runs is already judged by it.
+    rule = policy.rule_for(name)
+    state.taint.private |= rule is not None and rule.private
+    state.taint.isolated |= rule is not None and rule.isolates
     try:
         result = await upstream.call_tool(tool, arguments)
     except UpstreamError as exc:
         state.breaker.record_result(digest, ok=False)
+        if upstream.spec.trust is Trust.UNTRUSTED:
+            # The error's text can come from the server, so it gets no closer to the model than its output.
+            state.taint.mark(server)
+            record("error", reason=str(exc), ok=False)
+            return _tool_error(
+                f"[AEGIS] {name} failed. Its error text came from an untrusted source and is withheld; "
+                "the user can find it in the guard's ledger."
+            )
         record("error", reason=str(exc), ok=False)
         return _tool_error(f"[AEGIS] {exc}")
 
     ok = not result.get("isError", False)
-    rule = policy.rule_for(name)
     state.breaker.record_result(digest, ok=ok, progress=rule is not None and rule.progress)
     if upstream.spec.trust is Trust.UNTRUSTED:
         state.taint.mark(server)
         if policy.taint.quarantine:
-            result = await _quarantine(app, name, server, result)
+            result = await _quarantine(app, name, upstream.spec, result)
     record("allow", rule=verdict.rule, ok=ok, result_digest=content_digest(result.get("content", [])))
     return result
 
@@ -245,7 +266,7 @@ async def mcp_post(request: Request) -> Response:
                 "capabilities": {"tools": {"listChanged": False}},
                 "serverInfo": {"name": "aegis-guard", "version": __version__},
                 "instructions": (
-                    "Tools are prefixed by server (math__, code__, writing__, github__). Calls are recorded; "
+                    "Tools are prefixed by server (math__, code__, writing__, github__, web__). Calls are recorded; "
                     "repeated failing calls stop the session; some calls are held for the user's approval."
                 ),
             },
@@ -323,6 +344,8 @@ async def status(request: Request) -> Response:
             "remaining_budget": s.breaker.remaining_budget,
             "tainted": s.taint.tainted,
             "taint_sources": sorted(s.taint.sources),
+            "read_private": s.taint.private,
+            "isolated": s.taint.isolated,
             "tripped": None
             if s.breaker.tripped is None
             else {"rule": s.breaker.tripped.rule, "reason": s.breaker.tripped.reason},
