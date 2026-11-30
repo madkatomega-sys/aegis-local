@@ -345,7 +345,7 @@ class Stack:
 
     def models(self) -> dict[str, str]:
         """Which model file each tier serves, as llama-server reports it."""
-        profile = aegis.load_profile(self.cfg.get("AEGIS_PROFILE") or "cpu-only")
+        profile = aegis.load_profile(aegis.running_profile() or self.cfg.get("AEGIS_PROFILE") or "cpu-only")
         host = aegis.llama_bind_host(self.cfg, self.runtime)
         found = {}
         for tier in aegis.TIERS:
@@ -515,7 +515,8 @@ def cmd_run(args: argparse.Namespace) -> int:
             "aegis_commit": head.stdout.strip(),
             "uncommitted_changes": bool(dirty.stdout.strip()),
             "opencode": stack.opencode_version,
-            "profile": stack.cfg.get("AEGIS_PROFILE") or "cpu-only",
+            # What the tiers were started with; .env may name another profile.
+            "profile": aegis.running_profile() or "unknown (aegis.py up did not start both tiers)",
             "models": stack.models(),
             "fixtures": fixture_names,
             "arms": {name: arms[name] for name in arm_names},

@@ -51,6 +51,7 @@ REGISTRY = "ghcr.io/madkatomega-sys/aegis-local"
 ROOT = Path(__file__).resolve().parent
 STATE = ROOT / ".aegis"
 RUN = STATE / "run"
+RUN_PROFILE = RUN / "profile"  # the profile the tiers were started with
 LOGS = STATE / "logs"
 TOKENS = STATE / "tokens.env"
 IMAGES = STATE / "images.env"
@@ -604,6 +605,31 @@ def start_tier(binary: str, tier: str, spec: dict[str, Any], model: str, host: s
     return proc.pid
 
 
+def record_profile(name: str, left_running: bool) -> None:
+    """Remember which profile the tiers were started with. A tier that was already running may
+    belong to another profile, so then the record is kept only if it already names this one."""
+    recorded = RUN_PROFILE.read_text(encoding="utf-8").strip() if RUN_PROFILE.is_file() else None
+    if left_running and recorded != name:
+        RUN_PROFILE.unlink(missing_ok=True)
+        return
+    RUN.mkdir(parents=True, exist_ok=True)
+    RUN_PROFILE.write_text(name + "\n", encoding="utf-8")
+
+
+def running_profile() -> str | None:
+    """The profile the running tiers were started with, or None if `up` didn't start them all."""
+    if not RUN_PROFILE.is_file():
+        return None
+    for tier in TIERS:
+        try:
+            pid = int((RUN / f"{tier}.pid").read_text(encoding="utf-8").strip())
+        except (OSError, ValueError):
+            return None
+        if not pid_alive(pid):
+            return None
+    return RUN_PROFILE.read_text(encoding="utf-8").strip() or None
+
+
 def wait_healthy(host: str, port: int, timeout: float) -> bool:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
@@ -627,6 +653,7 @@ def stop_tiers() -> None:
                 os.kill(pid, signal.SIGTERM)
             print(f"stopped {pid_file.stem} (pid {pid})")
         pid_file.unlink(missing_ok=True)
+    RUN_PROFILE.unlink(missing_ok=True)
 
 
 # -- commands --------------------------------------------------------------------------------
@@ -729,6 +756,7 @@ def cmd_up(args: argparse.Namespace) -> int:
         binary = llama_binary(cfg)
         if binary is None:
             die("llama-server not found; set AEGIS_LLAMA_SERVER in .env")
+        started, left = [], []
         for tier in TIERS:
             spec = profile["tiers"][tier]
             model = model_path(cfg, profile, tier)
@@ -736,9 +764,13 @@ def cmd_up(args: argparse.Namespace) -> int:
                 die(f"{tier} model file not found: {model or '(unset)'}; set AEGIS_{tier.upper()}_MODEL in .env")
             if port_in_use(host, spec["port"]):
                 print(f"{tier}: something is already listening on {host}:{spec['port']}; leaving it")
+                left.append(tier)
                 continue
             pid = start_tier(binary, tier, spec, model, host)
+            started.append(tier)
             print(f"{tier}: starting llama-server (pid {pid}) on {host}:{spec['port']}; log in .aegis/logs/{tier}.log")
+        if started:
+            record_profile(name, left_running=bool(left))
         for tier in TIERS:
             port = profile["tiers"][tier]["port"]
             if not wait_healthy(host, port, args.timeout):

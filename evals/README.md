@@ -37,7 +37,7 @@ rotates from round to round, so no arm always gets the warmer or later slot.
 
 | File | Contents |
 |---|---|
-| `manifest.json` | Aegis-Local commit (and whether it had uncommitted changes), OpenCode version, hardware profile, the model file each tier was serving, fixtures, arms, runs and timeout |
+| `manifest.json` | Aegis-Local commit (and whether it had uncommitted changes), OpenCode version, the profile the tiers were started with, the model file each tier was serving, fixtures, arms, runs and timeout |
 | `runs.jsonl` | One line per run: outcome, `pytest`'s last line, seconds, whether it timed out, its range of guard ledger events, tool calls, breaker trips, and GPU memory and load if `nvidia-smi` is installed |
 | `summary.md` | Outcomes per fixture and arm, with a two-sided Fisher exact test for each pair of arms |
 | `transcripts/` | What OpenCode printed in each run |
