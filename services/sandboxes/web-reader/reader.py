@@ -23,7 +23,6 @@ from sources import Item, Source, SourceError
 
 RESULTS = 8  # the extractor keeps at least this many facts, one per result
 FEED_SECONDS = 1800
-SPACING = 3.0  # seconds between requests to one search host
 DAILY = 400  # requests a day, over all sources
 REMEMBERED = 400
 PAGE_CHARS = 24000
@@ -59,25 +58,26 @@ class Reader:
         self._known: OrderedDict[str, tuple[Source, Item]] = OrderedDict()
         self._sets = itertools.count(1)
         self._next: dict[str, float] = {}
+        self._gates: dict[str, threading.Lock] = {}
         self._day: tuple[float, int] = (clock(), 0)
 
     # -- requests
 
-    def _fetch(self, url: str, source: Source, spaced: bool = False) -> tuple[str, bytes]:
-        wait = 0.0
+    def _fetch(self, url: str, source: Source) -> tuple[str, bytes]:
+        """One request at a time to a site, `spacing` seconds apart, whichever source or host it is for."""
         with self._lock:
             now = self._clock()
             start, used = self._day if now - self._day[0] < 86400 else (now, 0)
             if used >= DAILY:
                 raise ReaderError("today's limit on web requests is used up")
             self._day = (start, used + 1)
-            if spaced:
-                host = sources.host_of(url)
-                at = max(now, self._next.get(host, 0.0))
-                self._next[host], wait = at + SPACING, at - now
-        if wait > 0:
-            self._sleep(wait)
-        return self._get(url, source.hosts)
+            site = sources.site_of(url)
+            gate = self._gates.setdefault(site, threading.Lock())
+        with gate:
+            if (wait := self._next.get(site, 0.0) - self._clock()) > 0:
+                self._sleep(wait)
+            self._next[site] = max(self._next.get(site, 0.0), self._clock()) + source.spacing
+            return self._get(url, source.hosts)
 
     def _refresh(self, feeds: list[Source]) -> list[str]:
         """Fetch the feeds that are stale. Returns the names of those that couldn't be read."""
@@ -137,7 +137,7 @@ class Reader:
         if chosen is None or chosen.kind != "search":
             names = ", ".join(s.id for s in self.listed.values() if s.kind == "search")
             raise ReaderError(f"no such search; the searches are: {names}")
-        _, data = self._fetch(sources.search_url(chosen, query), chosen, spaced=True)
+        _, data = self._fetch(sources.search_url(chosen, query), chosen)
         return self._show(
             [(chosen, i) for i in sources.parse(chosen, data)], [f"Note: {chosen.note}."] if chosen.note else []
         )
@@ -150,7 +150,7 @@ class Reader:
         source, item = known
         if not source.read:
             raise ReaderError(f"{source.name} is listed only; give the user its address to open")
-        kind, data = self._fetch(item.url, source, spaced=True)
+        kind, data = self._fetch(item.url, source)
         if kind not in ("text/html", "application/xhtml+xml", "text/plain"):
             raise ReaderError("that result isn't a page of text")
         decoded = data.decode("utf-8", "replace")

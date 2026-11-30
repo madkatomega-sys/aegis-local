@@ -789,7 +789,7 @@ def cmd_up(args: argparse.Namespace) -> int:
 
     host = llama_bind_host(cfg, runtime)
     env = {**tokens}
-    for key in ("AEGIS_VAULT_PATH", "AEGIS_GITHUB_ENABLED", "GITHUB_PAT", "AEGIS_WEB_ENABLED"):
+    for key in ("AEGIS_VAULT_PATH", "AEGIS_GITHUB_ENABLED", "GITHUB_PAT", "AEGIS_WEB_ENABLED", "AEGIS_WEB_CONTACT"):
         if cfg.get(key):
             env[key] = cfg[key]
     if web_enabled(cfg):

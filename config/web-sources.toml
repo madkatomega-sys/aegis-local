@@ -7,7 +7,9 @@
 # read = false    : headlines or results only. The site's robots.txt refuses AI crawlers, or it couldn't
 #                   be checked. Its article hosts aren't listed, so the gateway can't open them either.
 #
-# Checked on 2026-11-30. Each site's terms of use are its own; read them before adding one.
+# spacing         : seconds between requests to its site (3 unless given).
+#
+# Checked on 2026-11-30: each site's robots.txt, and the rules of the search services that publish them. Each site's terms of use are its own; read them before adding one.
 
 [sources.bbc-news]
 name = "BBC News"
@@ -279,6 +281,7 @@ kind = "search"
 group = "books"
 url = "https://openlibrary.org/search.json?limit=8&q={query}"
 format = "openlibrary"
+read = false
 
 [sources.nvd]
 name = "NIST NVD"
@@ -288,6 +291,7 @@ url = "https://services.nvd.nist.gov/rest/json/cves/2.0?resultsPerPage=8&keyword
 format = "nvd"
 note = "software vulnerabilities"
 read = false
+spacing = 7
 
 [sources.federalregister]
 name = "Federal Register"
@@ -296,3 +300,4 @@ group = "government"
 url = "https://www.federalregister.gov/api/v1/documents.json?per_page=8&conditions%5Bterm%5D={query}"
 format = "federalregister"
 note = "US rules and notices"
+read = false

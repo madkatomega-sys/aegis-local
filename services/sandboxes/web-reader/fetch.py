@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import http.client
 import os
+import re
 import ssl
 import time
 import urllib.parse
@@ -20,7 +21,9 @@ MAX_REDIRECTS = 3
 TIMEOUT = 20.0
 TYPES = ("text/html", "application/xhtml+xml", "text/plain", "text/xml", "application/xml", "application/json",
          "application/rss+xml", "application/atom+xml", "application/rdf+xml")  # fmt: skip
-HEADERS = {"User-Agent": "local-feed-reader/1.0", "Accept": ", ".join(TYPES), "Accept-Encoding": "identity"}
+CONTACT = re.sub(r"[^A-Za-z0-9 ._@:/+-]", "", os.environ.get("AEGIS_WEB_CONTACT", ""))[:120].strip()
+USER_AGENT = "local-feed-reader/1.0" + (f" ({CONTACT})" if CONTACT else "")
+HEADERS = {"User-Agent": USER_AGENT, "Accept": ", ".join(TYPES), "Accept-Encoding": "identity"}
 
 
 class FetchError(RuntimeError):

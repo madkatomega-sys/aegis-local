@@ -8,6 +8,7 @@ import os
 import socket
 import struct
 import threading
+import time
 from datetime import UTC, datetime, timedelta
 
 import egress
@@ -443,11 +444,55 @@ def test_search_sends_the_query_to_the_chosen_source_only(web):
             r.search(bad, "llama")
 
 
-def test_searches_of_one_host_are_spaced(web):
-    r = web.reader(SEARCH)
-    for _ in range(3):
-        r.search("s", "llama")
-    assert web.slept == [3.0, 6.0]
+def test_requests_to_one_site_are_spaced(web):
+    """arXiv allows one request every three seconds, over its feeds, its API and its pages together."""
+    r = web.reader(SEARCH, FEED_A, dataclasses.replace(SEARCH, id="slow", spacing=7.0))
+    waits = []
+
+    def sleep(seconds):
+        waits.append(round(seconds, 1))
+        web.now += seconds
+
+    r._sleep = sleep
+    r.search("s", "llama")
+    r.headlines("", "feed-a")
+    r.search("slow", "llama")
+    r.search("s", "llama")
+    assert waits == [3.0, 3.0, 7.0]
+
+
+def test_one_request_at_a_time_to_a_site():
+    """The three arXiv feeds are refreshed together, but not over three connections."""
+    open_now, most = [], []
+
+    def get(url, hosts):
+        open_now.append(url)
+        most.append(len(open_now))
+        time.sleep(0.05)
+        open_now.remove(url)
+        return "application/rss+xml", rss(("t", "https://a.example/1", datetime.now(UTC)))
+
+    feeds = [dataclasses.replace(FEED_A, id=f"f{n}", url=f"https://h{n}.arxiv.org/x", hosts=ALLOWED) for n in range(4)]
+    reader.Reader({f.id: f for f in feeds}, get, sleep=lambda s: None).headlines("")
+    assert len(most) == 4 and max(most) == 1
+
+
+@pytest.mark.parametrize(
+    "url, site",
+    [
+        ("https://rss.arxiv.org/x", "arxiv.org"),
+        ("https://export.arxiv.org/x", "arxiv.org"),
+        ("https://feeds.bbci.co.uk/x", "bbci.co.uk"),
+        ("https://www.ebi.ac.uk/x", "ebi.ac.uk"),
+        ("https://services.nvd.nist.gov/x", "nist.gov"),
+    ],
+)
+def test_the_site_a_limit_applies_to(url, site):
+    assert sources.site_of(url) == site
+
+
+def test_the_contact_is_empty_unless_given():
+    assert fetch.CONTACT == "" and fetch.USER_AGENT == "local-feed-reader/1.0"
 
 
 def test_there_is_a_daily_limit(web, monkeypatch):

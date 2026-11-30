@@ -165,6 +165,7 @@ services:
     image: ${AEGIS_REGISTRY:-aegis-local}/web-reader:${AEGIS_VERSION:-dev}
     environment:
       AEGIS_WEB_GATEWAY: web-egress:8080
+      AEGIS_WEB_CONTACT: ${AEGIS_WEB_CONTACT:-}
       HOME: /tmp
     volumes:
       - ./config/web-sources.toml:/config/web-sources.toml:ro

@@ -37,6 +37,7 @@ class Source:
     format: str = "feed"
     note: str = ""
     read: bool = True  # whether its results may be opened, or only listed
+    spacing: float = 3.0  # seconds between requests to its site
 
 
 @dataclass(frozen=True)
@@ -57,6 +58,12 @@ def host_of(url: str) -> str:
     if parts.scheme != "https" or port not in (None, 443) or parts.username is not None or not parts.hostname:
         raise SourceError("only https URLs on the standard port are used")
     return parts.hostname.lower()
+
+
+def site_of(url: str) -> str:
+    """The site a limit applies to: rss.arxiv.org and export.arxiv.org are both arxiv.org."""
+    labels = host_of(url).split(".")
+    return ".".join(labels[-3:] if len(labels) > 2 and labels[-2] in ("co", "ac", "gov", "org") else labels[-2:])
 
 
 def load(path: str | Path) -> dict[str, Source]:
@@ -86,6 +93,7 @@ def load(path: str | Path) -> dict[str, Source]:
             fmt,
             entry.get("note", ""),
             entry.get("read", True) is True,
+            float(entry.get("spacing", 3.0)),
         )
     return found
 
