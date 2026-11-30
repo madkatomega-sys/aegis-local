@@ -109,9 +109,10 @@ tools:
     outbound: true                    # a search query is free text
     approval: when_exposed
 
-  # Web sources. Every query is held: the guard can't see what you typed or pasted into the chat,
-  # so only you can tell whether a query gives something away.
+  # Web sources. The sites are a fixed list, so lookups run freely in a chat that has read none of your
+  # data. In one that has, each waits. The guard can't see what you type or paste into a chat, so keep
+  # private things out of research chats, or set `approval: always` to see every query first.
   - match: "web__*"
     outbound: true
-    approval: always
+    approval: when_private
     isolates: true

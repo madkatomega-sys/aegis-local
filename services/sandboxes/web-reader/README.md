@@ -19,5 +19,5 @@ capability. It doesn't start if that fails.
 | `search` | the query, to the chosen source |
 | `read` | a request for a page an earlier result named; a caller never gives a URL |
 
-The guard holds every call for approval, quarantines every answer, and keeps private data out of a
-chat that has used the web (`config/policy.yaml`, [the threat model](../../../docs/THREAT-MODEL.md)).
+The guard holds a call once the chat has read private data, quarantines every answer, and keeps private
+data out of a chat that has used the web. Each call is logged (`python aegis.py web`) (`config/policy.yaml`, [the threat model](../../../docs/THREAT-MODEL.md)).

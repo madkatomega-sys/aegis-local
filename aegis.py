@@ -519,6 +519,15 @@ def image_settings(pull: bool) -> dict[str, str]:
     return {"AEGIS_REGISTRY": REGISTRY, "AEGIS_VERSION": VERSION} if pull else {}
 
 
+def config_hash() -> str:
+    """Changes when a config file that containers mount does. Compose doesn't notice such a change itself, so a
+    service would go on with the settings it started with."""
+    digest = hashlib.sha256()
+    for name in ("mcp-servers.yaml", "policy.yaml", "router.yaml", "web-sources.toml"):
+        digest.update((ROOT / "config" / name).read_bytes())
+    return digest.hexdigest()[:16]
+
+
 def compose(
     runtime: str,
     *args: str,
@@ -531,7 +540,7 @@ def compose(
 
     With `text=False` captured output stays bytes, so line endings survive (text mode turns CRLF into LF)."""
     cmd = [runtime, "compose", "-f", str(COMPOSE_FILE), *args]
-    full = {**os.environ, **read_env_file(IMAGES), **env}
+    full = {**os.environ, **read_env_file(IMAGES), "AEGIS_CONFIG_HASH": config_hash(), **env}
     return subprocess.run(cmd, env=full, cwd=ROOT, text=text, capture_output=capture, input=stdin, check=False)
 
 
@@ -873,6 +882,18 @@ def cmd_status(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_web(args: argparse.Namespace) -> int:
+    """What the web reader looked up, newest last."""
+    cfg = settings()
+    runtime = detect_runtime(cfg) or die("no container runtime found")
+    out = compose(
+        runtime, "--profile", "web", "logs", "--no-log-prefix", "--timestamps", "web-reader", env={}, capture=True
+    )
+    rows = [line for line in out.stdout.splitlines() if " web " in line]
+    print("\n".join(rows[-args.last :]) or "no lookups since the web reader started")
+    return 0
+
+
 def _admin(path: str, method: str = "GET") -> Any:
     token = settings().get("AEGIS_ADMIN_TOKEN")
     if not token:
@@ -880,6 +901,8 @@ def _admin(path: str, method: str = "GET") -> Any:
     try:
         return http_json(f"{GUARD}{path}", method=method, token=token)
     except urllib.error.HTTPError as exc:
+        if exc.code == 404 and path.startswith("/admin/approvals/"):
+            die(f"no waiting call has the ID {path.split('/')[3]!r}; `python aegis.py pending` lists them")
         die(f"guard returned HTTP {exc.code} for {path}")
     except urllib.error.URLError as exc:
         die(f"guard unreachable: {exc}")
@@ -1113,6 +1136,10 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub.add_parser("down", help="stop everything").set_defaults(func=cmd_down)
     sub.add_parser("status", help="show tiers, sessions, and approvals").set_defaults(func=cmd_status)
+    p = sub.add_parser("web", help="list what the web reader looked up")
+    p.add_argument("--last", type=int, default=50, help="how many (default 50)")
+    p.set_defaults(func=cmd_web)
+
     sub.add_parser("pending", help="list calls held for approval").set_defaults(func=cmd_pending)
     for verb in ("approve", "deny"):
         p = sub.add_parser(verb, help=f"{verb} a held call")

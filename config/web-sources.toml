@@ -99,19 +99,19 @@ read = false
 [sources.llama-cpp-releases]
 name = "llama.cpp releases"
 kind = "feed"
-group = "tools"
+group = "releases"
 url = "https://github.com/ggml-org/llama.cpp/releases.atom"
 
 [sources.opencode-releases]
 name = "OpenCode releases"
 kind = "feed"
-group = "tools"
+group = "releases"
 url = "https://github.com/anomalyco/opencode/releases.atom"
 
 [sources.hugging-face-blog]
 name = "Hugging Face blog"
 kind = "feed"
-group = "tools"
+group = "releases"
 url = "https://huggingface.co/blog/feed.xml"
 
 [sources.krebs-on-security]

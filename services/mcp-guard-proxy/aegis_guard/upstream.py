@@ -37,6 +37,7 @@ class ServerSpec:
     url: str
     trust: Trust
     headers: dict[str, str] = field(default_factory=dict)
+    origins: bool = False  # its last content block is its own record of where its results came from
     extractor: str | None = None  # the router alias that quarantines this server's output, if not the default
 
     @classmethod
@@ -57,6 +58,7 @@ class ServerSpec:
                     url=str(entry["url"]),
                     trust=Trust(entry.get("trust", "untrusted")),
                     headers={k: expand_env(str(v)) for k, v in entry.get("headers", {}).items()},
+                    origins=entry.get("origins") is True,
                     extractor=str(entry["extractor"]) if entry.get("extractor") else None,
                 )
             )

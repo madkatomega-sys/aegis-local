@@ -502,3 +502,24 @@ def test_only_the_researcher_is_offered_the_web_and_nothing_private(repo_root):
 def test_web_is_off_unless_asked_for(value, expected):
     assert aegis.web_enabled({"AEGIS_WEB_ENABLED": value}) is expected
     assert not aegis.web_enabled({})
+
+
+def test_a_changed_config_file_recreates_the_services_that_read_it(repo_root, monkeypatch, tmp_path):
+    """After an upgrade the router went on without the web extractor: Compose doesn't look inside mounted files."""
+    import shutil
+
+    import yaml
+
+    services = yaml.safe_load((repo_root / "docker-compose.yml").read_text(encoding="utf-8"))["services"]
+    for name, spec in services.items():
+        mounts_config = any("./config/" in str(v) for v in spec.get("volumes", []))
+        assert mounts_config == ("aegis.config" in spec.get("labels", {})), name
+    shutil.copytree(repo_root / "config", tmp_path / "config")
+    monkeypatch.setattr(aegis, "ROOT", tmp_path)
+    before = aegis.config_hash()
+    assert before == aegis.config_hash()
+    for name in ("router.yaml", "policy.yaml", "mcp-servers.yaml", "web-sources.toml"):
+        with (tmp_path / "config" / name).open("a", encoding="utf-8") as fh:
+            fh.write("\n# changed\n")
+        assert (after := aegis.config_hash()) != before
+        before = after

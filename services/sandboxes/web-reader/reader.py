@@ -9,12 +9,14 @@ from __future__ import annotations
 
 import email.utils
 import itertools
+import re
 import threading
 import time
 import urllib.parse
 from collections import OrderedDict
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 import fetch
@@ -30,6 +32,24 @@ PAGE_CHARS = 24000
 
 class ReaderError(RuntimeError):
     pass
+
+
+@dataclass(frozen=True)
+class Answer:
+    """Text other people wrote, and this worker's own record of where each result came from."""
+
+    text: str
+    origins: list[dict[str, str]]
+
+
+def origin(key: str, source: Source, item: Item) -> dict[str, str]:
+    date = when(item.date)
+    return {
+        "id": key,
+        "source": source.name + ("" if source.read else " (listed only)"),
+        "date": f"{date:%Y-%m-%d}" if date else "",
+        "url": item.url,
+    }
 
 
 def when(text: str) -> datetime | None:
@@ -51,8 +71,10 @@ class Reader:
         get: Callable[[str, frozenset[str]], tuple[str, bytes]] = fetch.get,
         clock: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], None] = time.sleep,
+        say: Callable[[str], None] = lambda line: print(line, flush=True),
     ) -> None:
         self.listed, self._get, self._clock, self._sleep = listed, get, clock, sleep
+        self._say = say
         self._lock = threading.Lock()
         self._feeds: dict[str, tuple[float, list[Item]]] = {}
         self._known: OrderedDict[str, tuple[Source, Item]] = OrderedDict()
@@ -60,6 +82,11 @@ class Reader:
         self._next: dict[str, float] = {}
         self._gates: dict[str, threading.Lock] = {}
         self._day: tuple[float, int] = (clock(), 0)
+
+    def _log(self, *what: str) -> None:
+        """What went out, for the user: lookups don't wait for approval. One line, printable."""
+        line = " ".join(" ".join(w.split()) for w in what)
+        self._say("web " + "".join(c for c in line if c.isprintable())[:400])
 
     # -- requests
 
@@ -98,51 +125,69 @@ class Reader:
 
     # -- results
 
-    def _show(self, found: list[tuple[Source, Item]], notes: list[str]) -> str:
-        number, lines = next(self._sets), []
+    def _show(self, found: list[tuple[Source, Item]], notes: list[str]) -> Answer:
+        number, lines, origins = next(self._sets), [], []
         with self._lock:
             for place, (source, item) in enumerate(found[:RESULTS], 1):
                 key = f"{number}-{place}"
                 self._known[key] = (source, item)
+                origins.append(origin(key, source, item))
                 name = source.name if source.read else f"{source.name} (listed only)"
                 line = f"[{key}] {item.title} | {item.date or 'no date'} | {name} | {item.url}"
                 lines.append(line + (f"\n    {item.summary[:300]}" if item.summary else ""))
             while len(self._known) > REMEMBERED:
                 self._known.popitem(last=False)
         notes = [*notes, f"Fetched {datetime.now(UTC):%Y-%m-%d %H:%M} UTC."]
-        return "\n".join([*(lines or ["No results."]), *notes])
+        return Answer("\n".join([*(lines or ["No results."]), *notes]), origins)
 
-    def headlines(self, query: str = "", source: str = "", days: int = 7) -> str:
+    def headlines(self, query: str = "", source: str = "", days: int = 7) -> Answer:
         feeds = [s for s in self.listed.values() if s.kind == "feed" and (not source or source in (s.id, s.group))]
         if not feeds:
             raise ReaderError("no such feed or group")
         words = sources.check_query(query).lower().split() if query.strip() else []
+        self._log("headlines", source or "all", repr(query), "(searched here)")
         failed = self._refresh(feeds)
+        notes = []
         oldest = datetime.now(UTC) - timedelta(days=max(1, min(days, 90)))
         unknown = datetime.min.replace(tzinfo=UTC)
-        matches = []
-        for feed in feeds:
-            for item in self._feeds.get(feed.id, (0, []))[1]:
-                text = f"{item.title} {item.summary}".lower()
-                date = when(item.date)
-                if all(w in text for w in words) and (date is None or date >= oldest):
-                    matches.append((date or unknown, feed, item))
+
+        def matching(among: list[Source]) -> list[tuple[datetime, Source, Item]]:
+            found = []
+            for feed in among:
+                for item in self._feeds.get(feed.id, (0, []))[1]:
+                    text = f"{item.title} {item.summary}".lower()
+                    date = when(item.date)
+                    if all(w in text for w in words) and (date is None or date >= oldest):
+                        found.append((date or unknown, feed, item))
+            return found
+
+        matches = matching(feeds)
+        if words and source and not matches:
+            every = [s for s in self.listed.values() if s.kind == "feed"]
+            failed += [n for n in self._refresh(every) if n not in failed]
+            matches = matching(every)
+            notes.append(f"Nothing in {source}, so every feed was searched.")
         matches.sort(key=lambda m: m[0], reverse=True)
         seen: set[str] = set()
         unique = [(f, i) for _, f, i in matches if i.url not in seen and not seen.add(i.url)]
-        return self._show(unique, [f"Couldn't be read: {', '.join(failed)}."] if failed else [])
+        return self._show(unique, notes + ([f"Couldn't be read: {', '.join(failed)}."] if failed else []))
 
-    def search(self, source: str, query: str) -> str:
+    def search(self, source: str, query: str) -> Answer:
         chosen = self.listed.get(source)
         if chosen is None or chosen.kind != "search":
             names = ", ".join(s.id for s in self.listed.values() if s.kind == "search")
             raise ReaderError(f"no such search; the searches are: {names}")
-        _, data = self._fetch(sources.search_url(chosen, query), chosen)
+        url = sources.search_url(chosen, query)
+        self._log("search", source, repr(query))
+        _, data = self._fetch(url, chosen)
         return self._show(
             [(chosen, i) for i in sources.parse(chosen, data)], [f"Note: {chosen.note}."] if chosen.note else []
         )
 
-    def read(self, result: str) -> str:
+    def read(self, result: str) -> Answer:
+        # A model copies the ID as it was shown: "1-1", "[1-1]", or the whole line it begins.
+        match = re.match(r"\[?(\d{1,6}-\d{1,2})(?:\]|\s|$)", result.strip())
+        result = match.group(1) if match else ""
         with self._lock:
             known = self._known.get(result)
         if known is None:
@@ -150,6 +195,7 @@ class Reader:
         source, item = known
         if not source.read:
             raise ReaderError(f"{source.name} is listed only; give the user its address to open")
+        self._log("read", source.id, item.url)
         kind, data = self._fetch(item.url, source)
         if kind not in ("text/html", "application/xhtml+xml", "text/plain"):
             raise ReaderError("that result isn't a page of text")
@@ -157,4 +203,5 @@ class Reader:
         text = decoded[:PAGE_CHARS] if kind == "text/plain" else sources.plain(decoded, PAGE_CHARS)
         where = urllib.parse.urlsplit(item.url)._replace(fragment="").geturl()
         note = f" ({source.note})" if source.note else ""
-        return f"{source.name}{note}, {item.date or 'no date'}, fetched {datetime.now(UTC):%Y-%m-%d}\n{where}\n\n{text}"
+        page = f"{source.name}{note}, {item.date or 'no date'}\n{where}\n\n{text}"
+        return Answer(page, [origin(result, source, item)])

@@ -50,6 +50,39 @@ def neutralize(text: str) -> str:
     return _CONTROL.sub(lambda m: m.group(0) + " ", text)
 
 
+_ORIGIN = {
+    "id": re.compile(r"\d{1,6}-\d{1,2}"),
+    "source": re.compile(r"[A-Za-z0-9][A-Za-z0-9 .()&/'-]{0,59}"),
+    "date": re.compile(r"(\d{4}-\d{2}-\d{2})?"),
+    "url": re.compile(r"https://[A-Za-z0-9.-]{1,100}(/[A-Za-z0-9/_.~%?=&:+,@;#-]{0,240})?"),
+}
+
+
+def split_origins(content: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
+    """The content without its last block, if that is the server's record of where its results came from.
+
+    Only for servers configured with `origins: true`, whose own code writes that block. Each field must have
+    the plain shape it should, or the result's entry is dropped, so the record can't carry a message."""
+    if not content or content[-1].get("type") != "text":
+        return content, []
+    try:
+        entries = json.loads(content[-1]["text"])["aegis_origins"]
+        checked = [
+            {k: str(e[k]) for k in _ORIGIN}
+            for e in entries[:12]
+            if all(p.fullmatch(str(e[k])) for k, p in _ORIGIN.items())
+        ]
+    except (KeyError, TypeError, ValueError):
+        return content, []
+    return content[:-1], checked
+
+
+def render_origins(origins: list[dict[str, str]]) -> dict[str, Any]:
+    lines = [f"[{o['id']}] {o['source']} | {o['date'] or 'no date'} | {o['url']}" for o in origins]
+    head = "[AEGIS] Where each result came from, recorded by the web reader and not by the content. Cite these:"
+    return {"type": "text", "text": "\n".join([head, *lines])}
+
+
 def content_to_text(content: list[dict[str, Any]]) -> str:
     """Flatten MCP tool-result content blocks into text for extraction."""
     parts = []
