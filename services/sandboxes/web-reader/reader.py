@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import email.utils
 import itertools
+import re
 import threading
 import time
 import urllib.parse
@@ -184,7 +185,9 @@ class Reader:
         )
 
     def read(self, result: str) -> Answer:
-        result = result.strip().strip("[]")
+        # A model copies the ID as it was shown: "1-1", "[1-1]", or the whole line it begins.
+        match = re.match(r"\[?(\d{1,6}-\d{1,2})(?:\]|\s|$)", result.strip())
+        result = match.group(1) if match else ""
         with self._lock:
             known = self._known.get(result)
         if known is None:

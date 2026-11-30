@@ -639,7 +639,8 @@ def test_each_result_keeps_its_own_source(web):
     today = f"{datetime.now(UTC):%Y-%m-%d}"
     assert first == {"id": "1-1", "source": "Feed A", "date": today, "url": "https://a.example/new"}
     assert second["url"] == "https://evil.example/x"
-    assert r.read("[1-1]").origins == [first]  # brackets around an ID are fine
+    for shown in ("[1-1]", "1-1 ", "[1-1] Feed A | 2026-11-30 | https://a.example/new"):
+        assert r.read(shown).origins == [first]  # as a model copies it
 
 
 def test_a_group_with_nothing_falls_back_to_every_feed(web):

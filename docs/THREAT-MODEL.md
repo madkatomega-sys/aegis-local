@@ -40,8 +40,8 @@ triggers. (The sandbox limits the damage such weights could do, but detecting th
 | LAN exposure | All ports bound to `127.0.0.1` (or the container bridge on Linux; not yet verified on real Linux hardware, see the known limitations) | Compose, `aegis.py` |
 | Wrong math or physics | Numeric and symbolic answers come from SymPy, pint, SciPy | `math-physics-mcp` |
 | Wrong code | Changes judged by exit codes of tests, type checks, linters | `code-worker` |
-| Web content reaching the model, or the model reaching the web, uncontrolled | Off by default. A fixed source list; the model never supplies a URL; every web call waits for approval and shows its query; output is quarantined and taints the chat | Guard, `web-reader` |
-| Private data leaving through a search or a URL | Web calls are always held. After one, reading code, notes or GitHub waits too. A GitHub search waits once the chat has read both private data and untrusted content. A page is opened by the ID of an earlier result | Guard policy (`private`, `outbound`, `isolates`) |
+| Web content reaching the model, or the model reaching the web, uncontrolled | Off by default. A fixed source list; the model never supplies a URL; output is quarantined and taints the chat | Guard, `web-reader` |
+| Private data leaving through a search or a URL | Once a chat has read code, notes or GitHub, each web call waits and shows its query. Once it has used the web, reading those waits. A GitHub search waits once the chat has read both private data and untrusted content. A page is opened by the ID of an earlier result | Guard policy (`private`, `outbound`, `isolates`) |
 | A web request aimed at this machine or its network | The container that parses pages has no route out. Its gateway connects only to listed hosts on public addresses, to the address it checked, and parses nothing. Its container can't reach private ranges or the host, whatever its code does, and drops all privileges before it serves | `web-egress`, `netblock.py` |
 | Untrusted text that forges chat control tokens | Quarantine breaks such text apart before and after the extractor | Guard |
 | Invented citations | Quotes checked byte for byte against hashed source chunks | `writing-auditor` |
@@ -108,9 +108,10 @@ triggers. (The sandbox limits the damage such weights could do, but detecting th
   pages dictated it. Facts were kept, and it can't act, but it can mislead.
 - **Chat control text in trusted content isn't broken apart.** Workspace files and test output are passed
   on as they are, and llama-server reads text such as `<|im_start|>` in them as a control token.
-- **The guard can't see what you type.** A private detail pasted into a fresh chat can end up in a web
-  query. That is why every query waits; read it before you approve it.
-- **An approval to open a page shows a result's number,** not its title or address.
+- **Web lookups in a fresh chat don't wait for approval.** The guard can't see what you type, so a private detail
+  you put in a research chat can end up in a query to a listed source, and a page could ask for it. Lookups are logged
+  (`aegis.py web`). `approval: always` on `web__*` makes each one wait.
+- **Which listed page is opened** can carry a little information to that site.
 - **Whoever runs a source sees the query,** your IP address, and the contact, if you set one.
 - **Approvals rely on the user reading them.** `aegis approve` shows the tool, arguments, and
   taint sources. Approving blindly defeats the gate.

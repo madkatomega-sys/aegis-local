@@ -10,7 +10,8 @@ All notable changes to this project are recorded here. The format follows
 
 - Web sources, off by default (`AEGIS_WEB_ENABLED=true`): headlines, searches and pages from a fixed list, for
   a new researcher agent. The container that parses pages has no route out; a gateway connects only to listed
-  hosts and can't reach private networks. Every call waits for approval, and the model never supplies a URL.
+  hosts and can't reach private networks. The model never supplies a URL. Lookups run freely until a chat has read
+  private data, and `aegis.py web` lists them. Each result's source, date and address are the reader's own record.
 - Guard policy can mark a tool `private`, `outbound` or `isolates`. Private reads wait after a chat uses the web. A
   GitHub search waits once a chat has read both private data and untrusted content.
 - `models get --only tier0|tier1` fetches and sets one tier's file. `models get --max-gb N`
@@ -50,6 +51,10 @@ All notable changes to this project are recorded here. The format follows
 
 ### Fixed
 
+- Tools of untrusted servers work in OpenCode: they declared a structured output that quarantine doesn't keep, and
+  OpenCode refused the answers. This affected web sources and GitHub.
+- `up` recreates services whose mounted config changed. After an upgrade, the router went on with the old one.
+- `approve` and `deny` say when no waiting call has that ID.
 - Long chats no longer end in a context overflow. OpenCode wasn't told how much the models hold, so it never
   summarized a chat in time. The launcher passes the profile's limits, and `config/opencode.json` has a default
   that is safe on every profile. Summaries use tier 1 with thinking off (`aegis-summary`).

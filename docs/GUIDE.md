@@ -275,12 +275,13 @@ goes on. A summary can lose details, so put what must not be lost in a file, or 
 model takes one request at a time: with two chats open, the second waits.
 
 **Web sources (off by default).** Set `AEGIS_WEB_ENABLED=true` in `.env` and run `python aegis.py up`. The
-researcher can then search news headlines, reference and research sources from
-[config/web-sources.toml](../config/web-sources.toml), and nothing else. Each call waits: run
-`python aegis.py pending` to see the exact query, then `python aegis.py approve <id>`, and tell it to go on.
-Start a new chat for research: after a chat uses the web, reading your code or notes in it waits for approval too.
-Many news sites are listed only, because they refuse AI crawlers: you get titles and links, and open them
-yourself. [How it was tested](validation/web-sources-2026-11-30-windows11/README.md).
+researcher can then use the news, reference and research sources in
+[config/web-sources.toml](../config/web-sources.toml), and nothing else. Edit that list to add or remove sites, and
+run `up` again. Lookups run without asking; `python aegis.py web` shows what was looked up. Use a chat of its own for
+research, and put nothing private in it: queries go to the sources. Once a chat has used the web, reading your code or
+notes in it waits for approval, and once it has read them, so does each lookup. To approve every lookup instead, set
+`approval: always` on `web__*` in `config/policy.yaml`. Many news sites are listed only, because they refuse AI
+crawlers: you get titles and links, and open them yourself. [How it was tested](validation/web-sources-2026-11-30-windows11/README.md).
 
 A typical task: ask the Planner what's wrong, then switch to the Builder and ask it to fix it and
 show the tests pass. When you're happy, export the change and apply it yourself:

@@ -81,3 +81,28 @@ is sent only if `AEGIS_WEB_CONTACT` is set.
 - A person using the researcher agent in OpenCode, over a real question.
 - Linux with Docker Engine, or Podman.
 - That a source is right. A page, or a summary of it, can be wrong.
+
+## Correction and change, later the same day
+
+**It didn't work in OpenCode.** The live check above called the guard directly. The tools declared a structured
+output, quarantine replaces it with text, and OpenCode refuses such an answer, so every successful lookup failed there.
+A person trying it found approvals unworkable first. Both are changed:
+
+- Quarantined tools no longer declare a structured output. This covers GitHub's tools too.
+- Lookups run without approval until the chat has read private data. The user asked for this, since approving each one
+  by its ID was too much; the list of sites stays fixed.
+- The extractor credited a Guardian story to Ars Technica and a Phys.org story to the BBC. Each result's source, date
+  and address now come from the reader's own record. The guard checks its shape and shows it apart from the summary.
+- The tools' schemas list the sources, after a model made one up. A group of feeds with no match falls back to all.
+- After an upgrade `up` left the router on its old settings. It now recreates services whose config changed.
+
+Researcher chats through OpenCode 1.19.5, with the finished change:
+
+| Question | Result |
+|---|---|
+| Two arXiv papers on prompt injection defenses | found, opened, described, with links (103 s) |
+| Today's world news | headlines with sources and links; sources and links came from the record (53 s). What the summaries say wasn't checked line by line |
+| llama.cpp in the last week, and open a release | one run answered, with releases, changes and links (101 s); one was stopped by OpenCode after the same page was opened three times |
+| Search a source called github | it said that there isn't one, and listed those there are (30 s) |
+
+Summaries are still a small model's. They can be wrong, so follow the links for anything that matters.
