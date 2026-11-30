@@ -34,12 +34,6 @@ kind = "feed"
 group = "general"
 url = "https://www.theguardian.com/world/rss"
 
-[sources.pbs-newshour]
-name = "PBS NewsHour"
-kind = "feed"
-group = "general"
-url = "https://www.pbs.org/newshour/feeds/rss/headlines"
-
 [sources.propublica]
 name = "ProPublica"
 kind = "feed"
@@ -85,13 +79,6 @@ name = "MIT Technology Review"
 kind = "feed"
 group = "technology"
 url = "https://www.technologyreview.com/feed/"
-
-[sources.the-register]
-name = "The Register"
-kind = "feed"
-group = "technology"
-url = "https://www.theregister.com/headlines.atom"
-hosts = ["api.theregister.com"]
 
 [sources.lwn]
 name = "LWN"
@@ -173,12 +160,6 @@ group = "science"
 url = "https://feeds.aps.org/rss/recent/physics.xml"
 hosts = ["link.aps.org"]
 
-[sources.pnas]
-name = "PNAS"
-kind = "feed"
-group = "journals"
-url = "https://www.pnas.org/action/showFeed?type=etoc&feed=rss&jc=pnas"
-
 [sources.plos-one]
 name = "PLOS ONE"
 kind = "feed"
@@ -197,18 +178,6 @@ kind = "feed"
 group = "journals"
 url = "https://feeds.aps.org/rss/recent/prl.xml"
 hosts = ["link.aps.org"]
-
-[sources.the-lancet]
-name = "The Lancet"
-kind = "feed"
-group = "journals"
-url = "https://www.thelancet.com/rssfeed/lancet_current.xml"
-
-[sources.nejm]
-name = "NEJM"
-kind = "feed"
-group = "journals"
-url = "https://www.nejm.org/action/showFeed?jc=nejm&type=etoc&feed=rss"
 
 [sources.arxiv-cs-ai]
 name = "arXiv cs.AI"

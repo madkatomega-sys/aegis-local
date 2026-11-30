@@ -284,6 +284,56 @@ def check_isolation(compose: list[str]) -> None:
         check(f"{service} can't reach internet, router, peers, or its root fs", result == "isolated", result)
 
 
+def check_web(compose: list[str]) -> None:
+    """The web reader has no route out; its gateway reaches listed hosts only, and can't reach the host
+    even with its own code replaced. Skipped unless the `web` profile is up."""
+    running = subprocess.run(
+        [*compose, "ps", "--services", "--status", "running"], capture_output=True, text=True, check=False
+    ).stdout.split()
+    if "web-reader" not in running:
+        print("web reader (off, skipped)")
+        return
+    print("web reader")
+    reach = (
+        "import socket,sys\n"
+        "def can(t):\n"
+        "    h,p=t.rsplit(':',1)\n"
+        "    try: socket.create_connection((h,int(p)),4).close(); return True\n"
+        "    except OSError: return False\n"
+        "print(' '.join(t for t in sys.argv[1:] if can(t)) or 'none')\n"
+    )
+
+    def run(service: str, code: str, *args: str, user: str | None = None) -> str:
+        as_user = ["-u", user] if user else []
+        out = subprocess.run(
+            [*compose, "exec", "-T", *as_user, service, "python", "-c", code, *args],
+            capture_output=True, text=True, check=False,
+        )  # fmt: skip
+        return out.stdout.strip() or out.stderr.strip()
+
+    outside = ["1.1.1.1:443", "example.com:443", "model-router:8000", "code-worker:8000", "host.docker.internal:4000"]
+    got = run("web-reader", reach, *outside)
+    check("the reader can't reach the internet, the host, the router or workers", got == "none", got)
+    ask = (
+        "import socket,sys\n"
+        "for t in sys.argv[1:]:\n"
+        "    s=socket.create_connection(('web-egress',8080),8); s.settimeout(15)\n"
+        "    s.sendall(('CONNECT '+t+' HTTP/1.1\\r\\n\\r\\n').encode()); print(s.recv(12).decode())\n"
+    )
+    targets = ["example.com:443", "host.docker.internal:443", "mcp-guard-proxy:443", "169.254.169.254:443"]
+    got = run("web-reader", ask, *targets)
+    check("the gateway refuses unlisted and local targets", got.split("\n") == ["HTTP/1.1 403"] * len(targets), got)
+    local = ["host.docker.internal:4000", "host.docker.internal:4100", "169.254.169.254:80", "mcp-guard-proxy:8000"]
+    got = run("web-egress", reach, *local, user="10001")
+    check("the gateway's container can't reach the host, with any code", got == "none", got)
+    status = run("web-egress", "print(open('/proc/1/status').read())")
+    lines = [line.split() for line in status.splitlines() if line.startswith(("Uid:", "CapEff:", "CapPrm:"))]
+    dropped = all(
+        int(value[1], 16 if value[0] != "Uid:" else 10) == (10001 if value[0] == "Uid:" else 0) for value in lines
+    )
+    check("the gateway serves as an ordinary user with no capabilities", len(lines) == 3 and dropped, str(lines))
+
+
 def check_prepare(compose: list[str]) -> None:
     """workspace-prepare reaches the package index and nothing else; the worker uses, but can't change, its result."""
     print("workspace prepare")
@@ -349,6 +399,7 @@ def main() -> int:
     check_guard(Guard(args.guard, args.client_token, args.admin_token, timeout_check=not args.no_timeout_check))
     if args.compose:
         check_isolation(args.compose.split())
+        check_web(args.compose.split())
         check_prepare(args.compose.split())
     print(f"\n{len(FAILURES)} failure(s)" if FAILURES else "\nall smoke checks passed")
     return 1 if FAILURES else 0
