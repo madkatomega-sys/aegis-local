@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 from aegis_router import app as router_module
 from aegis_router.loops import LoopConfig, Watch, only_continues
 from aegis_router.routing import RouterConfig
-from aegis_router.streams import GAVE_UP
+from aegis_router.streams import GAVE_UP, again
 
 CONFIG = LoopConfig(prose_tools=("writing__audit_draft",))
 WORDS = [
@@ -100,6 +100,62 @@ def test_a_reworded_loop_is_found():
             line[at] = pick.choice(WORDS) + "x"
         rounds.append(" ".join(line))
     assert watch(f"{prose(20)} " + " ".join(rounds))[0] in ("rewording", "passage")
+
+
+def paragraphs(count: int, opening: str = "There is a particular way the sea holds", mark: str = "") -> str:
+    return "\n\n".join(f"{mark}{opening} {WORDS[i]}. {prose(3, seed=50 + i)}" for i in range(count))
+
+
+def phrases(text: str, step: int = 7) -> Watch:
+    w = Watch(CONFIG, phrases=True)
+    shown = "".join(w.feed(text[i : i + step]) for i in range(0, len(text), step)) + w.finish()
+    assert shown == w.released
+    return w
+
+
+@pytest.mark.parametrize("step", [1, 7, 10_000])
+def test_paragraphs_that_keep_opening_alike_are_cut_at_the_eighth(step):
+    w = phrases(paragraphs(20), step)
+    assert (w.looping, w.phrase) == ("phrase", "there is a particular way the")
+    assert w.released == paragraphs(8)[: len(w.released)]
+    assert w.released.count("There is a particular way") == 7 and w.released.endswith("\n\n")
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        paragraphs(7),
+        paragraphs(20, mark="- "),
+        "\n".join(f"{i}. {p}" for i, p in enumerate(paragraphs(20).split("\n\n"), 1)),
+        paragraphs(20, opening="Why it matters to you: this"),
+        paragraphs(20, opening="See https://www.example.com/news/world/europe/latest"),
+        paragraphs(20, mark="  "),
+        paragraphs(20, mark="> "),
+        "## The heading\n\n" + " ".join(["1 2 3 4 5 6 7 8"] * 3) + "\n\n" + prose(20),
+        "\n\n".join(f"There is a way the sea holds {WORDS[i]}. {prose(30, seed=i)}" for i in range(12)),
+    ],
+)
+def test_lists_labels_links_and_phrases_far_apart_are_left_alone(text):
+    assert phrases(text).looping == ""
+
+
+def test_after_a_cut_the_same_phrase_is_allowed_less():
+    w = phrases(paragraphs(20))
+    w.resume()
+    assert w.looping == w.phrase == ""
+    more = "\n\n".join(f"There is a particular way the sea holds {WORDS[i]}. {prose(3, seed=i)}" for i in range(20, 40))
+    w.feed(more)
+    assert w.looping == "phrase" and w.released.count("There is a particular way") == 7 + 3
+
+
+def test_the_model_is_told_which_phrase_it_overused():
+    told = again({"messages": []}, "content", "said", "there is a particular way the")["messages"][-1]["content"]
+    assert 'You have used "there is a particular way the" too many times' in told
+    assert "too many times" not in again({"messages": []}, "content", "said")["messages"][-1]["content"]
+
+
+def test_thinking_and_tool_arguments_arent_watched_for_phrases():
+    assert watch(paragraphs(20))[0] == ""
 
 
 def test_symbols_and_single_words_over_and_over():

@@ -5,8 +5,11 @@ This reads its words as they come and compares them with what the same reply has
 
 - passage:  a run of words that repeats earlier ones exactly, and goes on
 - pattern:  the same few words come back again and again, with only a word or two changed between
+- phrase:   the same longer phrase comes back again and again, a paragraph apart
 - rewording: most of the latest words repeat earlier ones, with small changes between
 - symbols:  a long stretch with hardly any letters or digits, over and over
+
+Only a reply's own text is watched for phrases, and not its lists, which often have one in every item.
 
 Text that might be the start of a repeat is held back. If it turns out not to be one it is released; if
 it is, it's dropped, so what was released is the reply up to where it began to repeat. Code and tables
@@ -29,6 +32,7 @@ REUSE = re.compile(
     r"\b(?:re\w+|again|whole|full|entire|everything|all|from the (?:start|top|beginning)|edit\w*|polish\w*|fix\w*|"
     r"expand\w*|version|quot\w+|copy|code|list|table|tests?)\b"
 )
+LISTED = re.compile(r"(?:[ \t]{2,}|[ \t]*(?:[-*+•|#>]+(?:[ \t]|$)))")  # how a line that isn't a paragraph starts
 FENCE = re.compile(r"^[ \t]*(?:```|~~~)", re.M)
 
 
@@ -40,6 +44,9 @@ class LoopConfig:
     pattern_gap: int = 24  # back again within this many,
     pattern_hold: int = 4  # are held from this time on
     pattern: int = 12  # and are a loop at this one
+    phrase_gram: int = 6  # in paragraphs, this many words in a row,
+    phrase_gap: int = 200  # back again within this many,
+    phrase: int = 8  # are a loop at this time
     window: int = 240  # rewording looks at this many of the latest words
     share: float = 0.6  # and trips when this share of them repeats earlier ones
     symbols: int = 1200  # characters with no words in them
@@ -72,9 +79,10 @@ def only_continues(messages: Any) -> bool:
 class Watch:
     """One stream of text. `feed` returns what may be shown; `looping` says why to stop, once there is a reason."""
 
-    def __init__(self, config: LoopConfig, factor: int = 1) -> None:
-        self.config, self.factor = config, factor
+    def __init__(self, config: LoopConfig, factor: int = 1, phrases: bool = False) -> None:
+        self.config, self.factor, self.phrases = config, factor, phrases
         self.looping = ""
+        self.phrase = ""  # the one that looped
         self.released = ""
         self._buffer = ""  # not yet released
         self._read = 0  # how much of the buffer has been read as words
@@ -86,6 +94,10 @@ class Watch:
         self._run = 0
         self._patterns: dict[tuple[str, ...], tuple[int, int]] = {}  # few words: last seen, times in a row
         self._pattern_until = -1  # the word up to which a pattern is being watched
+        self._phrases: dict[tuple[str, ...], tuple[int, int]] = {}  # the same, for longer phrases
+        self._joined = 0  # how many of the latest words have only spaces, commas or a line's end between them
+        self._listed = False  # whether this line is part of a list, a table or the like
+        self._first = False  # whether the latest word is the first of its line
         self._hold = -1  # where in the buffer the repeat being watched starts
         self._wordless = 0
         self._fenced = False
@@ -117,7 +129,8 @@ class Watch:
         """After a loop was cut: go on watching. What was said before still counts as said."""
         self.looping, self._buffer, self._read, self._starts, self._hold = "", "", 0, [], -1
         self._run = self._wordless = self._recent = 0
-        self._patterns, self._pattern_until = {}, -1
+        self._patterns, self._pattern_until, self.phrase = {}, -1, ""
+        self._phrases = {k: (last, min(times, self.config.phrase // 2)) for k, (last, times) in self._phrases.items()}
         self._repeats = [False] * len(self._repeats)
         self._fenced = len(FENCE.findall(self.released)) % 2 == 1
 
@@ -147,6 +160,14 @@ class Watch:
     def _gap(self, between: str) -> None:
         if len(FENCE.findall(between)) % 2:
             self._fenced = not self._fenced
+        line = between.rpartition("\n")
+        if line[1] or not self._words:
+            self._listed, self._first = bool(LISTED.match(line[2])), True
+        elif self._first:  # "1." or "1)"
+            self._listed |= self._words[-1].isdigit() and between[:1] in (".", ")")
+            self._first = False
+        if between.strip(" ,") and between.strip(" ") != "\n":
+            self._joined = 0
         marks = len("".join(between.split()))
         self._wordless = self._wordless + marks if marks > 40 else 0
         if self._wordless > self.config.symbols * self._allowed():
@@ -156,6 +177,8 @@ class Watch:
 
     def _word(self, word: str, start: int) -> None:
         size, here = self.config.gram, len(self._words)
+        if not self._run and here > self._pattern_until:
+            self._hold = -1  # what was held wasn't a loop, though more text came before it could be released
         self._words.append(word)
         self._starts = [*self._starts, start][-size:]
         repeat = False
@@ -175,6 +198,7 @@ class Watch:
             self._run += 1
         else:
             self._run = 0
+        self._joined += 1
         allowed = self._allowed()
         times = self._pattern(here)
         if times >= self.config.pattern_hold * allowed:
@@ -185,6 +209,10 @@ class Watch:
             self.looping = "pattern"
         elif self._run >= self.config.passage * allowed:
             self.looping = "passage"
+        elif allowed == 1 and self.phrases and self._phrase(here):
+            self.looping, self.phrase = "phrase", " ".join(self._words[-self.config.phrase_gram :])
+            if self._hold < 0:
+                self._hold = self._starts[-self.config.phrase_gram]
         elif allowed == 1 and self._recent >= self.config.share * self.config.window:
             self.looping = "rewording"
             if self._hold < 0:
@@ -200,6 +228,19 @@ class Watch:
         times = times + 1 if last >= 0 and here - last <= self.config.pattern_gap else 1
         self._patterns[few] = (here, times)
         return times
+
+    def _phrase(self, here: int) -> bool:
+        """Whether the latest words, all in one sentence of a paragraph, have come back too many times."""
+        size = self.config.phrase_gram
+        if self._joined < size or self._listed:
+            return False
+        few = tuple(self._words[-size:])
+        last, times = self._phrases.get(few, (-1, 0))
+        if last >= 0 and here - last < size or not all(any(map(str.isalpha, w)) for w in few):
+            return False  # the same words overlapping, or numbers
+        times = times + 1 if last >= 0 and here - last <= self.config.phrase_gap else 1
+        self._phrases[few] = (here, times)
+        return times >= self.config.phrase
 
     def _release(self) -> str:
         """Everything but the repeat being watched, or, with none, the last few words: the start of the next."""

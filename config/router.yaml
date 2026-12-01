@@ -79,6 +79,7 @@ loops:
   enabled: true
   passage: 60        # this many words, repeated exactly, are a loop
   pattern: 12        # or the same few words back this many times in a row, close together,
+  phrase: 8          # or a longer phrase back this many times, a paragraph apart (not in lists),
   window: 240        # or, of this many of the latest words,
   share: 0.6         # this share repeating earlier ones, a few words apart
   code_factor: 6     # code in a fenced block, and a tool's arguments, may repeat this much more,
