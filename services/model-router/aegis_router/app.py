@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import os
 from collections.abc import Coroutine
 from contextlib import asynccontextmanager
@@ -16,6 +17,9 @@ from fastapi.responses import JSONResponse, StreamingResponse
 
 from aegis_router import __version__
 from aegis_router.routing import RouterConfig, RoutingError, prepare_upstream_body, select_route
+from aegis_router.streams import Relay
+
+log = logging.getLogger("uvicorn.error")  # which uvicorn already prints
 
 CONFIG_PATH = Path(os.environ.get("AEGIS_ROUTER_CONFIG", "/config/router.yaml"))
 TIMEOUT = httpx.Timeout(connect=5.0, read=600.0, write=60.0, pool=5.0)
@@ -118,9 +122,13 @@ async def chat_completions(request: Request):
     trace = {"x-aegis-tier": route.tier.name, "x-aegis-route": route.reason}
 
     if payload.get("stream"):
-        upstream_req = client.build_request("POST", url, json=payload)
+
+        async def send(body: dict[str, Any]) -> httpx.Response | None:
+            upstream_req = client.build_request("POST", url, json=body)
+            return await unless_gone(request, client.send(upstream_req, stream=True))
+
         try:
-            upstream = await unless_gone(request, client.send(upstream_req, stream=True))
+            upstream = await send(payload)
         except httpx.HTTPError as exc:
             return error(f"{route.tier.name} unavailable: {exc}", 502)
         if upstream is None:
@@ -132,6 +140,12 @@ async def chat_completions(request: Request):
                     yield chunk
             finally:
                 await upstream.aclose()
+
+        # A schema bounds its own reply, and several replies at once aren't told apart here.
+        watched = config.loops is not None and route.response_format is None and payload.get("n") in (None, 1)
+        if watched and upstream.status_code == 200:
+            body = Relay(send, payload, config.loops, lambda line: log.warning("%s: %s", route.reason, line))
+            return StreamingResponse(body.stream(upstream), media_type="text/event-stream", headers=trace)
 
         return StreamingResponse(
             relay(),

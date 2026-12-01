@@ -54,3 +54,9 @@ def test_audit_draft_reports_uncited_and_unknown(tmp_path):
 
 def test_normalize_curly_quotes():
     assert normalize("“hello”  it’s") == '"hello" it\'s'
+
+
+def test_audit_doesnt_repeat_the_draft(tmp_path):
+    index, _ = make_index(tmp_path)
+    report = index.audit_draft(" ".join(f"Claim number {i} has no source." for i in range(80)))
+    assert report["uncited_count"] == 80 and len(report["uncited_sentences"]) == 12 and not report["clean"]

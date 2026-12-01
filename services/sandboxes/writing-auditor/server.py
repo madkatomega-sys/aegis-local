@@ -56,7 +56,7 @@ def verify_quote(chunk_id: str, quote: str) -> dict[str, object]:
 
 @mcp.tool()
 def audit_draft(draft: str) -> dict[str, object]:
-    """List sentences without a [@chunk_id] citation and citations that don't exist.
+    """Count sentences without a [@chunk_id] citation, list the first 12, and list citations that don't exist.
     Mark deliberate unsourced sentences with [unsourced]."""
     return index.audit_draft(draft)
 

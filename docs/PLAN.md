@@ -392,6 +392,7 @@ Sizes: S is up to half a day, M one to two days.
   - After a canceled sign-in, the Reload button on Chrome's error page is refused by the W1 proxy as
     cross-site, and so is every refresh after it. Fixed, and retested by a person.
   - The server stops; whether the page then fails to load wasn't reported.
+- **Replies that loop are cut and corrected** in the router ([evidence](validation/loops-2026-12-01-windows11/README.md)).
 - **W9, safe web sources, is done** (added during 0.4; [evidence](validation/web-sources-2026-11-30-windows11/README.md)):
   - A web reader with no route out, a gateway to a fixed source list, and guard rules that keep private
     data and web queries apart. Off by default; every call waits for approval.
