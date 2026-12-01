@@ -33,6 +33,7 @@ REUSE = re.compile(
     r"expand\w*|version|quot\w+|copy|code|list|table|tests?)\b"
 )
 LISTED = re.compile(r"(?:[ \t]{2,}|[ \t]*(?:[-*+•|#>]+(?:[ \t]|$)))")  # how a line that isn't a paragraph starts
+LENGTH = re.compile(r"\b(\d{1,3}(?:,\d{3})|\d{3,5})[ -]words?\b", re.I)
 FENCE = re.compile(r"^[ \t]*(?:```|~~~)", re.M)
 
 
@@ -53,6 +54,8 @@ class LoopConfig:
     code_factor: int = 6  # how much more a fenced block or a tool's arguments may repeat
     prose_tools: tuple[str, ...] = ()  # tools whose arguments are prose, by the end of their names
     retries: int = 2
+    corrections: int = 6  # times an answer that is still short of the length asked for is gone on with
+    enough: float = 0.8  # the share of that length from which it only needs an ending
 
     @classmethod
     def from_dict(cls, raw: dict[str, Any] | None) -> LoopConfig:
@@ -63,8 +66,8 @@ class LoopConfig:
         return cls(**known)
 
 
-def only_continues(messages: Any) -> bool:
-    """Whether the user's latest message asks for more and nothing else, so nothing need be said again."""
+def _latest(messages: Any) -> str:
+    """What the user said last."""
     said = ""
     for message in messages if isinstance(messages, list) else []:
         if isinstance(message, dict) and message.get("role") == "user":
@@ -72,7 +75,20 @@ def only_continues(messages: Any) -> bool:
             if isinstance(content, list):
                 content = " ".join(p.get("text") or "" for p in content if isinstance(p, dict))
             said = content if isinstance(content, str) else ""
-    words = " ".join(said.lower().split()).lstrip("\"'“‘ ")  # `opencode run` puts a message in quotes
+    return said
+
+
+def wanted(messages: Any) -> int:
+    """How many words the user's latest message asks for, or 0 if it doesn't say. A long one may be pasted text."""
+    said = _latest(messages)
+    if len(said) > 1500:
+        return 0
+    return max((int(n.replace(",", "")) for n in LENGTH.findall(said)), default=0)
+
+
+def only_continues(messages: Any) -> bool:
+    """Whether the user's latest message asks for more and nothing else, so nothing need be said again."""
+    words = " ".join(_latest(messages).lower().split()).lstrip("\"'“‘ ")  # `opencode run` puts a message in quotes
     return len(words.split()) <= 12 and bool(MORE.match(words)) and not REUSE.search(words)
 
 

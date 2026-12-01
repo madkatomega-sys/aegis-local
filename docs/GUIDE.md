@@ -275,7 +275,8 @@ goes on. A summary can lose details, so put what must not be lost in a file, or 
 model takes one request at a time: with two chats open, the second waits.
 
 **Replies that repeat.** The router watches each reply for repetition. If one starts to loop, it's cut where it began and
-the model is asked to go on; after two tries the reply ends with a note. When you only ask for more ("keep going"), repeating
+the model is asked to go on, then to end, and if that fails the reply ends with a note. If your message names a length
+("another 2000 words"), it's asked to go on up to six times while it is well short of that. When you only ask for more ("keep going"), repeating
 an earlier reply counts too. A few words appear late, because text that
 might be a repeat is held until it isn't. `docker compose logs model-router` shows each one. To change or turn it off, see
 `loops` in `config/router.yaml`, then run `up`. It can't undo a loop that is already in a chat: start a new one.

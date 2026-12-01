@@ -84,7 +84,9 @@ loops:
   share: 0.6         # this share repeating earlier ones, a few words apart
   code_factor: 6     # code in a fenced block, and a tool's arguments, may repeat this much more,
   prose_tools: [writing__audit_draft]   # except these tools', which are prose
-  retries: 2
+  retries: 2         # for thinking and tool calls; an answer is gone on with once, then ended, or
+  corrections: 6     # up to this many times while it's under
+  enough: 0.8        # this share of the length the user asked for
 
 # Every field is bounded. llama-server compiles maxLength and maxItems into the decoding grammar,
 # so an extraction holds at most 4,100 characters of content. Every token is at least one
