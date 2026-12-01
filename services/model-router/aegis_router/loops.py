@@ -65,7 +65,7 @@ def only_continues(messages: Any) -> bool:
             if isinstance(content, list):
                 content = " ".join(p.get("text") or "" for p in content if isinstance(p, dict))
             said = content if isinstance(content, str) else ""
-    words = " ".join(said.lower().split())
+    words = " ".join(said.lower().split()).lstrip("\"'“‘ ")  # `opencode run` puts a message in quotes
     return len(words.split()) <= 12 and bool(MORE.match(words)) and not REUSE.search(words)
 
 

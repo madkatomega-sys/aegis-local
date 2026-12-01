@@ -56,3 +56,9 @@ the one before, so a request that only asks for more now counts earlier replies 
 - Style can still be repetitive below these limits. This stops loops; it doesn't improve the writing.
 - Tool calls are passed on only once whole. A dropped call was tested with made-up replies, not seen live.
 - The essayist with indexed notes wasn't tested: the test stack's index was empty, and it said so.
+
+## Correction, 2026-12-01
+
+On the maintainer's stack, "Keep going" through `opencode run` copied 17 to 31% of the reply before it (three chats), one
+run of 657 words. That command puts a message in quotation marks, so the rule for asking for more didn't see one. With
+quotes ignored, three chats copied 5 to 10%, in short runs, and none ran on.
