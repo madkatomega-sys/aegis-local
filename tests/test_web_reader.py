@@ -419,12 +419,62 @@ def test_headlines_by_group(web):
         r.headlines("", "nothing")
 
 
-def test_reading_takes_only_an_id_this_worker_gave(web):
+def test_a_release_is_found_by_its_feeds_name(web):
+    """llama.cpp's releases are titled b12888, and don't say llama.cpp anywhere else."""
+    releases = dataclasses.replace(FEED_B, id="r", name="llama.cpp releases", group="releases")
+    web.pages[FEED_B.url] = rss(("b12888", "https://a.example/b12888", datetime.now(UTC)))
+    answer = web.reader(FEED_A, releases).headlines("llama.cpp release", "releases")
+    assert [o["url"] for o in answer.origins] == ["https://a.example/b12888"]
+    assert "every feed" not in answer.text
+
+
+def test_headlines_take_turns_between_sources(web):
+    """Eight Ars Technica stories in one evening left out every other technology source."""
+    now = datetime.now(UTC)
+    web.pages[FEED_A.url] = rss(*((f"a{n}", f"https://a.example/a{n}", now - timedelta(hours=n)) for n in range(12)))
+    web.pages[FEED_B.url] = rss(*((f"b{n}", f"https://a.example/b{n}", now - timedelta(days=1 + n)) for n in range(3)))
+    shown = [o["url"].rpartition("/")[2] for o in web.reader(FEED_A, FEED_B).headlines("").origins]
+    assert shown == ["a0", "b0", "a1", "b1", "a2", "b2", "a3", "a4"]
+
+
+def test_a_story_in_two_feeds_is_shown_once(web):
+    web.pages[FEED_B.url] = web.pages[FEED_A.url]
+    urls = [o["url"] for o in web.reader(FEED_A, FEED_B).headlines("").origins]
+    assert sorted(urls) == ["https://a.example/new", "https://evil.example/x"]
+
+
+def test_a_result_can_be_read_by_its_exact_address(web):
+    r = web.reader(FEED_A)
+    for early in ("https://a.example/new", "https://evil.example/x"):
+        with pytest.raises(reader.ReaderError):  # not before it was a result
+            r.read(early)
+    first = r.headlines("").origins[0]
+    assert r.read(" https://a.example/new ").origins == [first]
+    asked = list(web.asked)
+    for other in (
+        "https://a.example/new?leak=secret", "https://a.example/new#x", "https://a.example/new/", "https://a.example/ne",
+        "http://a.example/new", "https://A.example/new", "https://a.example/new https://a.example/new", "a.example/new",
+        "https://a.example/old", "https://a.example/feed", "https://b.example/",
+    ):  # fmt: skip
+        with pytest.raises(reader.ReaderError, match="no such result"):
+            r.read(other)
+    assert web.asked == asked  # nothing went out
+
+
+def test_a_listed_only_result_is_not_opened_by_its_address(web):
+    r = web.reader(dataclasses.replace(FEED_A, read=False))
+    r.headlines("")
+    with pytest.raises(reader.ReaderError, match="listed only"):
+        r.read("https://a.example/new")
+    assert web.asked == ["https://a.example/feed"]
+
+
+def test_reading_takes_only_a_result_this_worker_gave(web):
     r = web.reader(FEED_A)
     r.headlines("")
     page = r.read("1-1").text
     assert "Body text" in page and "script" not in page and "https://a.example/new" in page
-    for bad in ("https://a.example/new", "1-9", "", "1-1/../x"):
+    for bad in ("https://a.example/other", "1-9", "", "1-1/../x"):
         with pytest.raises(reader.ReaderError):
             r.read(bad)
 

@@ -1,7 +1,8 @@
 """What the web tools do: headlines from cached feeds, searches, and reading a result.
 
-A result can be read only by the ID this worker gave it, so a caller never supplies a URL. Error
-messages here are this worker's own words; nothing a site sent is put in them.
+A result can be read only by the ID or the exact address this worker gave it, and the address that is
+fetched is this worker's own copy, so a caller never supplies a URL. Error messages here are this
+worker's own words; nothing a site sent is put in them.
 Standard library only.
 """
 
@@ -62,6 +63,21 @@ def when(text: str) -> datetime | None:
         except ValueError:
             return None
     return found.replace(tzinfo=UTC) if found.tzinfo is None else found
+
+
+def take_turns(matches: list[tuple[datetime, Source, Item]]) -> list[tuple[Source, Item]]:
+    """Every source's newest, then every source's second newest, and so on, so a busy site can't fill the list."""
+    seen: set[str] = set()
+    shown: dict[str, int] = {}
+    turns = []
+    for date, source, item in sorted(matches, key=lambda m: m[0], reverse=True):
+        if item.url in seen:
+            continue
+        seen.add(item.url)
+        turn = shown[source.id] = shown.get(source.id, 0) + 1
+        turns.append((turn, date, source, item))
+    turns.sort(key=lambda t: t[0])  # stable: newest first within a turn
+    return [(source, item) for _, _, source, item in turns]
 
 
 class Reader:
@@ -155,7 +171,8 @@ class Reader:
             found = []
             for feed in among:
                 for item in self._feeds.get(feed.id, (0, []))[1]:
-                    text = f"{item.title} {item.summary}".lower()
+                    # With the source's name: llama.cpp's releases are titled b12888.
+                    text = f"{feed.name} {item.title} {item.summary}".lower()
                     date = when(item.date)
                     if all(w in text for w in words) and (date is None or date >= oldest):
                         found.append((date or unknown, feed, item))
@@ -167,10 +184,7 @@ class Reader:
             failed += [n for n in self._refresh(every) if n not in failed]
             matches = matching(every)
             notes.append(f"Nothing in {source}, so every feed was searched.")
-        matches.sort(key=lambda m: m[0], reverse=True)
-        seen: set[str] = set()
-        unique = [(f, i) for _, f, i in matches if i.url not in seen and not seen.add(i.url)]
-        return self._show(unique, notes + ([f"Couldn't be read: {', '.join(failed)}."] if failed else []))
+        return self._show(take_turns(matches), notes + ([f"Couldn't be read: {', '.join(failed)}."] if failed else []))
 
     def search(self, source: str, query: str) -> Answer:
         chosen = self.listed.get(source)
@@ -187,8 +201,10 @@ class Reader:
     def read(self, result: str) -> Answer:
         # A model copies the ID as it was shown: "1-1", "[1-1]", or the whole line it begins.
         match = re.match(r"\[?(\d{1,6}-\d{1,2})(?:\]|\s|$)", result.strip())
-        result = match.group(1) if match else ""
+        asked, result = result.strip(), match.group(1) if match else ""
         with self._lock:
+            if not result:  # or the address it was shown with, if it is exactly that
+                result = next((k for k in reversed(self._known) if self._known[k][1].url == asked), "")
             known = self._known.get(result)
         if known is None:
             raise ReaderError("no such result; use an ID from headlines or search, exactly as given")
