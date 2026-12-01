@@ -72,6 +72,19 @@ escalation:
 # Rough, deterministic token estimate used for routing and caps (characters per token).
 chars_per_token: 4
 
+# A reply that repeats itself is cut where it began to, and the model is asked to go on from there, up to
+# `retries` times; then it ends with a note. Text that might be the start of a repeat isn't shown until
+# it turns out not to be one. Replies under a schema, and those that aren't streamed, aren't watched.
+loops:
+  enabled: true
+  passage: 60        # this many words, repeated exactly, are a loop
+  pattern: 12        # or the same few words back this many times in a row, close together,
+  window: 240        # or, of this many of the latest words,
+  share: 0.6         # this share repeating earlier ones, a few words apart
+  code_factor: 6     # code in a fenced block, and a tool's arguments, may repeat this much more,
+  prose_tools: [writing__audit_draft]   # except these tools', which are prose
+  retries: 2
+
 # Every field is bounded. llama-server compiles maxLength and maxItems into the decoding grammar,
 # so an extraction holds at most 4,100 characters of content. Every token is at least one
 # character and the grammar limits each run of whitespace to 21 characters, so a maximal

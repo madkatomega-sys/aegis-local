@@ -99,7 +99,9 @@ def test_streaming_passes_through_unchanged(router):
         assert resp.status_code == 200
         assert resp.headers["content-type"].startswith("text/event-stream")
         assert resp.headers["x-aegis-tier"] == "tier1"
-        assert b"".join(resp.iter_raw()) == SSE
+        lines = b"".join(resp.iter_raw()).decode().split("\n\n")
+    deltas = [json.loads(line[6:])["choices"][0]["delta"] for line in lines if line.startswith("data: {")]
+    assert "".join(d.get("content", "") for d in deltas) == "Hello" and lines[-2] == "data: [DONE]"
 
 
 def test_unreachable_tier_is_a_502(router):

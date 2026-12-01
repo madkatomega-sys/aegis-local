@@ -274,6 +274,12 @@ What the command sets up for you:
 goes on. A summary can lose details, so put what must not be lost in a file, or start a new chat for a new task. Each
 model takes one request at a time: with two chats open, the second waits.
 
+**Replies that repeat.** The router watches each reply for repetition. If one starts to loop, it's cut where it began and
+the model is asked to go on; after two tries the reply ends with a note. When you only ask for more ("keep going"), repeating
+an earlier reply counts too. A few words appear late, because text that
+might be a repeat is held until it isn't. `docker compose logs model-router` shows each one. To change or turn it off, see
+`loops` in `config/router.yaml`, then run `up`. It can't undo a loop that is already in a chat: start a new one.
+
 **Web sources (off by default).** Set `AEGIS_WEB_ENABLED=true` in `.env` and run `python aegis.py up`. The
 researcher can then use the news, reference and research sources in
 [config/web-sources.toml](../config/web-sources.toml), and nothing else. Edit that list to add or remove sites, and

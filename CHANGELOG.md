@@ -8,6 +8,10 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- A reply that repeats itself is cut where it began to, and the model is asked to go on from there. If it loops
+  again it's asked for an ending, and if it still does the reply ends with a note. It covers answers, thinking and tool calls, in every agent. Settings
+  are under `loops` in `config/router.yaml`. The writing audit lists 12 uncited sentences, with a count, rather than
+  all of them.
 - Web sources, off by default (`AEGIS_WEB_ENABLED=true`): headlines, searches and pages from a fixed list, for
   a new researcher agent. The container that parses pages has no route out; a gateway connects only to listed
   hosts and can't reach private networks. The model never supplies a URL. Lookups run freely until a chat has read

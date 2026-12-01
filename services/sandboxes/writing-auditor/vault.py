@@ -18,6 +18,7 @@ from pathlib import Path, PurePosixPath
 TEXT_SUFFIXES = {".md", ".markdown", ".txt"}
 MAX_CHUNK_CHARS = 1500
 CITE = re.compile(r"\[@([a-z0-9]{8,64})\]")
+AUDIT_LISTED = 12
 SENTENCE = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9\"'(\[])")
 
 SCHEMA = """
@@ -154,7 +155,8 @@ class VaultIndex:
                 unknown.extend(i for i in ids if self.get(i) is None)
         return {
             "cited_sentences": cited,
-            "uncited_sentences": uncited,
+            "uncited_sentences": uncited[:AUDIT_LISTED],  # not the whole draft over again
+            "uncited_count": len(uncited),
             "unknown_citations": sorted(set(unknown)),
             "clean": not uncited and not unknown,
         }

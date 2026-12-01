@@ -1,0 +1,291 @@
+"""Finding a reply that repeats itself, and breaking and correcting it as it streams."""
+
+from __future__ import annotations
+
+import json
+import random
+from pathlib import Path
+from typing import Any
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+
+from aegis_router import app as router_module
+from aegis_router.loops import LoopConfig, Watch, only_continues
+from aegis_router.routing import RouterConfig
+from aegis_router.streams import GAVE_UP
+
+CONFIG = LoopConfig(prose_tools=("writing__audit_draft",))
+WORDS = [
+    a + b
+    for a in ["kal", "mor", "ten", "vis", "dro", "pel", "sun", "hak"]
+    for b in ["ado", "ine", "uth", "ers", "oma", "ilt"]
+]
+
+
+def prose(count: int, seed: int = 1) -> str:
+    """Sentences of made-up words, none of which repeats a run of words."""
+    pick = random.Random(seed)  # noqa: S311 - made-up test text
+    made = [" ".join(pick.choices(WORDS, k=pick.randint(6, 18))).capitalize() + "." for _ in range(count)]
+    return " ".join(made)
+
+
+PASSAGE = prose(9, seed=7)
+LINES = " ".join(f"It is the silence of the {word}." for word in WORDS)
+
+
+def watch(text: str, step: int = 7, factor: int = 1) -> tuple[str, str]:
+    w = Watch(CONFIG, factor)
+    shown = "".join(w.feed(text[i : i + step]) for i in range(0, len(text), step))
+    shown += w.finish()
+    assert shown == w.released
+    return w.looping, shown
+
+
+# -- the watch ----------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("step", [1, 3, 50, 10_000])
+@pytest.mark.parametrize(
+    "text",
+    [
+        "",
+        "Hi",
+        "Hello, world! ",
+        prose(60),
+        "a\n\n" + prose(3) + "\n",
+        "日本語 " * 5,
+        "---\n| a | b |\n" * 8,
+        "0 0 0 1 " * 12,
+    ],
+)
+def test_text_that_isnt_a_loop_is_unchanged(text, step):
+    assert watch(text, step) == ("", text)
+
+
+@pytest.mark.parametrize("step", [1, 9, 400])
+def test_a_repeated_passage_is_cut_where_it_begins(step):
+    start = prose(30)
+    looping, shown = watch(f"{start} {PASSAGE} {prose(5, 3)} {PASSAGE} {PASSAGE}", step)
+    assert looping == "passage" and shown.strip() == f"{start} {PASSAGE} {prose(5, 3)}"
+
+
+@pytest.mark.parametrize("step", [1, 9, 400])
+def test_lines_that_differ_by_a_word_are_cut_after_three(step):
+    looping, shown = watch(f"{prose(20)} {LINES}", step)
+    assert looping == "pattern"
+    assert 3 <= shown.count("It is the silence") <= 4 and prose(20) in shown
+
+
+def test_a_few_lines_that_start_alike_are_left_alone():
+    speech = " ".join(f"We shall fight on the {word}, {prose(1, i)}" for i, word in enumerate(WORDS[:8]))
+    assert watch(speech) == ("", speech)
+    kept = " ".join(f"It is the silence of the {word}." for word in WORDS[:9])
+    text = f"{prose(4)} {kept} {prose(4, 2)}"
+    assert watch(text) == ("", text)  # held for a while, and then shown
+
+
+def test_a_short_quotation_of_itself_is_left_alone():
+    text = f"{prose(20)} {prose(3, 9)} {prose(20, 4)} {prose(3, 9)} {prose(8, 5)}"
+    assert watch(text) == ("", text)
+
+
+def test_a_reworded_loop_is_found():
+    pick, base = random.Random(4), prose(6, 8).split()  # noqa: S311 - made-up test text
+    rounds = []
+    for _ in range(12):
+        line = list(base)
+        for at in range(5, len(line), 28):
+            line[at] = pick.choice(WORDS) + "x"
+        rounds.append(" ".join(line))
+    assert watch(f"{prose(20)} " + " ".join(rounds))[0] in ("rewording", "passage")
+
+
+def test_symbols_and_single_words_over_and_over():
+    assert watch("Well " + "!" * 5000)[0] == "symbols"
+    assert watch("the " * 400)[0]
+
+
+def test_code_may_repeat_more():
+    code = "\n".join(f"    self.assertEqual(value, {i}, 'x')" for i in range(40))
+    fenced = f"Here:\n```python\n{code}\n```\nDone."
+    assert watch(fenced) == ("", fenced)
+    assert watch(code, factor=CONFIG.code_factor) == ("", code)
+    assert watch(f"```\n{code * 12}")[0]  # but not without end
+
+
+def test_after_a_cut_what_was_said_still_counts():
+    w = Watch(CONFIG)
+    w.feed(f"{PASSAGE} {PASSAGE}")
+    assert w.looping
+    w.resume()
+    assert w.feed(prose(8, 11))
+    w.feed(" " + PASSAGE)
+    assert w.looping
+
+
+def test_the_shipped_settings_load(repo_root: Path):
+    import yaml
+
+    raw = yaml.safe_load((repo_root / "config" / "router.yaml").read_text(encoding="utf-8"))
+    loops = RouterConfig.from_dict(raw).loops
+    assert loops is not None and loops.prose_tools == ("writing__audit_draft",)
+    assert RouterConfig.from_dict(raw | {"loops": {**raw["loops"], "enabled": False}}).loops is None
+    with pytest.raises(ValueError):
+        RouterConfig.from_dict(raw | {"loops": {"enabled": True, "pasage": 3}})
+
+
+# -- the router ---------------------------------------------------------------------------------
+
+
+def said(text: str, key: str = "content", size: int = 40) -> list[dict[str, Any]]:
+    return [{"delta": {key: text[i : i + size]}} for i in range(0, len(text), size)]
+
+
+def called(arguments: str, name: str = "aegis_code__apply_patch", size: int = 40) -> list[dict[str, Any]]:
+    first = {"index": 0, "id": "c1", "type": "function", "function": {"name": name, "arguments": ""}}
+    rest = [{"index": 0, "function": {"arguments": arguments[i : i + size]}} for i in range(0, len(arguments), size)]
+    return [{"delta": {"tool_calls": [call]}} for call in (first, *rest)]
+
+
+STOP = {"delta": {}, "finish_reason": "stop"}
+CALL = {"delta": {}, "finish_reason": "tool_calls"}
+
+
+class Tier:
+    """Answers each request with the next script; counts how much of it was taken."""
+
+    def __init__(self, *scripts: list[dict[str, Any]]) -> None:
+        self.scripts, self.bodies, self.taken = list(scripts), [], []
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        self.bodies.append(json.loads(request.content))
+        if not self.scripts:
+            return httpx.Response(500, json={})
+        script, place = self.scripts.pop(0), len(self.taken)
+        self.taken.append(0)
+
+        async def stream():
+            for choice in script:
+                self.taken[place] += 1
+                event = {"id": f"r{place}", "model": "m", "choices": [{"index": 0, "finish_reason": None} | choice]}
+                yield b"data: " + json.dumps(event).encode() + b"\n\n"
+            yield b'data: {"choices":[],"usage":{"completion_tokens":5}}\n\ndata: [DONE]\n\n'
+
+        return httpx.Response(200, content=stream(), headers={"content-type": "text/event-stream"})
+
+
+@pytest.fixture
+def ask(repo_root: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(router_module, "CONFIG_PATH", repo_root / "config" / "router.yaml")
+    monkeypatch.setenv("AEGIS_TIER0_URL", "http://tier0.test/v1")
+    monkeypatch.setenv("AEGIS_TIER1_URL", "http://tier1.test/v1")
+    with TestClient(router_module.app) as client:
+
+        def go(*scripts: list[dict[str, Any]], **extra: Any):
+            tier = Tier(*scripts)
+            router_module.app.state.client = httpx.AsyncClient(transport=httpx.MockTransport(tier))
+            body = {"model": "aegis-reasoner", "stream": True, "messages": [{"role": "user", "content": "hi"}]} | extra
+            raw = client.post("/v1/chat/completions", json=body).text
+            assert raw.endswith("data: [DONE]\n\n")
+            parts = [json.loads(line[6:]) for line in raw.split("\n\n") if line.startswith("data: {")]
+            out: dict[str, Any] = {"content": "", "reasoning_content": "", "arguments": "", "finish": [], "ids": set()}
+            for part in parts:
+                for choice in part.get("choices", []):
+                    out["ids"].add(part["id"])
+                    delta = choice["delta"]
+                    out["content"] += delta.get("content") or ""
+                    out["reasoning_content"] += delta.get("reasoning_content") or ""
+                    for call in delta.get("tool_calls") or []:
+                        out["arguments"] += call["function"].get("arguments") or ""
+                    out["finish"] += [choice["finish_reason"]] if choice.get("finish_reason") else []
+            out["usage"] = [p["usage"] for p in parts if "usage" in p]
+            return out, tier
+
+        yield go
+
+
+def test_an_ordinary_reply_is_unchanged(ask):
+    thought, text, args = prose(30), prose(40, 2), json.dumps({"patch": prose(20, 3)})
+    out, tier = ask([*said(thought, "reasoning_content"), *said(text), *called(args), CALL])
+    assert (out["reasoning_content"], out["content"], out["arguments"]) == (thought, text, args)
+    assert out["finish"] == ["tool_calls"] and out["usage"] and len(tier.bodies) == 1
+
+
+def test_a_loop_is_cut_stopped_and_gone_on_from(ask):
+    start, after = prose(20), prose(10, 2)
+    out, tier = ask([*said(f"{start} {LINES} {LINES} {LINES}"), STOP], [*said(after), STOP])
+    assert out["content"].startswith(start) and out["content"].endswith(after)
+    assert out["content"].count("It is the silence") <= 4
+    assert out["finish"] == ["stop"] and len(out["ids"]) == 1
+    assert tier.taken[0] < 60  # the tier was stopped, not read to the end
+    again = tier.bodies[1]
+    assert [m["role"] for m in again["messages"]] == ["user", "assistant", "user"]
+    assert again["messages"][1]["content"] == out["content"][: len(again["messages"][1]["content"])]
+    assert "LINES" not in str(again) and again["chat_template_kwargs"] == {"enable_thinking": False}
+    assert again["max_tokens"] == tier.bodies[0]["max_tokens"]
+    assert not [k for k in again if k.startswith(("dry", "repeat", "presence", "frequency"))]
+
+
+def test_a_reply_that_keeps_looping_ends_with_a_note(ask):
+    looped = [*said(f"{prose(6)} {LINES} {LINES}"), STOP]
+    out, tier = ask(looped, looped, looped, looped)
+    assert len(tier.bodies) == 3 and out["content"].endswith(GAVE_UP) and out["finish"] == ["stop"]
+    assert tier.bodies[2]["max_tokens"] <= 200  # the last try only asks for an ending
+
+
+def test_a_loop_in_thinking_is_answered_without_thinking(ask):
+    out, tier = ask([*said(f"{PASSAGE} {PASSAGE} {PASSAGE}", "reasoning_content"), STOP], [*said("Yes."), STOP])
+    assert out["content"] == "Yes." and out["reasoning_content"].strip() == PASSAGE
+    assert tier.bodies[1]["chat_template_kwargs"] == {"enable_thinking": False}
+    assert [m["role"] for m in tier.bodies[1]["messages"]] == ["user", "user"]
+
+
+def test_a_tool_call_that_loops_never_reaches_the_client(ask):
+    draft = json.dumps({"draft": f"{prose(5)} {LINES}"})
+    good = json.dumps({"draft": prose(5)})
+    name = "aegis_writing__audit_draft"
+    out, tier = ask([*called(draft, name), CALL], [*called(good, name), CALL])
+    assert out["arguments"] == good and out["finish"] == ["tool_calls"] and len(tier.bodies) == 2
+    out, tier = ask([*called(draft), CALL])  # the same in a tool that takes code is let through
+    assert out["arguments"] == draft and len(tier.bodies) == 1
+
+
+def test_when_the_tier_cant_go_on_the_reply_still_ends(ask):
+    out, _ = ask([*said(f"{prose(6)} {LINES}"), STOP])
+    assert out["content"].endswith(GAVE_UP) and out["finish"] == ["stop"]
+
+
+def test_a_reply_under_a_schema_is_passed_on_as_it_is(ask):
+    out, tier = ask([*said(LINES), STOP], model="aegis-extractor")
+    assert out["content"] == LINES and len(tier.bodies) == 1
+
+
+@pytest.mark.parametrize(
+    ("text", "more"),
+    [
+        ("Keep going.", True), ("continue", True), ("OK, please continue with three more sections", True),
+        ("Go on", True),
+        ("Keep going. Same voice, another 2000 words.", True),
+        ("Continue, and rewrite the opening", False), ("Continue from the start", False),
+        ("Give me the full essay", False),
+        ("Expand it", False), ("", False), ("More " + "words " * 20, False), ("Continue with the same code", False),
+        ("Moreover, what is this?", False),
+    ],
+)  # fmt: skip
+def test_what_counts_as_only_asking_for_more(text, more):
+    chat = [{"role": "user", "content": "Keep going"}, {"role": "assistant", "content": "a"}]
+    assert only_continues([*chat, {"role": "user", "content": text}, {"role": "tool", "content": "x"}]) is more
+    assert only_continues([{"role": "user", "content": [{"type": "text", "text": text}]}]) is more
+
+
+def test_asked_for_more_an_earlier_reply_isnt_said_again(ask):
+    before = prose(30)
+    chat = [{"role": "user", "content": "hi"}, {"role": "assistant", "content": before}]
+    reply = [*said(f"{prose(5, 5)} {before}"), STOP]
+    more = [*chat, {"role": "user", "content": "Keep going."}]
+    out, tier = ask(reply, [*said(prose(4, 6)), STOP], messages=more)
+    assert before[:200] not in out["content"] and out["content"].endswith(prose(4, 6)) and len(tier.bodies) == 2
+    out, tier = ask(reply, messages=[*chat, {"role": "user", "content": "Rewrite it, with a new opening."}])
+    assert out["content"].endswith(before) and len(tier.bodies) == 1

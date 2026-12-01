@@ -10,6 +10,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
+from aegis_router.loops import LoopConfig
+
 
 class RoutingError(ValueError):
     """The request can't be routed. The message is safe to return to the client."""
@@ -46,6 +48,7 @@ class RouterConfig:
     tier0_max_prompt_tokens: int
     chars_per_token: int
     schemas: dict[str, dict[str, Any]] = field(default_factory=dict)
+    loops: LoopConfig | None = None  # None: replies aren't watched
 
     @classmethod
     def from_dict(cls, raw: dict[str, Any]) -> RouterConfig:
@@ -81,6 +84,8 @@ class RouterConfig:
             if alias.response_schema and alias.response_schema not in schemas:
                 raise ValueError(f"alias {alias.name} references unknown schema {alias.response_schema}")
 
+        loops = raw.get("loops") or {}
+
         return cls(
             default_tier=default_tier,
             tiers=tiers,
@@ -89,6 +94,7 @@ class RouterConfig:
             tier0_max_prompt_tokens=int(raw.get("escalation", {}).get("tier0_max_prompt_tokens", 12000)),
             chars_per_token=max(1, int(raw.get("chars_per_token", 4))),
             schemas=schemas,
+            loops=LoopConfig.from_dict(loops) if loops.get("enabled", False) else None,
         )
 
 
