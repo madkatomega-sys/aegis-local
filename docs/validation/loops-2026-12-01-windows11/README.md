@@ -105,7 +105,7 @@ The same request through OpenCode 1.19.5, on a separate router ("before" include
 | Now | 8 | 1,712, 1,955, 2,041, 2,068, 2,178, 2,241, 2,899, 3,296 | 0 to 6% |
 
 Repeated within those replies: 0 to 7%, but 17% in the longest, with one phrase 15 times and up to 41% in its worst
-400 words. Two of the eight got stuck and were asked for something new. One ended with a note, though long enough; that was
+400 words. One of them, and one first essay, got stuck and were asked for something new. One ended with a note, though long enough; that was
 before the last two changes (an ending, too, is asked for with less to copy, and no note if long enough), which three
 of the eight chats had.
 
