@@ -419,9 +419,43 @@ def test_headlines_by_group(web):
         r.headlines("", "nothing")
 
 
-def test_a_release_is_found_by_its_feeds_name(web):
+@pytest.mark.parametrize(
+    "query, source",
+    [
+        ("science", "science"), ("Science", "science"), ("science news today", "science"),
+        ("latest headlines", "science"), ("science", ""), ("", "science"),
+    ],
+)  # fmt: skip
+def test_a_topic_word_does_not_pick_the_site_named_after_it(web, query, source):
+    """ "technology" in the technology group showed MIT Technology Review and nothing else."""
+    now = datetime.now(UTC)
+    daily = dataclasses.replace(FEED_B, id="d", name="ScienceDaily", url="https://a.example/d")
+    web.pages[FEED_B.url] = rss(("A comet", "https://a.example/b1", now))
+    web.pages[daily.url] = rss(("A whale", "https://a.example/d1", now))
+    urls = {o["url"] for o in web.reader(FEED_A, FEED_B, daily).headlines(query, source).origins}
+    assert urls == {"https://a.example/b1", "https://a.example/d1"}
+
+
+def test_other_words_still_choose_the_stories(web):
+    now = datetime.now(UTC)
+    web.pages[FEED_B.url] = rss(("A comet", "https://a.example/b1", now), ("A whale", "https://a.example/b2", now))
+    for query in ("comet", "science comet", "latest comet news"):
+        (found,) = web.reader(FEED_A, FEED_B).headlines(query, "science").origins
+        assert found["url"] == "https://a.example/b1"
+    assert "No results." in web.reader(FEED_A, FEED_B).headlines("feed").text  # a word of both feeds' names
+
+
+def test_the_shipped_release_feeds_say_what_they_are_about(repo_root):
+    listed = sources.load(repo_root / "config" / "web-sources.toml")
+    assert {s.id: s.about for s in listed.values() if s.about} == {
+        "llama-cpp-releases": "llama.cpp releases",
+        "opencode-releases": "OpenCode releases",
+    }
+
+
+def test_a_release_is_found_by_its_project(web):
     """llama.cpp's releases are titled b12888, and don't say llama.cpp anywhere else."""
-    releases = dataclasses.replace(FEED_B, id="r", name="llama.cpp releases", group="releases")
+    releases = dataclasses.replace(FEED_B, id="r", group="releases", about="llama.cpp releases")
     web.pages[FEED_B.url] = rss(("b12888", "https://a.example/b12888", datetime.now(UTC)))
     answer = web.reader(FEED_A, releases).headlines("llama.cpp release", "releases")
     assert [o["url"] for o in answer.origins] == ["https://a.example/b12888"]

@@ -28,6 +28,8 @@ RESULTS = 8  # the extractor keeps at least this many facts, one per result
 FEED_SECONDS = 1800
 DAILY = 400  # requests a day, over all sources
 REMEMBERED = 400
+# Words that ask for headlines and don't say what about.
+ASKING = {"news", "headline", "headlines", "latest", "today", "today's", "recent"}
 PAGE_CHARS = 24000
 
 
@@ -157,10 +159,15 @@ class Reader:
         return Answer("\n".join([*(lines or ["No results."]), *notes]), origins)
 
     def headlines(self, query: str = "", source: str = "", days: int = 7) -> Answer:
-        feeds = [s for s in self.listed.values() if s.kind == "feed" and (not source or source in (s.id, s.group))]
+        every = [s for s in self.listed.values() if s.kind == "feed"]
+        words = sources.check_query(query).lower().split() if query.strip() else []
+        if not source and len(words) == 1 and words[0] in {s.group for s in every}:
+            source = words[0]  # a group, given as the query
+        feeds = [s for s in every if not source or source in (s.id, s.group)]
         if not feeds:
             raise ReaderError("no such feed or group")
-        words = sources.check_query(query).lower().split() if query.strip() else []
+        # "technology" in the technology group is every story, not those that say the word.
+        words = [w for w in words if w not in ASKING and w != source]
         self._log("headlines", source or "all", repr(query), "(searched here)")
         failed = self._refresh(feeds)
         notes = []
@@ -171,8 +178,7 @@ class Reader:
             found = []
             for feed in among:
                 for item in self._feeds.get(feed.id, (0, []))[1]:
-                    # With the source's name: llama.cpp's releases are titled b12888.
-                    text = f"{feed.name} {item.title} {item.summary}".lower()
+                    text = f"{feed.about} {item.title} {item.summary}".lower()
                     date = when(item.date)
                     if all(w in text for w in words) and (date is None or date >= oldest):
                         found.append((date or unknown, feed, item))
@@ -180,7 +186,6 @@ class Reader:
 
         matches = matching(feeds)
         if words and source and not matches:
-            every = [s for s in self.listed.values() if s.kind == "feed"]
             failed += [n for n in self._refresh(every) if n not in failed]
             matches = matching(every)
             notes.append(f"Nothing in {source}, so every feed was searched.")

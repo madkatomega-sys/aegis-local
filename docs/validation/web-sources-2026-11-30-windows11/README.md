@@ -120,3 +120,11 @@ well as its ID. Each question was then asked four times through OpenCode 1.19.5,
 | Today's technology headlines | four of four answered (41 to 74 s), each from three sites |
 
 All 12 distinct links in the answers were in the feeds. Headline summaries weren't checked line by line.
+
+## Third correction, 2026-12-01
+
+Matching site names was wrong: a search for "technology" in the technology group showed MIT Technology Review only. The
+second correction's chats never searched a topic word. Site names are no longer searched. The release feeds say what
+they are about in the source list, and a group's own name is ignored as a search word. Two chats each through OpenCode
+1.19.5 in a separate stack, all answered: technology headlines (50, 82 s), a search for "technology" (60, 36 s),
+llama.cpp with a release opened (100, 91 s), security headlines (53, 36 s). All 19 distinct links were in the feeds.

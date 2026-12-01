@@ -38,6 +38,7 @@ class Source:
     note: str = ""
     read: bool = True  # whether its results may be opened, or only listed
     spacing: float = 3.0  # seconds between requests to its site
+    about: str = ""  # words every item of a feed matches, such as the project its releases are of
 
 
 @dataclass(frozen=True)
@@ -94,6 +95,7 @@ def load(path: str | Path) -> dict[str, Source]:
             entry.get("note", ""),
             entry.get("read", True) is True,
             float(entry.get("spacing", 3.0)),
+            str(entry.get("about", "")),
         )
     return found
 
