@@ -62,3 +62,28 @@ the one before, so a request that only asks for more now counts earlier replies 
 On the maintainer's stack, "Keep going" through `opencode run` copied 17 to 31% of the reply before it (three chats), one
 run of 657 words. That command puts a message in quotation marks, so the rule for asking for more didn't see one. With
 quotes ignored, three chats copied 5 to 10%, in short runs, and none ran on.
+
+## Repeated paragraph patterns, 2026-12-01
+
+After that, one reply of 5,071 words opened about 40 paragraphs with "There is a particular way the sea holds …". No
+rule tripped: no exact repeat passed 43 words, and the openings were too far apart for the pattern rule. Now the same six
+words, in one sentence of a paragraph, are a loop the eighth time they come back, each within 200 words of the last. The
+model is told which phrase it was. After a cut, half as many are allowed. Lists, tables, headings, quotes, code, thinking
+and tool arguments aren't watched for this.
+
+| Text | Before | Now |
+|---|---|---|
+| That reply, replayed | all 25,275 characters | cut at 5,701 |
+| Another looping reply, replayed | cut at 6,771 | cut at 5,594 |
+| The other replayed replies (10 of them, 5 without a loop) | | cut at the same place, or not at all |
+| False alarms, 69 of this project's Markdown files | 0 | 0 |
+| False alarms, 31 documentation files from installed packages | 1 | 1 |
+| Trips, 244 captured outputs (`.txt`: logs, which do repeat) | 43 | 44 |
+
+Five chats through OpenCode 1.19.5, each an essay and a "Keep going", on a separate router: the rule cut three times in
+ten replies. The most any six words came back in one reply was 11 times. Repeated within a reply: 0 to 5%. Copied from
+the essay before: 0, 4, 42, 7 and 8%. The 42% is of a reply of 87 words: the model began by copying its essay, twice,
+and the second cut asks for an ending. That rule isn't new.
+
+- Eight paragraphs or lines of a poem that deliberately share six words, close together, are taken for a loop.
+- The measure is of words. A reply can still be repetitive in its ideas, or its sentence shapes.

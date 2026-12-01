@@ -50,13 +50,16 @@ async def events(upstream: httpx.Response) -> AsyncIterator[dict[str, Any]]:
                 yield event
 
 
-def again(payload: dict[str, Any], kind: str, said: str) -> dict[str, Any]:
+def again(payload: dict[str, Any], kind: str, said: str, phrase: str = "") -> dict[str, Any]:
     """The same request, with what was said so far, asked to go on, or on the last try to end.
 
     Repetition penalties aren't used: a model gets round them by running words together ("thesea")."""
     out = dict(payload)
+    ask = ASK[kind] + (
+        f' You have used "{phrase}" too many times: don\'t use it, or that kind of sentence, again.' if phrase else ""
+    )
     said_message = [{"role": "assistant", "content": said}] if said.strip() else []
-    out["messages"] = [*payload.get("messages", []), *said_message, {"role": "user", "content": ASK[kind]}]
+    out["messages"] = [*payload.get("messages", []), *said_message, {"role": "user", "content": ask}]
     out["chat_template_kwargs"] = {**(payload.get("chat_template_kwargs") or {}), "enable_thinking": False}
     if kind == "ending":
         out["max_tokens"] = min(ENDING_TOKENS, int(payload.get("max_tokens") or ENDING_TOKENS))
@@ -70,7 +73,7 @@ def _sse(data: dict[str, Any]) -> bytes:
 class Relay:
     def __init__(self, send: Send, payload: dict[str, Any], config: LoopConfig, log: Callable[[str], None]) -> None:
         self.send, self.payload, self.config, self.log = send, payload, config, log
-        self.text = Watch(config)
+        self.text = Watch(config, phrases=True)
         messages = payload.get("messages")
         if only_continues(messages):
             for message in messages:
@@ -104,7 +107,7 @@ class Relay:
                 if tries[self.kind] <= self.config.retries:
                     try:
                         ask = "ending" if self.kind == "content" and tries["content"] > 1 else self.kind
-                        following = await self.send(again(self.payload, ask, self.text.released))
+                        following = await self.send(again(self.payload, ask, self.text.released, self.text.phrase))
                     except httpx.HTTPError as exc:
                         self.log(f"couldn't go on after a loop: {exc}")
                 if following is None or following.status_code != 200:
