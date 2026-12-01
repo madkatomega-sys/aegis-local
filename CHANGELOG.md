@@ -12,7 +12,7 @@ All notable changes to this project are recorded here. The format follows
   a new researcher agent. The container that parses pages has no route out; a gateway connects only to listed
   hosts and can't reach private networks. The model never supplies a URL. Lookups run freely until a chat has read
   private data, and `aegis.py web` lists them. Each result's source, date and address are the reader's own record.
-  Headlines match source names too, and take turns between sources.
+  Headlines take turns between sources, and a project's releases are found by its name.
 - Guard policy can mark a tool `private`, `outbound` or `isolates`. Private reads wait after a chat uses the web. A
   GitHub search waits once a chat has read both private data and untrusted content.
 - `models get --only tier0|tier1` fetches and sets one tier's file. `models get --max-gb N`
