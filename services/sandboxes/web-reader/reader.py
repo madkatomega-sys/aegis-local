@@ -16,7 +16,7 @@ import time
 import urllib.parse
 from collections import OrderedDict
 from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
@@ -26,7 +26,8 @@ from sources import Item, Source, SourceError
 
 RESULTS = 8  # the extractor keeps at least this many facts, one per result
 FEED_SECONDS = 1800
-DAILY = 400  # requests a day, over all sources
+REFRESH_SECONDS = 20.0  # how long headlines wait for feeds; the rest arrive for the next call
+DAILY = 4000  # requests a day, over all sources; reading every feed once takes about 200
 REMEMBERED = 400
 # Words that ask for headlines and don't say what about.
 ASKING = {"news", "headline", "headlines", "latest", "today", "today's", "recent"}
@@ -100,6 +101,8 @@ class Reader:
         self._next: dict[str, float] = {}
         self._gates: dict[str, threading.Lock] = {}
         self._day: tuple[float, int] = (clock(), 0)
+        self._pool = ThreadPoolExecutor(24)  # most of them wait their turn at a site
+        self._coming: dict[str, Future[str | None]] = {}
 
     def _log(self, *what: str) -> None:
         """What went out, for the user: lookups don't wait for approval. One line, printable."""
@@ -124,10 +127,8 @@ class Reader:
             self._next[site] = max(self._next.get(site, 0.0), self._clock()) + source.spacing
             return self._get(url, source.hosts)
 
-    def _refresh(self, feeds: list[Source]) -> list[str]:
-        """Fetch the feeds that are stale. Returns the names of those that couldn't be read."""
-        now = self._clock()
-        stale = [s for s in feeds if s.id not in self._feeds or now - self._feeds[s.id][0] > FEED_SECONDS]
+    def _refresh(self, feeds: list[Source]) -> tuple[list[str], list[str]]:
+        """Fetch the feeds that are stale. Returns the names that couldn't be read, and those still coming."""
 
         def one(source: Source) -> str | None:
             try:
@@ -135,11 +136,21 @@ class Reader:
             except (fetch.FetchError, SourceError, ReaderError):
                 return source.name
             with self._lock:
-                self._feeds[source.id] = (now, items)
+                self._feeds[source.id] = (self._clock(), items)
             return None
 
-        with ThreadPoolExecutor(8) as pool:
-            return [name for name in pool.map(one, stale) if name]
+        now, asked = self._clock(), {}
+        with self._lock:
+            for source in feeds:
+                if source.id in self._feeds and now - self._feeds[source.id][0] <= FEED_SECONDS:
+                    continue
+                coming = self._coming.get(source.id)
+                if coming is None or coming.done():
+                    coming = self._coming[source.id] = self._pool.submit(one, source)
+                asked[source.name] = coming
+        done, late = wait(asked.values(), timeout=REFRESH_SECONDS)
+        failed = [name for name, f in asked.items() if f in done and f.result()]
+        return failed, [name for name, f in asked.items() if f in late]
 
     # -- results
 
@@ -169,7 +180,7 @@ class Reader:
         # "technology" in the technology group is every story, not those that say the word.
         words = [w for w in words if w not in ASKING and w != source]
         self._log("headlines", source or "all", repr(query), "(searched here)")
-        failed = self._refresh(feeds)
+        failed, late = self._refresh(feeds)
         notes = []
         oldest = datetime.now(UTC) - timedelta(days=max(1, min(days, 90)))
         unknown = datetime.min.replace(tzinfo=UTC)
@@ -186,10 +197,14 @@ class Reader:
 
         matches = matching(feeds)
         if words and source and not matches:
-            failed += [n for n in self._refresh(every) if n not in failed]
+            more, late = self._refresh(every)
+            failed += [n for n in more if n not in failed]
             matches = matching(every)
             notes.append(f"Nothing in {source}, so every feed was searched.")
-        return self._show(take_turns(matches), notes + ([f"Couldn't be read: {', '.join(failed)}."] if failed else []))
+        for said, names in (("Couldn't be read", failed), ("Not here yet, ask again in a minute", late)):
+            if names:
+                notes.append(f"{said}: {', '.join(names[:8])}{f' and {len(names) - 8} more' * (len(names) > 8)}.")
+        return self._show(take_turns(matches), notes)
 
     def search(self, source: str, query: str) -> Answer:
         chosen = self.listed.get(source)
@@ -217,7 +232,8 @@ class Reader:
         if not source.read:
             raise ReaderError(f"{source.name} is listed only; give the user its address to open")
         self._log("read", source.id, item.url)
-        kind, data = self._fetch(item.url, source)
+        # Some feeds still give http:// addresses for pages that are also at https://.
+        kind, data = self._fetch(re.sub(r"^http://", "https://", item.url), source)
         if kind not in ("text/html", "application/xhtml+xml", "text/plain"):
             raise ReaderError("that result isn't a page of text")
         decoded = data.decode("utf-8", "replace")

@@ -7,11 +7,14 @@
 # read = false    : headlines or results only. The site's robots.txt refuses AI crawlers, or it couldn't
 #                   be checked. Its article hosts aren't listed, so the gateway can't open them either.
 #
+# format = "json" : for a search, where things are in its answer, so adding one needs no code:
+#                   items = "a.b" (the list), and templates title, link, date and summary, in which
+#                   {x.y} is a value of one item.
 # spacing         : seconds between requests to its site (3 unless given).
 # about           : for a feed, words that all its items match. A project's releases are titled b12888,
 #                   so without it a search for the project misses them.
 #
-# Checked on 2026-11-30: each site's robots.txt, and the rules of the search services that publish them. Each site's terms of use are its own; read them before adding one.
+# Checked on 2026-11-30 and 2026-12-01: each site's robots.txt, and the rules of the search services that publish them. Each site's terms of use are its own; read them before adding one.
 
 [sources.bbc-news]
 name = "BBC News"
@@ -19,6 +22,7 @@ kind = "feed"
 group = "general"
 url = "https://feeds.bbci.co.uk/news/rss.xml"
 read = false
+spacing = 1
 
 [sources.bbc-world]
 name = "BBC World"
@@ -26,6 +30,7 @@ kind = "feed"
 group = "general"
 url = "https://feeds.bbci.co.uk/news/world/rss.xml"
 read = false
+spacing = 1
 
 [sources.npr-news]
 name = "NPR News"
@@ -33,6 +38,7 @@ kind = "feed"
 group = "general"
 url = "https://feeds.npr.org/1001/rss.xml"
 read = false
+spacing = 1
 
 [sources.the-guardian-world]
 name = "The Guardian World"
@@ -40,6 +46,7 @@ kind = "feed"
 group = "general"
 url = "https://www.theguardian.com/world/rss"
 read = false
+spacing = 1
 
 [sources.propublica]
 name = "ProPublica"
@@ -70,6 +77,390 @@ group = "general"
 url = "https://theconversation.com/us/articles.atom"
 read = false
 
+[sources.abc-australia]
+name = "ABC News (Australia)"
+kind = "feed"
+group = "general"
+url = "https://www.abc.net.au/news/feed/51120/rss.xml"
+read = false
+
+[sources.cbc-news]
+name = "CBC News"
+kind = "feed"
+group = "general"
+url = "https://www.cbc.ca/webfeed/rss/rss-topstories"
+read = false
+
+[sources.france24]
+name = "France 24"
+kind = "feed"
+group = "general"
+url = "https://www.france24.com/en/rss"
+note = "state-funded (France)"
+read = false
+
+[sources.pbs-newshour]
+name = "PBS NewsHour"
+kind = "feed"
+group = "general"
+url = "https://www.pbs.org/newshour/feeds/rss/headlines"
+read = false
+
+[sources.un-news]
+name = "UN News"
+kind = "feed"
+group = "general"
+url = "https://news.un.org/feed/subscribe/en/news/all/rss.xml"
+
+[sources.nyt-world]
+name = "New York Times World"
+kind = "feed"
+group = "general"
+url = "https://rss.nytimes.com/services/xml/rss/nyt/World.xml"
+read = false
+spacing = 1
+
+[sources.washington-post-world]
+name = "Washington Post World"
+kind = "feed"
+group = "general"
+url = "https://feeds.washingtonpost.com/rss/world"
+read = false
+
+[sources.cbs-news]
+name = "CBS News"
+kind = "feed"
+group = "general"
+url = "https://www.cbsnews.com/latest/rss/main"
+read = false
+
+[sources.nbc-news]
+name = "NBC News"
+kind = "feed"
+group = "general"
+url = "https://feeds.nbcnews.com/nbcnews/public/news"
+read = false
+
+[sources.abc-news-us]
+name = "ABC News (US)"
+kind = "feed"
+group = "general"
+url = "https://abcnews.com/abcnews/topstories"
+read = false
+
+[sources.sky-news]
+name = "Sky News"
+kind = "feed"
+group = "general"
+url = "https://feeds.skynews.com/feeds/rss/home.xml"
+read = false
+
+[sources.time]
+name = "TIME"
+kind = "feed"
+group = "general"
+url = "https://time.com/feed/"
+
+[sources.the-hill]
+name = "The Hill"
+kind = "feed"
+group = "general"
+url = "https://thehill.com/feed/"
+read = false
+
+[sources.politico]
+name = "Politico"
+kind = "feed"
+group = "general"
+url = "https://rss.politico.com/politics-news.xml"
+read = false
+
+[sources.christian-science-monitor]
+name = "Christian Science Monitor"
+kind = "feed"
+group = "general"
+url = "https://rss.csmonitor.com/feeds/all"
+read = false
+
+[sources.semafor]
+name = "Semafor"
+kind = "feed"
+group = "general"
+url = "https://www.semafor.com/rss.xml"
+read = false
+
+[sources.vox]
+name = "Vox"
+kind = "feed"
+group = "general"
+url = "https://www.vox.com/rss/index.xml"
+read = false
+
+[sources.the-atlantic]
+name = "The Atlantic"
+kind = "feed"
+group = "general"
+url = "https://www.theatlantic.com/feed/all/"
+read = false
+
+[sources.japan-times]
+name = "The Japan Times"
+kind = "feed"
+group = "general"
+url = "https://www.japantimes.co.jp/feed/"
+
+[sources.the-hindu]
+name = "The Hindu"
+kind = "feed"
+group = "general"
+url = "https://www.thehindu.com/news/international/feeder/default.rss"
+read = false
+
+[sources.straits-times]
+name = "The Straits Times"
+kind = "feed"
+group = "general"
+url = "https://www.straitstimes.com/news/world/rss.xml"
+
+[sources.scmp]
+name = "South China Morning Post"
+kind = "feed"
+group = "general"
+url = "https://www.scmp.com/rss/91/feed"
+read = false
+
+[sources.global-voices]
+name = "Global Voices"
+kind = "feed"
+group = "general"
+url = "https://globalvoices.org/feed/"
+
+[sources.rfi]
+name = "RFI English"
+kind = "feed"
+group = "general"
+url = "https://www.rfi.fr/en/rss"
+note = "state-funded (France)"
+read = false
+
+[sources.euronews]
+name = "Euronews"
+kind = "feed"
+group = "general"
+url = "https://www.euronews.com/rss"
+read = false
+
+[sources.irish-times]
+name = "The Irish Times"
+kind = "feed"
+group = "general"
+url = "https://www.irishtimes.com/arc/outboundfeeds/feed-irish-news/?outputType=xml"
+read = false
+
+[sources.rte]
+name = "RTE News"
+kind = "feed"
+group = "general"
+url = "https://www.rte.ie/feeds/rss/?index=/news/"
+read = false
+
+[sources.allafrica]
+name = "AllAfrica"
+kind = "feed"
+group = "general"
+url = "https://allafrica.com/tools/headlines/rdf/latest/headlines.rdf"
+
+[sources.kyiv-independent]
+name = "The Kyiv Independent"
+kind = "feed"
+group = "general"
+url = "https://kyivindependent.com/news-archive/rss/"
+
+[sources.the-19th]
+name = "The 19th"
+kind = "feed"
+group = "general"
+url = "https://19thnews.org/feed/"
+
+[sources.the-marshall-project]
+name = "The Marshall Project"
+kind = "feed"
+group = "general"
+url = "https://www.themarshallproject.org/rss/recent.rss"
+read = false
+
+[sources.reason]
+name = "Reason"
+kind = "feed"
+group = "general"
+url = "https://reason.com/latest/feed/"
+
+[sources.national-review]
+name = "National Review"
+kind = "feed"
+group = "general"
+url = "https://www.nationalreview.com/feed/"
+read = false
+
+[sources.the-dispatch]
+name = "The Dispatch"
+kind = "feed"
+group = "general"
+url = "https://thedispatch.com/feed/"
+
+[sources.mother-jones]
+name = "Mother Jones"
+kind = "feed"
+group = "general"
+url = "https://www.motherjones.com/feed/"
+read = false
+
+[sources.bbc-business]
+name = "BBC Business"
+kind = "feed"
+group = "business"
+url = "https://feeds.bbci.co.uk/news/business/rss.xml"
+read = false
+spacing = 1
+
+[sources.marketwatch]
+name = "MarketWatch"
+kind = "feed"
+group = "business"
+url = "https://feeds.content.dowjones.io/public/rss/mw_topstories"
+read = false
+
+[sources.npr-business]
+name = "NPR Business"
+kind = "feed"
+group = "business"
+url = "https://feeds.npr.org/1006/rss.xml"
+read = false
+spacing = 1
+
+[sources.nyt-business]
+name = "New York Times Business"
+kind = "feed"
+group = "business"
+url = "https://rss.nytimes.com/services/xml/rss/nyt/Business.xml"
+read = false
+spacing = 1
+
+[sources.fed-press]
+name = "Federal Reserve press releases"
+kind = "feed"
+group = "business"
+url = "https://www.federalreserve.gov/feeds/press_all.xml"
+
+[sources.sec-press]
+name = "SEC press releases"
+kind = "feed"
+group = "business"
+url = "https://www.sec.gov/news/pressreleases.rss"
+read = false
+
+[sources.ecb-press]
+name = "ECB press"
+kind = "feed"
+group = "business"
+url = "https://www.ecb.europa.eu/rss/press.html"
+
+[sources.economist-finance]
+name = "The Economist Finance"
+kind = "feed"
+group = "business"
+url = "https://www.economist.com/finance-and-economics/rss.xml"
+read = false
+
+[sources.ft-home]
+name = "Financial Times"
+kind = "feed"
+group = "business"
+url = "https://www.ft.com/rss/home"
+read = false
+
+[sources.robot-report]
+name = "The Robot Report"
+kind = "feed"
+group = "business"
+url = "https://www.therobotreport.com/feed/"
+
+[sources.supply-chain-dive]
+name = "Supply Chain Dive"
+kind = "feed"
+group = "business"
+url = "https://www.supplychaindive.com/feeds/news/"
+
+[sources.freightwaves]
+name = "FreightWaves"
+kind = "feed"
+group = "business"
+url = "https://www.freightwaves.com/feed"
+read = false
+
+[sources.scotusblog]
+name = "SCOTUSblog"
+kind = "feed"
+group = "government"
+url = "https://www.scotusblog.com/feed/"
+read = false
+
+[sources.lawfare]
+name = "Lawfare"
+kind = "feed"
+group = "government"
+url = "https://www.lawfaremedia.org/feeds/articles"
+read = false
+
+[sources.gao]
+name = "GAO reports"
+kind = "feed"
+group = "government"
+url = "https://www.gao.gov/rss/reports.xml"
+read = false
+
+[sources.crs]
+name = "CRS reports"
+kind = "feed"
+group = "government"
+url = "https://www.everycrsreport.com/rss.xml"
+
+[sources.doj-news]
+name = "DOJ news"
+kind = "feed"
+group = "government"
+url = "https://www.justice.gov/news/rss?type=press_release"
+note = "US government"
+
+[sources.white-house]
+name = "White House news"
+kind = "feed"
+group = "government"
+url = "https://www.whitehouse.gov/news/feed/"
+note = "US government"
+
+[sources.uk-gov]
+name = "UK government news"
+kind = "feed"
+group = "government"
+url = "https://www.gov.uk/search/news-and-communications.atom"
+note = "UK government"
+
+[sources.eu-commission]
+name = "European Commission"
+kind = "feed"
+group = "government"
+url = "https://ec.europa.eu/commission/presscorner/api/rss?language=en"
+note = "European Union"
+read = false
+
+[sources.techdirt]
+name = "Techdirt"
+kind = "feed"
+group = "government"
+url = "https://www.techdirt.com/feed/"
+read = false
+
 [sources.ars-technica]
 name = "Ars Technica"
 kind = "feed"
@@ -98,12 +489,339 @@ group = "technology"
 url = "https://lwn.net/headlines/rss"
 read = false
 
+[sources.the-verge]
+name = "The Verge"
+kind = "feed"
+group = "technology"
+url = "https://www.theverge.com/rss/index.xml"
+read = false
+
+[sources.techcrunch]
+name = "TechCrunch"
+kind = "feed"
+group = "technology"
+url = "https://techcrunch.com/feed/"
+read = false
+
+[sources.wired]
+name = "WIRED"
+kind = "feed"
+group = "technology"
+url = "https://www.wired.com/feed/rss"
+read = false
+
+[sources.engadget]
+name = "Engadget"
+kind = "feed"
+group = "technology"
+url = "https://www.engadget.com/rss.xml"
+
+[sources.slashdot]
+name = "Slashdot"
+kind = "feed"
+group = "technology"
+url = "https://rss.slashdot.org/Slashdot/slashdotMain"
+read = false
+
+[sources.hacker-news]
+name = "Hacker News front page"
+kind = "feed"
+group = "technology"
+url = "https://hnrss.org/frontpage"
+note = "links to other sites, chosen by its readers"
+read = false
+
+[sources.the-new-stack]
+name = "The New Stack"
+kind = "feed"
+group = "technology"
+url = "https://thenewstack.io/feed/"
+read = false
+
+[sources.infoq]
+name = "InfoQ"
+kind = "feed"
+group = "technology"
+url = "https://feed.infoq.com/"
+hosts = ["www.infoq.com"]
+
+[sources.phoronix]
+name = "Phoronix"
+kind = "feed"
+group = "technology"
+url = "https://www.phoronix.com/rss.php"
+read = false
+
+[sources.servethehome]
+name = "ServeTheHome"
+kind = "feed"
+group = "technology"
+url = "https://www.servethehome.com/feed/"
+
+[sources.hackaday]
+name = "Hackaday"
+kind = "feed"
+group = "technology"
+url = "https://hackaday.com/blog/feed/"
+
+[sources.zdnet]
+name = "ZDNET"
+kind = "feed"
+group = "technology"
+url = "https://www.zdnet.com/news/rss.xml"
+read = false
+
+[sources.eff]
+name = "EFF Deeplinks"
+kind = "feed"
+group = "technology"
+url = "https://www.eff.org/rss/updates.xml"
+
+[sources.404-media]
+name = "404 Media"
+kind = "feed"
+group = "technology"
+url = "https://www.404media.co/rss/"
+read = false
+
+[sources.bbc-technology]
+name = "BBC Technology"
+kind = "feed"
+group = "technology"
+url = "https://feeds.bbci.co.uk/news/technology/rss.xml"
+read = false
+spacing = 1
+
+[sources.guardian-technology]
+name = "The Guardian Technology"
+kind = "feed"
+group = "technology"
+url = "https://www.theguardian.com/technology/rss"
+read = false
+spacing = 1
+
+[sources.npr-technology]
+name = "NPR Technology"
+kind = "feed"
+group = "technology"
+url = "https://feeds.npr.org/1019/rss.xml"
+read = false
+spacing = 1
+
+[sources.neowin]
+name = "Neowin"
+kind = "feed"
+group = "technology"
+url = "https://www.neowin.net/news/rss/"
+read = false
+
+[sources.bleeping-computer]
+name = "BleepingComputer"
+kind = "feed"
+group = "technology"
+url = "https://www.bleepingcomputer.com/feed/"
+read = false
+
+[sources.simon-willison]
+name = "Simon Willison"
+kind = "feed"
+group = "ai"
+url = "https://simonwillison.net/atom/everything/"
+
+[sources.openai-news]
+name = "OpenAI news"
+kind = "feed"
+group = "ai"
+url = "https://openai.com/news/rss.xml"
+
+[sources.google-research]
+name = "Google Research"
+kind = "feed"
+group = "ai"
+url = "https://research.google/blog/rss/"
+
+[sources.microsoft-research]
+name = "Microsoft Research"
+kind = "feed"
+group = "ai"
+url = "https://www.microsoft.com/en-us/research/feed/"
+spacing = 1
+
+[sources.nvidia-blog]
+name = "NVIDIA blog"
+kind = "feed"
+group = "ai"
+url = "https://blogs.nvidia.com/feed/"
+
+[sources.interconnects]
+name = "Interconnects"
+kind = "feed"
+group = "ai"
+url = "https://www.interconnects.ai/feed"
+
+[sources.lilianweng]
+name = "Lil'Log"
+kind = "feed"
+group = "ai"
+url = "https://lilianweng.github.io/index.xml"
+
+[sources.aws-ml]
+name = "AWS Machine Learning blog"
+kind = "feed"
+group = "ai"
+url = "https://aws.amazon.com/blogs/machine-learning/feed/"
+
+[sources.pytorch-blog]
+name = "PyTorch blog"
+kind = "feed"
+group = "ai"
+url = "https://pytorch.org/blog/feed/"
+
+[sources.marktechpost]
+name = "MarkTechPost"
+kind = "feed"
+group = "ai"
+url = "https://www.marktechpost.com/feed/"
+read = false
+
+[sources.python-insider]
+name = "Python Insider"
+kind = "feed"
+group = "programming"
+url = "https://blog.python.org/rss.xml"
+
+[sources.real-python]
+name = "Real Python"
+kind = "feed"
+group = "programming"
+url = "https://realpython.com/atom.xml"
+read = false
+
+[sources.rust-blog]
+name = "Rust blog"
+kind = "feed"
+group = "programming"
+url = "https://blog.rust-lang.org/feed.xml"
+
+[sources.go-blog]
+name = "Go blog"
+kind = "feed"
+group = "programming"
+url = "https://go.dev/blog/feed.atom"
+
+[sources.nodejs-blog]
+name = "Node.js blog"
+kind = "feed"
+group = "programming"
+url = "https://nodejs.org/en/feed/blog.xml"
+
+[sources.typescript-blog]
+name = "TypeScript blog"
+kind = "feed"
+group = "programming"
+url = "https://devblogs.microsoft.com/typescript/feed/"
+spacing = 1
+
+[sources.dotnet-blog]
+name = ".NET blog"
+kind = "feed"
+group = "programming"
+url = "https://devblogs.microsoft.com/dotnet/feed/"
+spacing = 1
+
+[sources.github-blog]
+name = "GitHub blog"
+kind = "feed"
+group = "programming"
+url = "https://github.blog/feed/"
+
+[sources.github-changelog]
+name = "GitHub changelog"
+kind = "feed"
+group = "programming"
+url = "https://github.blog/changelog/feed/"
+
+[sources.docker-blog]
+name = "Docker blog"
+kind = "feed"
+group = "programming"
+url = "https://www.docker.com/blog/feed/"
+
+[sources.kubernetes-blog]
+name = "Kubernetes blog"
+kind = "feed"
+group = "programming"
+url = "https://kubernetes.io/feed.xml"
+
+[sources.cloudflare-blog]
+name = "Cloudflare blog"
+kind = "feed"
+group = "programming"
+url = "https://blog.cloudflare.com/rss/"
+
+[sources.stack-overflow-blog]
+name = "Stack Overflow blog"
+kind = "feed"
+group = "programming"
+url = "https://stackoverflow.blog/feed/"
+read = false
+
+[sources.martin-fowler]
+name = "Martin Fowler"
+kind = "feed"
+group = "programming"
+url = "https://martinfowler.com/feed.atom"
+
+[sources.planet-python]
+name = "Planet Python"
+kind = "feed"
+group = "programming"
+url = "https://planetpython.org/rss20.xml"
+read = false
+
+[sources.postgresql-news]
+name = "PostgreSQL news"
+kind = "feed"
+group = "programming"
+url = "https://www.postgresql.org/news.rss"
+
+[sources.mozilla-hacks]
+name = "Mozilla Hacks"
+kind = "feed"
+group = "programming"
+url = "https://hacks.mozilla.org/feed/"
+
+[sources.webkit-blog]
+name = "WebKit blog"
+kind = "feed"
+group = "programming"
+url = "https://webkit.org/feed/"
+
+[sources.chrome-dev]
+name = "Chrome for Developers"
+kind = "feed"
+group = "programming"
+url = "https://developer.chrome.com/static/blog/feed.xml"
+
+[sources.jetbrains]
+name = "JetBrains blog"
+kind = "feed"
+group = "programming"
+url = "https://blog.jetbrains.com/feed/"
+
+[sources.godot]
+name = "Godot Engine"
+kind = "feed"
+group = "programming"
+url = "https://godotengine.org/rss.xml"
+
 [sources.llama-cpp-releases]
 name = "llama.cpp releases"
 kind = "feed"
 group = "releases"
 url = "https://github.com/ggml-org/llama.cpp/releases.atom"
 about = "llama.cpp releases"
+spacing = 1
 
 [sources.opencode-releases]
 name = "OpenCode releases"
@@ -111,12 +829,85 @@ kind = "feed"
 group = "releases"
 url = "https://github.com/anomalyco/opencode/releases.atom"
 about = "OpenCode releases"
+spacing = 1
 
 [sources.hugging-face-blog]
 name = "Hugging Face blog"
 kind = "feed"
 group = "releases"
 url = "https://huggingface.co/blog/feed.xml"
+
+[sources.ollama-releases]
+name = "Ollama releases"
+kind = "feed"
+group = "releases"
+url = "https://github.com/ollama/ollama/releases.atom"
+about = "Ollama releases"
+spacing = 1
+
+[sources.vllm-releases]
+name = "vLLM releases"
+kind = "feed"
+group = "releases"
+url = "https://github.com/vllm-project/vllm/releases.atom"
+about = "vLLM releases"
+spacing = 1
+
+[sources.transformers-releases]
+name = "Transformers releases"
+kind = "feed"
+group = "releases"
+url = "https://github.com/huggingface/transformers/releases.atom"
+about = "Transformers releases"
+spacing = 1
+
+[sources.pytorch-releases]
+name = "PyTorch releases"
+kind = "feed"
+group = "releases"
+url = "https://github.com/pytorch/pytorch/releases.atom"
+about = "PyTorch releases"
+spacing = 1
+
+[sources.node-releases]
+name = "Node.js releases"
+kind = "feed"
+group = "releases"
+url = "https://github.com/nodejs/node/releases.atom"
+about = "Node.js releases"
+spacing = 1
+
+[sources.docker-compose-releases]
+name = "Docker Compose releases"
+kind = "feed"
+group = "releases"
+url = "https://github.com/docker/compose/releases.atom"
+about = "Docker Compose releases"
+spacing = 1
+
+[sources.mcp-python-sdk-releases]
+name = "MCP Python SDK releases"
+kind = "feed"
+group = "releases"
+url = "https://github.com/modelcontextprotocol/python-sdk/releases.atom"
+about = "MCP Python SDK releases"
+spacing = 1
+
+[sources.rust-releases]
+name = "Rust releases"
+kind = "feed"
+group = "releases"
+url = "https://github.com/rust-lang/rust/releases.atom"
+about = "Rust releases"
+spacing = 1
+
+[sources.vscode-releases]
+name = "VS Code releases"
+kind = "feed"
+group = "releases"
+url = "https://github.com/microsoft/vscode/releases.atom"
+about = "VS Code releases"
+spacing = 1
 
 [sources.krebs-on-security]
 name = "Krebs on Security"
@@ -130,12 +921,103 @@ kind = "feed"
 group = "security"
 url = "https://isc.sans.edu/rssfeed_full.xml"
 
+[sources.the-hacker-news]
+name = "The Hacker News"
+kind = "feed"
+group = "security"
+url = "https://feeds.feedburner.com/TheHackersNews"
+hosts = ["thehackernews.com"]
+
+[sources.dark-reading]
+name = "Dark Reading"
+kind = "feed"
+group = "security"
+url = "https://www.darkreading.com/rss.xml"
+read = false
+
+[sources.securityweek]
+name = "SecurityWeek"
+kind = "feed"
+group = "security"
+url = "https://www.securityweek.com/feed/"
+
+[sources.the-record]
+name = "The Record"
+kind = "feed"
+group = "security"
+url = "https://therecord.media/feed"
+
+[sources.google-project-zero]
+name = "Project Zero"
+kind = "feed"
+group = "security"
+url = "https://googleprojectzero.blogspot.com/feeds/posts/default?alt=rss"
+hosts = ["projectzero.google"]
+
+[sources.microsoft-security]
+name = "Microsoft Security blog"
+kind = "feed"
+group = "security"
+url = "https://www.microsoft.com/en-us/security/blog/feed/"
+spacing = 1
+
+[sources.cisco-talos]
+name = "Cisco Talos"
+kind = "feed"
+group = "security"
+url = "https://blog.talosintelligence.com/rss/"
+
+[sources.unit42]
+name = "Unit 42"
+kind = "feed"
+group = "security"
+url = "https://unit42.paloaltonetworks.com/feed/"
+
+[sources.ncsc-uk]
+name = "NCSC UK"
+kind = "feed"
+group = "security"
+url = "https://www.ncsc.gov.uk/api/1/services/v1/all-rss-feed.xml"
+
+[sources.helpnet]
+name = "Help Net Security"
+kind = "feed"
+group = "security"
+url = "https://www.helpnetsecurity.com/feed/"
+
+[sources.troy-hunt]
+name = "Troy Hunt"
+kind = "feed"
+group = "security"
+url = "https://www.troyhunt.com/rss/"
+
+[sources.trail-of-bits]
+name = "Trail of Bits"
+kind = "feed"
+group = "security"
+url = "https://blog.trailofbits.com/index.xml"
+
+[sources.malwarebytes]
+name = "Malwarebytes Labs"
+kind = "feed"
+group = "security"
+url = "https://www.malwarebytes.com/blog/feed/index.xml"
+
+[sources.oss-security]
+name = "oss-security"
+kind = "feed"
+group = "security"
+url = "https://seclists.org/rss/oss-sec.rss"
+read = false
+
 [sources.nature]
 name = "Nature"
 kind = "feed"
 group = "science"
 url = "https://www.nature.com/nature.rss"
+hosts = ["idp.nature.com"]
 read = false
+spacing = 1
 
 [sources.science-news]
 name = "Science (AAAS) news"
@@ -175,7 +1057,196 @@ name = "Physics (APS)"
 kind = "feed"
 group = "science"
 url = "https://feeds.aps.org/rss/recent/physics.xml"
-hosts = ["link.aps.org"]
+read = false
+
+[sources.science-news-magazine]
+name = "Science News"
+kind = "feed"
+group = "science"
+url = "https://www.sciencenews.org/feed"
+read = false
+
+[sources.eos]
+name = "Eos (AGU)"
+kind = "feed"
+group = "science"
+url = "https://eos.org/feed"
+
+[sources.universe-today]
+name = "Universe Today"
+kind = "feed"
+group = "science"
+url = "https://www.universetoday.com/feed/"
+
+[sources.noaa]
+name = "NOAA"
+kind = "feed"
+group = "science"
+url = "https://www.noaa.gov/media-releases.xml"
+read = false
+
+[sources.usgs-quakes]
+name = "USGS significant earthquakes"
+kind = "feed"
+group = "science"
+url = "https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/significant_month.atom"
+
+[sources.physics-world]
+name = "Physics World"
+kind = "feed"
+group = "science"
+url = "https://physicsworld.com/feed/"
+
+[sources.mit-news]
+name = "MIT News"
+kind = "feed"
+group = "science"
+url = "https://news.mit.edu/rss/feed"
+
+[sources.berkeley-news]
+name = "Berkeley News"
+kind = "feed"
+group = "science"
+url = "https://news.berkeley.edu/feed/"
+
+[sources.caltech]
+name = "Caltech news"
+kind = "feed"
+group = "science"
+url = "https://www.caltech.edu/about/news/rss"
+
+[sources.nsf]
+name = "NSF news"
+kind = "feed"
+group = "science"
+url = "https://www.nsf.gov/rss/rss_www_news.xml"
+
+[sources.nautilus]
+name = "Nautilus"
+kind = "feed"
+group = "science"
+url = "https://nautil.us/feed/"
+
+[sources.undark]
+name = "Undark"
+kind = "feed"
+group = "science"
+url = "https://undark.org/feed/"
+
+[sources.knowable]
+name = "Knowable Magazine"
+kind = "feed"
+group = "science"
+url = "https://knowablemagazine.org/rss"
+read = false
+
+[sources.the-scientist]
+name = "The Scientist"
+kind = "feed"
+group = "science"
+url = "https://www.the-scientist.com/atom/latest"
+read = false
+
+[sources.bbc-science]
+name = "BBC Science"
+kind = "feed"
+group = "science"
+url = "https://feeds.bbci.co.uk/news/science_and_environment/rss.xml"
+read = false
+spacing = 1
+
+[sources.carbon-brief]
+name = "Carbon Brief"
+kind = "feed"
+group = "climate"
+url = "https://www.carbonbrief.org/feed/"
+
+[sources.inside-climate-news]
+name = "Inside Climate News"
+kind = "feed"
+group = "climate"
+url = "https://insideclimatenews.org/feed/"
+read = false
+
+[sources.grist]
+name = "Grist"
+kind = "feed"
+group = "climate"
+url = "https://grist.org/feed/"
+
+[sources.yale-e360]
+name = "Yale E360"
+kind = "feed"
+group = "climate"
+url = "https://e360.yale.edu/feed.xml"
+
+[sources.mongabay]
+name = "Mongabay"
+kind = "feed"
+group = "climate"
+url = "https://news.mongabay.com/feed/"
+
+[sources.canary-media]
+name = "Canary Media"
+kind = "feed"
+group = "climate"
+url = "https://www.canarymedia.com/rss.rss"
+
+[sources.utility-dive]
+name = "Utility Dive"
+kind = "feed"
+group = "climate"
+url = "https://www.utilitydive.com/feeds/news/"
+
+[sources.who-news]
+name = "WHO news"
+kind = "feed"
+group = "health"
+url = "https://www.who.int/rss-feeds/news-english.xml"
+read = false
+
+[sources.stat-news]
+name = "STAT"
+kind = "feed"
+group = "health"
+url = "https://www.statnews.com/feed/"
+read = false
+
+[sources.kff-health]
+name = "KFF Health News"
+kind = "feed"
+group = "health"
+url = "https://kffhealthnews.org/feed/"
+
+[sources.medical-xpress]
+name = "Medical Xpress"
+kind = "feed"
+group = "health"
+url = "https://medicalxpress.com/rss-feed/"
+read = false
+
+[sources.bbc-health]
+name = "BBC Health"
+kind = "feed"
+group = "health"
+url = "https://feeds.bbci.co.uk/news/health/rss.xml"
+read = false
+spacing = 1
+
+[sources.npr-health]
+name = "NPR Health"
+kind = "feed"
+group = "health"
+url = "https://feeds.npr.org/1128/rss.xml"
+read = false
+spacing = 1
+
+[sources.the-conversation-health]
+name = "The Conversation Health"
+kind = "feed"
+group = "health"
+url = "https://theconversation.com/us/health/articles.atom"
+read = false
 
 [sources.plos-one]
 name = "PLOS ONE"
@@ -194,7 +1265,40 @@ name = "Physical Review Letters"
 kind = "feed"
 group = "journals"
 url = "https://feeds.aps.org/rss/recent/prl.xml"
-hosts = ["link.aps.org"]
+read = false
+
+[sources.nature-communications]
+name = "Nature Communications"
+kind = "feed"
+group = "journals"
+url = "https://www.nature.com/ncomms.rss"
+hosts = ["idp.nature.com"]
+read = false
+spacing = 1
+
+[sources.scientific-reports]
+name = "Scientific Reports"
+kind = "feed"
+group = "journals"
+url = "https://www.nature.com/srep.rss"
+hosts = ["idp.nature.com"]
+read = false
+spacing = 1
+
+[sources.nature-machine-intelligence]
+name = "Nature Machine Intelligence"
+kind = "feed"
+group = "journals"
+url = "https://www.nature.com/natmachintell.rss"
+hosts = ["idp.nature.com"]
+read = false
+spacing = 1
+
+[sources.plos-biology]
+name = "PLOS Biology"
+kind = "feed"
+group = "journals"
+url = "https://journals.plos.org/plosbiology/feed/atom"
 
 [sources.arxiv-cs-ai]
 name = "arXiv cs.AI"
@@ -217,6 +1321,48 @@ group = "arxiv"
 url = "https://rss.arxiv.org/rss/cs.CR"
 hosts = ["arxiv.org"]
 
+[sources.arxiv-cs-se]
+name = "arXiv cs.SE"
+kind = "feed"
+group = "arxiv"
+url = "https://rss.arxiv.org/rss/cs.SE"
+hosts = ["arxiv.org"]
+
+[sources.arxiv-cs-ro]
+name = "arXiv cs.RO"
+kind = "feed"
+group = "arxiv"
+url = "https://rss.arxiv.org/rss/cs.RO"
+hosts = ["arxiv.org"]
+
+[sources.arxiv-quant-ph]
+name = "arXiv quant-ph"
+kind = "feed"
+group = "arxiv"
+url = "https://rss.arxiv.org/rss/quant-ph"
+hosts = ["arxiv.org"]
+
+[sources.arxiv-physics]
+name = "arXiv physics"
+kind = "feed"
+group = "arxiv"
+url = "https://rss.arxiv.org/rss/physics"
+hosts = ["arxiv.org"]
+
+[sources.arxiv-econ]
+name = "arXiv econ"
+kind = "feed"
+group = "arxiv"
+url = "https://rss.arxiv.org/rss/econ"
+hosts = ["arxiv.org"]
+
+[sources.arxiv-astro-ph]
+name = "arXiv astro-ph"
+kind = "feed"
+group = "arxiv"
+url = "https://rss.arxiv.org/rss/astro-ph"
+hosts = ["arxiv.org"]
+
 [sources.mit-press-reader]
 name = "MIT Press Reader"
 kind = "feed"
@@ -234,6 +1380,187 @@ name = "JSTOR Daily"
 kind = "feed"
 group = "publishers"
 url = "https://daily.jstor.org/feed/"
+
+[sources.cup-blog]
+name = "Columbia University Press blog"
+kind = "feed"
+group = "publishers"
+url = "https://cupblog.org/feed/"
+read = false
+
+[sources.lse-blogs]
+name = "LSE Impact blog"
+kind = "feed"
+group = "publishers"
+url = "https://blogs.lse.ac.uk/impactofsocialsciences/feed/"
+
+[sources.aeon]
+name = "Aeon"
+kind = "feed"
+group = "culture"
+url = "https://aeon.co/feed.rss"
+read = false
+
+[sources.lit-hub]
+name = "Literary Hub"
+kind = "feed"
+group = "culture"
+url = "https://lithub.com/feed/"
+
+[sources.paris-review]
+name = "The Paris Review"
+kind = "feed"
+group = "culture"
+url = "https://www.theparisreview.org/blog/feed/"
+read = false
+
+[sources.open-culture]
+name = "Open Culture"
+kind = "feed"
+group = "culture"
+url = "https://www.openculture.com/feed"
+
+[sources.public-domain-review]
+name = "The Public Domain Review"
+kind = "feed"
+group = "culture"
+url = "https://publicdomainreview.org/rss.xml"
+
+[sources.atlas-obscura]
+name = "Atlas Obscura"
+kind = "feed"
+group = "culture"
+url = "https://www.atlasobscura.com/feeds/latest"
+read = false
+
+[sources.the-marginalian]
+name = "The Marginalian"
+kind = "feed"
+group = "culture"
+url = "https://www.themarginalian.org/feed/"
+
+[sources.guardian-books]
+name = "The Guardian Books"
+kind = "feed"
+group = "culture"
+url = "https://www.theguardian.com/books/rss"
+read = false
+spacing = 1
+
+[sources.npr-books]
+name = "NPR Books"
+kind = "feed"
+group = "culture"
+url = "https://feeds.npr.org/1032/rss.xml"
+read = false
+spacing = 1
+
+[sources.guardian-film]
+name = "The Guardian Film"
+kind = "feed"
+group = "culture"
+url = "https://www.theguardian.com/film/rss"
+read = false
+spacing = 1
+
+[sources.pitchfork]
+name = "Pitchfork"
+kind = "feed"
+group = "culture"
+url = "https://pitchfork.com/feed/feed-news/rss"
+read = false
+
+[sources.variety]
+name = "Variety"
+kind = "feed"
+group = "culture"
+url = "https://variety.com/feed/"
+read = false
+
+[sources.colossal]
+name = "Colossal"
+kind = "feed"
+group = "culture"
+url = "https://www.thisiscolossal.com/feed/"
+read = false
+
+[sources.daily-nous]
+name = "Daily Nous"
+kind = "feed"
+group = "culture"
+url = "https://dailynous.com/feed/"
+read = false
+
+[sources.three-quarks-daily]
+name = "3 Quarks Daily"
+kind = "feed"
+group = "culture"
+url = "https://3quarksdaily.com/feed"
+
+[sources.bbc-sport]
+name = "BBC Sport"
+kind = "feed"
+group = "sports"
+url = "https://feeds.bbci.co.uk/sport/rss.xml"
+read = false
+spacing = 1
+
+[sources.espn]
+name = "ESPN"
+kind = "feed"
+group = "sports"
+url = "https://www.espn.com/espn/rss/news"
+read = false
+
+[sources.guardian-sport]
+name = "The Guardian Sport"
+kind = "feed"
+group = "sports"
+url = "https://www.theguardian.com/sport/rss"
+read = false
+spacing = 1
+
+[sources.cbs-sports]
+name = "CBS Sports"
+kind = "feed"
+group = "sports"
+url = "https://www.cbssports.com/rss/headlines/"
+read = false
+
+[sources.rock-paper-shotgun]
+name = "Rock Paper Shotgun"
+kind = "feed"
+group = "games"
+url = "https://www.rockpapershotgun.com/feed"
+read = false
+
+[sources.polygon]
+name = "Polygon"
+kind = "feed"
+group = "games"
+url = "https://www.polygon.com/feed/"
+read = false
+
+[sources.eurogamer]
+name = "Eurogamer"
+kind = "feed"
+group = "games"
+url = "https://www.eurogamer.net/feed"
+read = false
+
+[sources.game-developer]
+name = "Game Developer"
+kind = "feed"
+group = "games"
+url = "https://www.gamedeveloper.com/rss.xml"
+read = false
+
+[sources.ign]
+name = "IGN"
+kind = "feed"
+group = "games"
+url = "https://feeds.feedburner.com/ign/all"
+read = false
 
 [sources.wikipedia]
 name = "Wikipedia"
@@ -305,3 +1632,193 @@ url = "https://www.federalregister.gov/api/v1/documents.json?per_page=8&conditio
 format = "federalregister"
 note = "US rules and notices"
 read = false
+
+[sources.wiktionary]
+name = "Wiktionary"
+kind = "search"
+group = "reference"
+url = "https://en.wiktionary.org/w/api.php?action=query&list=search&srlimit=8&format=json&srsearch={query}"
+format = "wikipedia"
+note = "dictionary; anyone can edit it"
+
+[sources.wikisource]
+name = "Wikisource"
+kind = "search"
+group = "reference"
+url = "https://en.wikisource.org/w/api.php?action=query&list=search&srlimit=8&format=json&srsearch={query}"
+format = "wikipedia"
+note = "original texts; anyone can edit it"
+
+[sources.wikiquote]
+name = "Wikiquote"
+kind = "search"
+group = "reference"
+url = "https://en.wikiquote.org/w/api.php?action=query&list=search&srlimit=8&format=json&srsearch={query}"
+format = "wikipedia"
+note = "quotations; anyone can edit it"
+
+[sources.wikibooks]
+name = "Wikibooks"
+kind = "search"
+group = "reference"
+url = "https://en.wikibooks.org/w/api.php?action=query&list=search&srlimit=8&format=json&srsearch={query}"
+format = "wikipedia"
+note = "textbooks; anyone can edit it"
+
+[sources.wikivoyage]
+name = "Wikivoyage"
+kind = "search"
+group = "reference"
+url = "https://en.wikivoyage.org/w/api.php?action=query&list=search&srlimit=8&format=json&srsearch={query}"
+format = "wikipedia"
+note = "travel; anyone can edit it"
+
+[sources.hackernews-search]
+name = "Hacker News search"
+kind = "search"
+group = "technology"
+url = "https://hn.algolia.com/api/v1/search?tags=story&hitsPerPage=8&query={query}"
+format = "json"
+items = "hits"
+title = "{title}"
+link = "https://news.ycombinator.com/item?id={objectID}"
+date = "{created_at}"
+summary = "{points} points, {num_comments} comments. Links to {url}"
+note = "stories and links, chosen by its readers"
+read = false
+
+[sources.stackoverflow]
+name = "Stack Overflow"
+kind = "search"
+group = "programming"
+url = "https://api.stackexchange.com/2.3/search/advanced?site=stackoverflow&pagesize=8&order=desc&sort=relevance&q={query}"
+format = "json"
+items = "items"
+title = "{title}"
+link = "{link}"
+summary = "score {score}, {answer_count} answers, accepted: {is_answered}"
+note = "programming questions"
+read = false
+
+[sources.github]
+name = "GitHub repositories"
+kind = "search"
+group = "programming"
+url = "https://api.github.com/search/repositories?per_page=8&q={query}"
+format = "json"
+items = "items"
+title = "{full_name}"
+link = "{html_url}"
+date = "{pushed_at}"
+summary = "{description} ({stargazers_count} stars)"
+hosts = ["github.com"]
+note = "public code"
+spacing = 7
+
+[sources.npm]
+name = "npm"
+kind = "search"
+group = "programming"
+url = "https://registry.npmjs.org/-/v1/search?size=8&text={query}"
+format = "json"
+items = "objects"
+title = "{package.name} {package.version}"
+link = "{package.links.npm}"
+date = "{package.date}"
+summary = "{package.description}"
+note = "JavaScript packages"
+read = false
+
+[sources.huggingface-models]
+name = "Hugging Face models"
+kind = "search"
+group = "ai"
+url = "https://huggingface.co/api/models?limit=8&search={query}"
+format = "json"
+title = "{id}"
+link = "https://huggingface.co/{id}"
+date = "{createdAt}"
+summary = "{pipeline_tag}; {downloads} downloads, {likes} likes"
+note = "AI models"
+
+[sources.inspire-hep]
+name = "INSPIRE"
+kind = "search"
+group = "research"
+url = "https://inspirehep.net/api/literature?size=8&fields=titles,earliest_date,abstracts&q={query}"
+format = "json"
+items = "hits.hits"
+title = "{metadata.titles.title}"
+link = "https://inspirehep.net/literature/{id}"
+date = "{metadata.earliest_date}"
+summary = "{metadata.abstracts.value}"
+note = "high-energy physics"
+read = false
+
+[sources.clinicaltrials]
+name = "ClinicalTrials.gov"
+kind = "search"
+group = "health"
+url = "https://clinicaltrials.gov/api/v2/studies?pageSize=8&fields=NCTId,BriefTitle,OverallStatus,BriefSummary,LastUpdatePostDate&query.term={query}"
+format = "json"
+items = "studies"
+title = "{protocolSection.identificationModule.briefTitle}"
+link = "https://clinicaltrials.gov/study/{protocolSection.identificationModule.nctId}"
+date = "{protocolSection.statusModule.lastUpdatePostDateStruct.date}"
+summary = "{protocolSection.statusModule.overallStatus}. {protocolSection.descriptionModule.briefSummary}"
+note = "registered trials"
+read = false
+
+[sources.gutendex]
+name = "Project Gutenberg books"
+kind = "search"
+group = "books"
+url = "https://gutendex.com/books/?search={query}"
+format = "json"
+items = "results"
+title = "{title}"
+link = "https://www.gutenberg.org/ebooks/{id}"
+summary = "{authors.name}. {summaries}"
+note = "public-domain books"
+read = false
+
+[sources.internet-archive]
+name = "Internet Archive"
+kind = "search"
+group = "books"
+url = "https://archive.org/advancedsearch.php?rows=8&output=json&fl%5B%5D=identifier&fl%5B%5D=title&fl%5B%5D=date&fl%5B%5D=description&q={query}"
+format = "json"
+items = "response.docs"
+title = "{title}"
+link = "https://archive.org/details/{identifier}"
+date = "{date}"
+summary = "{description}"
+note = "scanned books, recordings and web archives, uploaded by anyone"
+read = false
+
+[sources.art-institute-chicago]
+name = "Art Institute of Chicago"
+kind = "search"
+group = "culture"
+url = "https://api.artic.edu/api/v1/artworks/search?limit=8&fields=id,title,date_display,artist_display&q={query}"
+format = "json"
+items = "data"
+title = "{title}"
+link = "https://www.artic.edu/artworks/{id}"
+date = "{date_display}"
+summary = "{artist_display}"
+note = "artworks"
+read = false
+
+[sources.gov-uk-search]
+name = "GOV.UK"
+kind = "search"
+group = "government"
+url = "https://www.gov.uk/api/search.json?count=8&q={query}"
+format = "json"
+items = "results"
+title = "{title}"
+link = "https://www.gov.uk{link}"
+date = "{public_timestamp}"
+summary = "{description}"
+note = "UK government"

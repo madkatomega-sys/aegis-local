@@ -17,6 +17,8 @@ All notable changes to this project are recorded here. The format follows
   hosts and can't reach private networks. The model never supplies a URL. Lookups run freely until a chat has read
   private data, and `aegis.py web` lists them. Each result's source, date and address are the reader's own record.
   Headlines take turns between sources, and a project's releases are found by its name.
+- 251 web sources (from 42): 227 feeds in 17 groups and 24 searches. A search can be added in the list alone
+  (`format = "json"`). Headlines wait at most 20 seconds for slow feeds.
 - Guard policy can mark a tool `private`, `outbound` or `isolates`. Private reads wait after a chat uses the web. A
   GitHub search waits once a chat has read both private data and untrusted content.
 - `models get --only tier0|tier1` fetches and sets one tier's file. `models get --max-gb N`

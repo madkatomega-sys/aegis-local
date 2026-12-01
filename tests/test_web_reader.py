@@ -6,6 +6,7 @@ import email.utils
 import http.client
 import importlib.util
 import ipaddress
+import json
 import os
 import socket
 import struct
@@ -239,8 +240,8 @@ def test_a_broken_connection_says_nothing_the_site_wrote():
 
 def test_the_shipped_list(repo_root):
     listed = sources.load(repo_root / "config" / "web-sources.toml")
-    assert sum(s.kind == "feed" for s in listed.values()) >= 30
-    assert sum(s.kind == "search" for s in listed.values()) >= 8
+    assert sum(s.kind == "feed" for s in listed.values()) >= 200
+    assert sum(s.kind == "search" for s in listed.values()) >= 20
     for host in sources.all_hosts(listed):
         assert sources.HOST.fullmatch(host) and not host.endswith((".local", ".internal", ".localhost"))
 
@@ -447,10 +448,10 @@ def test_other_words_still_choose_the_stories(web):
 
 def test_the_shipped_release_feeds_say_what_they_are_about(repo_root):
     listed = sources.load(repo_root / "config" / "web-sources.toml")
-    assert {s.id: s.about for s in listed.values() if s.about} == {
-        "llama-cpp-releases": "llama.cpp releases",
-        "opencode-releases": "OpenCode releases",
-    }
+    projects = [s for s in listed.values() if s.id.endswith("-releases")]
+    assert len(projects) >= 10
+    for s in projects:
+        assert s.about.endswith("releases") and s.about == s.name
 
 
 def test_a_release_is_found_by_its_project(web):
@@ -681,7 +682,9 @@ def test_the_gateway_cannot_open_listed_only_articles(repo_root):
     """Their article hosts aren't in the list, unless the feed itself is on the same host."""
     for source in sources.load(repo_root / "config" / "web-sources.toml").values():
         if not source.read:
-            assert source.hosts == {sources.host_of(source.url.replace("{query}", "x"))}, source.id
+            url = source.url.replace("{query}", "x")
+            assert {sources.site_of(f"https://{h}") for h in source.hosts} == {sources.site_of(url)}, source.id
+            assert len(source.hosts) == 1 or source.hosts == {"www.nature.com", "idp.nature.com"}, source.id
 
 
 def test_what_went_out_is_logged(web):
@@ -732,3 +735,89 @@ def test_a_group_with_nothing_falls_back_to_every_feed(web):
     web.pages["https://a.example/b"] = rss(("Other", "https://a.example/o", datetime.now(UTC)))
     shown = r.headlines("llama", "science").text
     assert "New llama release" in shown and "Nothing in science, so every feed was searched." in shown
+
+
+# -- searches described in the list, and feeds that are late ------------------------------------
+
+JSON_ENTRY = (
+    'name="X"\ngroup="g"\nkind="search"\nurl="https://a.example/s?q={query}"\nformat="json"\nitems="r.list"\n'
+    'title="{name} {v.n}"\nlink="https://a.example/{id}"\nsummary="{tags.label}"\n'
+)
+
+
+def test_a_search_can_be_described_in_the_list(tmp_path):
+    path = tmp_path / "s.toml"
+    path.write_text("[sources.x]\n" + JSON_ENTRY, encoding="utf-8")
+    source = sources.load(path)["x"]
+    hit = {"name": "<b>One</b> {id}", "v": {"n": 2}, "id": 7, "tags": [{"label": "first"}, {"label": "second"}]}
+    data = json.dumps({"r": {"list": [hit, {"id": None}, "text"]}}).encode()
+    first, second, third = sources.parse(source, data)
+    assert first == sources.Item("One {id} 2", "https://a.example/7", "", "first")  # a value isn't a template
+    assert second.url == third.url == "https://a.example/"
+    for wrong in (b"[]", b'{"r": {}}', b'{"r": {"list": {}}}', b"not json"):
+        with pytest.raises(sources.SourceError):
+            sources.parse(source, wrong)
+
+
+@pytest.mark.parametrize("missing", ["title", "link"])
+def test_a_described_search_needs_a_title_and_a_link(tmp_path, missing):
+    path = tmp_path / "s.toml"
+    lines = [line for line in JSON_ENTRY.splitlines() if not line.startswith(missing)]
+    path.write_text("[sources.x]\n" + "\n".join(lines), encoding="utf-8")
+    with pytest.raises(sources.SourceError):
+        sources.load(path)
+
+
+def test_a_result_of_a_described_search_is_read_only_on_its_hosts(tmp_path, web):
+    path = tmp_path / "s.toml"
+    path.write_text("[sources.x]\n" + JSON_ENTRY.replace("https://a.example/{id}", "{id}"), encoding="utf-8")
+    source = sources.load(path)["x"]
+    hit = json.dumps({"r": {"list": [{"name": "n", "id": "https://elsewhere.example/x"}]}}).encode()
+    asked = []
+
+    def get(url, hosts):
+        if sources.host_of(url) not in hosts:
+            raise fetch.FetchError("not one of this source's hosts")
+        asked.append(url)
+        return "application/json", hit
+
+    r = reader.Reader({"x": source}, get, lambda: web.now, web.slept.append, lambda line: None)
+    (found,) = r.search("x", "q").origins
+    with pytest.raises(fetch.FetchError):
+        r.read(found["id"])
+    assert asked == ["https://a.example/s?q=q"]
+
+
+def test_each_wiki_links_to_itself():
+    entry = dataclasses.replace(SEARCH, url="https://en.wikisource.org/w/api.php?s={query}", format="wikipedia")
+    data = json.dumps({"query": {"search": [{"title": "The Ocean"}]}}).encode()
+    assert sources.parse(entry, data)[0].url == "https://en.wikisource.org/wiki/The_Ocean"
+
+
+def test_headlines_dont_wait_for_a_slow_feed(web, monkeypatch):
+    monkeypatch.setattr(reader, "REFRESH_SECONDS", 0.3)
+    held, calls = threading.Event(), []
+
+    def get(url, hosts):
+        calls.append(url)
+        if url == FEED_B.url:
+            held.wait(10)
+        return web.get(url, hosts)
+
+    web.pages[FEED_B.url] = rss(("Late", "https://a.example/late", datetime.now(UTC)))
+    r = reader.Reader({s.id: s for s in (FEED_A, FEED_B)}, get, lambda: web.now, web.slept.append, lambda line: None)
+    first = r.headlines("")
+    assert first.origins and "Not here yet, ask again in a minute: " + FEED_B.name in first.text
+    r.headlines("")
+    held.set()
+    r._coming[FEED_B.id].result(5)
+    assert calls.count(FEED_B.url) == 1  # still coming, so it wasn't asked for twice
+    assert "Late" in r.headlines("").text
+
+
+def test_an_http_address_is_opened_over_https(web):
+    web.pages[FEED_A.url] = rss(("One", "http://a.example/new", datetime.now(UTC)))
+    r = web.reader(FEED_A)
+    (found,) = r.headlines("").origins
+    r.read(found["id"])
+    assert web.asked[-1] == "https://a.example/new"

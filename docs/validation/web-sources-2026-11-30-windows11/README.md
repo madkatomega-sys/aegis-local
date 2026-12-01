@@ -128,3 +128,22 @@ second correction's chats never searched a topic word. Site names are no longer 
 they are about in the source list, and a group's own name is ignored as a search word. Two chats each through OpenCode
 1.19.5 in a separate stack, all answered: technology headlines (50, 82 s), a search for "technology" (60, 36 s),
 llama.cpp with a release opened (100, 91 s), security headlines (53, 36 s). All 19 distinct links were in the feeds.
+
+## A wider list, 2026-12-01
+
+272 candidate feeds were each fetched once with the reader's own code, and their robots.txt read. 227 parsed; 194 were
+added. Left out: those that refuse this reader (403, or their robots.txt), send more than 2 MB or compressed content,
+or had gone quiet. 128 of the 251 sources can be opened. The rest are listed only, by the same rule as before: their
+robots.txt refuses AI crawlers, it couldn't be read, or their pages refused this reader.
+
+| Through the reader's code, from the host | Result |
+|---|---|
+| Every feed at once, nothing cached | answered in 20 s with 5 arXiv feeds or fewer to come, which arrived within 40 s |
+| Groups that answered | 17 of 17, from 4 to 8 sites each |
+| Searches that answered | 23 of 24. Europe PMC (already listed) timed out once and answered later |
+| One page from each feed that can be opened | 112 of 120. Not: a feed's 403 (MIT Press Reader), a 406 and a 500, 3 with little text, and 2 APS feeds, whose pages refuse this reader and are now listed only |
+| Three researcher chats through OpenCode 1.19.5, in a separate stack | all answered: business and supply chain (43 s, 4 stories from 3 sites), climate (61 s, 8 stories from 7), a GitHub search and a repository opened (142 s). The stories' summaries weren't checked |
+
+Two faults of the old list turned up: Nature's feed goes through another host, and APS's feeds give `http://`
+addresses, which are now opened over `https://`. Nature's headlines work again. The list is wider, so more sites see a request when all feeds are read: about 230, at most
+every half hour. The daily limit is 4,000, from 400. Sites' terms of use weren't read one by one.
