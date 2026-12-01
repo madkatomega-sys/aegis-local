@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any
 from xml.parsers import expat
 
+FIELDS = ("title", "link", "date", "summary")
 HOST = re.compile(r"(?=.{1,253}$)[a-z0-9-]+(\.[a-z0-9-]+)+")
 
 
@@ -39,6 +40,7 @@ class Source:
     read: bool = True  # whether its results may be opened, or only listed
     spacing: float = 3.0  # seconds between requests to its site
     about: str = ""  # words every item of a feed matches, such as the project its releases are of
+    fields: tuple[tuple[str, str], ...] = ()  # for format "json": where things are in the answer
 
 
 @dataclass(frozen=True)
@@ -80,7 +82,10 @@ def load(path: str | Path) -> dict[str, Source]:
             raise SourceError(f"{key}: a search has {{query}} in its url and a feed doesn't")
         if kind == "search" and ("?" not in url.split("{query}")[0]) or url.count("{query}") > 1 or "#" in url:
             raise SourceError(f"{key}: {{query}} goes once, after the ?")
-        if fmt != "feed" and fmt not in PARSERS:
+        fields = tuple((f, str(entry.get(f, ""))) for f in ("items", *FIELDS)) if fmt == "json" else ()
+        if fmt == "json" and not (entry.get("title") and entry.get("link")):
+            raise SourceError(f"{key}: a json search says where its title and link are")
+        if fmt not in ("feed", "json") and fmt not in PARSERS:
             raise SourceError(f"{key}: unknown format {fmt!r}")
         if bad := [h for h in hosts if not HOST.fullmatch(h) or re.fullmatch(r"[0-9.]+", h)]:
             raise SourceError(f"{key}: bad hosts {bad}")
@@ -96,6 +101,7 @@ def load(path: str | Path) -> dict[str, Source]:
             entry.get("read", True) is True,
             float(entry.get("spacing", 3.0)),
             str(entry.get("about", "")),
+            fields,
         )
     return found
 
@@ -215,11 +221,34 @@ def _s(value: Any, limit: int = 300) -> str:
     return plain(str(value), limit) if isinstance(value, str | int | float) else ""
 
 
-def _wikipedia(d: Any) -> list[Item]:
+def _at(value: Any, path: str) -> Any:
+    for name in path.split(".") if path else ():
+        if isinstance(value, list):
+            value = value[0] if value else None
+        value = value.get(name) if isinstance(value, dict) else None
+    return value
+
+
+def _by_fields(d: Any, fields: dict[str, str]) -> list[Item]:
+    """A search's answer, by the templates its entry in the list gives. An item's values are only ever text."""
+    found = _at(d, fields["items"])
+    if not isinstance(found, list):
+        raise KeyError(fields["items"])
+    out = []
+    for item in found:
+
+        def fill(template: str, item: Any = item) -> str:
+            return re.sub(r"\{([\w.]+)\}", lambda m: _s(_at(item, m.group(1)), 600), template)
+
+        out.append(Item(*(fill(fields[f])[:600] for f in FIELDS)))
+    return out
+
+
+def _wikipedia(d: Any, site: str = "en.wikipedia.org") -> list[Item]:
     return [
         Item(
             _s(p["title"]),
-            "https://en.wikipedia.org/wiki/" + urllib.parse.quote(str(p["title"]).replace(" ", "_")),
+            f"https://{site}/wiki/" + urllib.parse.quote(str(p["title"]).replace(" ", "_")),
             _s(p.get("timestamp")),
             _s(p.get("snippet"), 600),
         )
@@ -291,7 +320,7 @@ def _federalregister(d: Any) -> list[Item]:
     ]
 
 
-PARSERS: dict[str, Callable[[Any], list[Item]]] = {
+PARSERS: dict[str, Callable[..., list[Item]]] = {
     "wikipedia": _wikipedia,
     "crossref": _crossref,
     "openalex": _openalex,
@@ -307,6 +336,9 @@ def parse(source: Source, data: bytes) -> list[Item]:
     if source.format == "feed":
         return parse_feed(data)
     try:
-        return PARSERS[source.format](_json(data))
+        if source.format == "json":
+            return _by_fields(_json(data), dict(source.fields))
+        site = (host_of(source.url.replace("{query}", "x")),) if source.format == "wikipedia" else ()
+        return PARSERS[source.format](_json(data), *site)
     except (KeyError, TypeError, AttributeError, IndexError) as exc:
         raise SourceError(f"{source.name} answered in a form this worker doesn't know") from exc

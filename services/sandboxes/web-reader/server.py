@@ -49,10 +49,10 @@ async def _run(fn: Callable[..., Answer], *args: Any) -> list[TextContent]:
 
 @mcp.tool(
     structured_output=False,
-    description="Recent headlines from the listed news, science and release feeds. Words in `query` are matched "
+    description="Recent headlines from the listed feeds: news, science, releases. Words in `query` are matched "
     f"here, against titles and summaries, and not sent anywhere. "
     f"`source` is a group ({', '.join(GROUPS)}) or empty for all: general is world news, "
-    "releases is software releases. Leave it empty unless you need one group. "
+    "releases is software releases. Choose one if the question is about it: all of them is many sites. "
     "Each result has an ID to pass to `read`.",
 )
 async def headlines(query: str = "", source: Feeds = "", days: int = 7) -> list[TextContent]:

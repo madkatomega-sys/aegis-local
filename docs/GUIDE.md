@@ -281,9 +281,9 @@ might be a repeat is held until it isn't. `docker compose logs model-router` sho
 `loops` in `config/router.yaml`, then run `up`. It can't undo a loop that is already in a chat: start a new one.
 
 **Web sources (off by default).** Set `AEGIS_WEB_ENABLED=true` in `.env` and run `python aegis.py up`. The
-researcher can then use the news, reference and research sources in
+researcher can then use about 250 news, reference, research and software sources in
 [config/web-sources.toml](../config/web-sources.toml), and nothing else. Edit that list to add or remove sites, and
-run `up` again. Lookups run without asking; `python aegis.py web` shows what was looked up. Use a chat of its own for
+run `up` again; the notes at its top say how. Lookups run without asking; `python aegis.py web` shows what was looked up. Use a chat of its own for
 research, and put nothing private in it: queries go to the sources. Once a chat has used the web, reading your code or
 notes in it waits for approval, and once it has read them, so does each lookup. To approve every lookup instead, set
 `approval: always` on `web__*` in `config/policy.yaml`. Many news sites are listed only, because they refuse AI
