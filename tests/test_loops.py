@@ -267,6 +267,8 @@ def test_a_reply_under_a_schema_is_passed_on_as_it_is(ask):
     [
         ("Keep going.", True), ("continue", True), ("OK, please continue with three more sections", True),
         ("Go on", True),
+        ('"Keep going."', True),
+        ('"Rewrite it."', False),
         ("Keep going. Same voice, another 2000 words.", True),
         ("Continue, and rewrite the opening", False), ("Continue from the start", False),
         ("Give me the full essay", False),
