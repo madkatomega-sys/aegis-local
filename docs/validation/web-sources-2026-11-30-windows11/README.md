@@ -106,3 +106,17 @@ Researcher chats through OpenCode 1.19.5, with the finished change:
 | Search a source called github | it said that there isn't one, and listed those there are (30 s) |
 
 Summaries are still a small model's. They can be wrong, so follow the links for anything that matters.
+
+## Second correction, on the maintainer's stack
+
+With #77 applied, the llama.cpp question ran for 240 s without an answer, and eight of eight technology headlines came
+from Ars Technica. llama.cpp's releases are titled `b12888` and don't name the project, so searching for it missed all
+ten. Headlines now match source names and take turns between sources, and `read` takes a result's exact address as
+well as its ID. Each question was then asked four times through OpenCode 1.19.5, in a separate stack:
+
+| Question | Result |
+|---|---|
+| llama.cpp this week, and open a release | three of four answered (73 to 122 s); the release summary agrees with the release's own text. OpenCode stopped the fourth on a repeated call |
+| Today's technology headlines | four of four answered (41 to 74 s), each from three sites |
+
+All 12 distinct links in the answers were in the feeds. Headline summaries weren't checked line by line.
