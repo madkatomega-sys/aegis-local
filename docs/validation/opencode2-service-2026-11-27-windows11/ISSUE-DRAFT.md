@@ -1,4 +1,6 @@
-# Draft upstream issue (anomalyco/opencode), not filed
+# Upstream issue (anomalyco/opencode)
+
+Filed on 2026-12-02 as [anomalyco/opencode#67853](https://github.com/anomalyco/opencode/issues/67853), with the title and text below.
 
 **Title:** A remote MCP server that fails authentication leaves a run looping without its tools, and `{env:}` in its headers comes from the background service's environment
 
