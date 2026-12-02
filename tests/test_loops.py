@@ -12,7 +12,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from aegis_router import app as router_module
-from aegis_router.loops import LoopConfig, Watch, only_continues
+from aegis_router.loops import LoopConfig, Watch, only_continues, wanted
 from aegis_router.routing import RouterConfig
 from aegis_router.streams import GAVE_UP, again
 
@@ -347,3 +347,80 @@ def test_asked_for_more_an_earlier_reply_isnt_said_again(ask):
     assert before[:200] not in out["content"] and out["content"].endswith(prose(4, 6)) and len(tier.bodies) == 2
     out, tier = ask(reply, messages=[*chat, {"role": "user", "content": "Rewrite it, with a new opening."}])
     assert out["content"].endswith(before) and len(tier.bodies) == 1
+
+
+@pytest.mark.parametrize(
+    ("text", "words"),
+    [
+        ("Keep going. Same voice, another 2000 words.", 2000), ("A 2,500-word essay", 2500), ("About 900 words", 900),
+        ("Explain words", 0), ("In 50 words", 0), ("Summarize: " + "a 3000 word text " * 200, 0), ("", 0),
+    ],
+)  # fmt: skip
+def test_the_length_asked_for(text, words):
+    assert wanted([{"role": "user", "content": text}]) == words
+    assert wanted([{"role": "user", "content": "5000 words"}, {"role": "user", "content": text}]) == words
+
+
+def going_on(words: int = 0) -> tuple[str, list[dict[str, Any]]]:
+    before = prose(40, 11)
+    last = f"Keep going. Another {words} words." if words else "Keep going."
+    return before, [
+        {"role": "user", "content": "hi"},
+        {"role": "assistant", "content": before},
+        {"role": "user", "content": last},
+    ]
+
+
+def test_a_short_reply_is_gone_on_with_until_it_is_long_enough(ask):
+    before, chat = going_on(500)
+    parts = [prose(14, 20 + i) for i in range(6)]
+    out, tier = ask(*[[*said(f"{p} {before}"), STOP] for p in parts], messages=chat)
+    assert all(p in out["content"] for p in parts[:3]) and "Another" not in out["content"]
+    asked = [b["messages"][-1]["content"] for b in tier.bodies[1:]]
+    assert "mentions 500" in asked[0] and "Go on from exactly" in asked[0] and "Go on from exactly" in asked[1]
+    assert "closing sentences" in asked[-1] and len(tier.bodies) < 6
+
+
+def test_a_reply_that_gets_nowhere_is_asked_for_something_new_with_less_to_copy(ask):
+    before, chat = going_on(500)
+    copy = [*said(before), STOP]
+    out, tier = ask(copy, copy, [*said(prose(50, 31)), STOP], messages=chat)
+    assert out["content"].strip() == prose(50, 31)
+    for body in tier.bodies[1:]:
+        assert "Write something new" in body["messages"][-1]["content"]
+        kept = body["messages"][-2 if body["messages"][-2]["role"] == "user" else -3]
+        assert kept["content"].startswith("Keep going")
+        earlier = body["messages"][1 + (body["messages"][0]["role"] == "system")]["content"]
+        assert earlier.startswith("[...] ") and before.endswith(earlier[6:]) and len(earlier.split()) == 121
+    out, tier = ask(copy, copy, copy, copy, copy, copy, messages=chat)
+    assert out["content"] == GAVE_UP and len(tier.bodies) == 4
+
+
+def test_without_a_length_a_reply_that_looped_twice_is_only_ended(ask):
+    before, chat = going_on()
+    looped = [*said(f"{prose(20, 41)} {before}"), STOP]
+    out, tier = ask(looped, [*said(f"{prose(20, 42)} {before}"), STOP], [*said("It ends."), STOP], messages=chat)
+    assert out["content"].endswith("It ends.") and len(tier.bodies) == 3
+    out, tier = ask([*said(LINES), STOP], [*said("Yes."), STOP])
+    assert "Write something new" not in str(tier.bodies[1])
+
+
+def test_no_unfinished_sentence_is_left_before_the_note_or_by_the_ending(ask):
+    loop = f"{PASSAGE} {PASSAGE} {PASSAGE}"
+    first = [*said(f"{prose(20, 51)} {LINES} {LINES}"), STOP]
+    out, _ = ask(first, [*said(f"{prose(6, 52)} An unfinished {loop}"), STOP], [*said(f"Half a {loop}"), STOP])
+    assert out["content"].endswith(f"\n\n{GAVE_UP}")
+    assert out["content"].removesuffix(GAVE_UP).rstrip()[-1] == "."
+    cut_short = {"delta": {}, "finish_reason": "length"}
+    second = [*said(f"{prose(6, 52)} {LINES}"), STOP]
+    out, _ = ask(first, second, [*said("It ends there. And then it"), cut_short])
+    assert out["content"].endswith("It ends there.") and out["finish"] == ["stop"]
+
+
+def test_a_reply_that_is_long_enough_just_stops_when_the_ending_loops(ask):
+    before, chat = going_on(100)
+    parts = [[*said(f"{prose(14, 60 + i)} {before}"), STOP] for i in range(2)]
+    out, tier = ask(*parts, [*said(before), STOP], messages=chat)
+    assert out["content"].strip().endswith(prose(14, 61)) and GAVE_UP not in out["content"]
+    assert out["finish"] == ["stop"] and len(tier.bodies) == 3
+    assert next(m for m in tier.bodies[2]["messages"] if m["role"] == "assistant")["content"].startswith("[...] ")

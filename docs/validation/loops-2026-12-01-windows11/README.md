@@ -87,3 +87,27 @@ and the second cut asks for an ending. That rule isn't new.
 
 - Eight paragraphs or lines of a poem that deliberately share six words, close together, are taken for a loop.
 - The measure is of words. A reply can still be repetitive in its ideas, or its sentence shapes.
+
+## Replies cut short, 2026-12-01
+
+A second cut asked only for an ending, so "Keep going. Same voice, another 2000 words." could come back as 87 words, when
+the model began by copying its essay twice. Now a reply under 80% of a length the user named is gone on with, up to six
+times. If it gets nowhere (under 40 new words between cuts) it's asked for something new, and earlier replies are
+shortened to their last 120 words so that there is less to copy; after three such cuts it is ended. After a cut only whole
+sentences are sent, so none is left unfinished before a note or an ending. A reply that is already long enough stops without a
+note.
+
+The same request through OpenCode 1.19.5, on a separate router ("before" includes the two chats on the stack):
+
+| | Chats | Words in the "Keep going" reply | Copied |
+|---|---|---|---|
+| Before | 7 | 87, 746, 751, 1,519, 1,532, 1,769, 2,296 | 0 to 42% |
+| Now | 8 | 1,712, 1,955, 2,041, 2,068, 2,178, 2,241, 2,899, 3,296 | 0 to 6% |
+
+Repeated within those replies: 0 to 7%, but 17% in the longest, with one phrase 15 times and up to 41% in its worst
+400 words. One of them, and one first essay, got stuck and were asked for something new. One ended with a note, though long enough; that was
+before the last two changes (an ending, too, is asked for with less to copy, and no note if long enough), which three
+of the eight chats had.
+
+- A length is read from the user's latest message ("2000 words", from 100 up), and not from one over 1,500 characters.
+- Without a named length, a reply that loops twice is still ended.

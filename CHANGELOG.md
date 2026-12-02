@@ -11,7 +11,8 @@ All notable changes to this project are recorded here. The format follows
 - A reply that repeats itself is cut where it began to, and the model is asked to go on from there. If it loops
   again it's asked for an ending, and if it still does the reply ends with a note. It covers answers, thinking and tool calls, in every agent. Settings
   are under `loops` in `config/router.yaml`. A phrase that keeps opening paragraphs counts as a loop, and the model
-  is told which one. The writing audit lists 12 uncited sentences, with a count, rather than
+  is told which one. While a reply is well short of a length the user named, the model is asked to go on, not to end.
+  The writing audit lists 12 uncited sentences, with a count, rather than
   all of them.
 - Web sources, off by default (`AEGIS_WEB_ENABLED=true`): headlines, searches and pages from a fixed list, for
   a new researcher agent. The container that parses pages has no route out; a gateway connects only to listed
