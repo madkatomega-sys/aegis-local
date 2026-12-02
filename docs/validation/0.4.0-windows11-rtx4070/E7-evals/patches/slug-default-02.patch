@@ -1,0 +1,18 @@
+diff --git a/slug.py b/slug.py
+new file mode 100644
+index 0000000..d65d885
+--- /dev/null
++++ b/slug.py
+@@ -0,0 +1,11 @@
++def slugify(text):
++    """Convert text to a URL-friendly slug."""
++    import re
++    # Lowercase and replace all consecutive non-alphanumeric characters with single hyphen
++    slug = re.sub(r'[^a-zA-Z0-9]+', '-', text.lower())
++    # Strip leading and trailing hyphens
++    return slug.strip("-")
++
++
++if __name__ == "__main__":
++    print(slugify("Hello, World!"))
+\ No newline at end of file
