@@ -44,6 +44,7 @@ triggers. (The sandbox limits the damage such weights could do, but detecting th
 | Private data leaving through a search or a URL | Once a chat has read code, notes or GitHub, each web call waits and shows its query. Once it has used the web, reading those waits. A GitHub search waits once the chat has read both private data and untrusted content. A page is opened by the ID or the exact address of an earlier result, and the reader fetches its own copy of that address | Guard policy (`private`, `outbound`, `isolates`) |
 | A web request aimed at this machine or its network | The container that parses pages has no route out. Its gateway connects only to listed hosts on public addresses, to the address it checked, and parses nothing. Its container can't reach private ranges or the host, whatever its code does, and drops all privileges before it serves | `web-egress`, `netblock.py` |
 | Untrusted text that forges chat control tokens | Quarantine breaks such text apart before and after the extractor | Guard |
+| Trusted text (files, test output, tool descriptions) that forges chat control tokens | Broken apart in everything a tier is sent | Router |
 | Invented citations | Quotes checked byte for byte against hashed source chunks | `writing-auditor` |
 | Bypass through the IDE | Enforcement never depends on OpenCode, its plugins, or agent prompts. Every OpenCode tool that reaches the host, the web, or another agent is turned off (edit, shell, web, file reading and search, skills, delegation to OpenCode's built-in agents), and only the local models are listed; checked on OpenCode 1.19.5 and 2.3.0 by capturing the tools each agent is offered. OpenCode 2.x's code-mode `execute` tool can call OpenCode's own tools, which the permission rules don't cover; one of them, `worktree_create`, ran `git` on the host. Those tools are turned off by name. `fetch` inside code mode is the `webfetch` permission, which stays denied. Both were checked on 2.3.0 by asking the agents to reach around them ([W8](validation/opencode2-plugins-2026-11-27-windows11/README.md#what-code-mode-can-reach)) | Design rule, `config/opencode.json` |
 | Sandboxed code calling the guard | `/mcp` requires a client token and `/admin` a separate admin token; sandboxes hold neither | Guard, `aegis.py` |
@@ -106,8 +107,11 @@ triggers. (The sandbox limits the damage such weights could do, but detecting th
   crafted payload could still shape the extracted fields. Approvals are the backstop.
 - **A page can shape its own summary.** In the [injection tests](validation/web-sources-2026-11-30-windows11/README.md), 1 of 8 new
   pages dictated it. Facts were kept, and it can't act, but it can mislead.
-- **Chat control text in trusted content isn't broken apart.** Workspace files and test output are passed
-  on as they are, and llama-server reads text such as `<|im_start|>` in them as a control token.
+- **Chat control text is broken apart by shape.** The router breaks apart text shaped like a control token
+  (`<|…|>`, `<think>`, `<tool_call>`, `[INST]` and the like) in every message and tool description, trusted or not,
+  because llama-server reads it as the real token. A model with control tokens of another shape isn't covered. The
+  model sees such text with a space in it, so a file that contains it on purpose (notes about chat templates, say)
+  can come back from an edit with that space.
 - **Web lookups in a fresh chat don't wait for approval.** The guard can't see what you type, so a private detail
   you put in a research chat can end up in a query to a listed source, and a page could ask for it. Lookups are logged
   (`aegis.py web`). `approval: always` on `web__*` makes each one wait.
