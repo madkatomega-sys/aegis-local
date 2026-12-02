@@ -1,0 +1,26 @@
+{
+  "started": "2026-12-02T19:39:35+00:00",
+  "aegis_commit": "0d88b2e5ba63262d8189344b2e38a6a417430b5b",
+  "uncommitted_changes": false,
+  "opencode": "1.19.5",
+  "profile": "nvidia-12gb",
+  "models": {
+    "tier0": "Qwen3-4B-Q4_K_M.gguf",
+    "tier1": "Qwen3.5-9B-Q6_K.gguf"
+  },
+  "fixtures": [
+    "calc",
+    "cart",
+    "chunks",
+    "median-crlf",
+    "pace",
+    "slug"
+  ],
+  "arms": {
+    "default": {
+      "description": "The builder as configured in config/."
+    }
+  },
+  "runs": 2,
+  "timeout_seconds": 900.0
+}

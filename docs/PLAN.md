@@ -393,7 +393,13 @@ Sizes: S is up to half a day, M one to two days.
   - After a canceled sign-in, the Reload button on Chrome's error page is refused by the W1 proxy as
     cross-site, and so is every refresh after it. Fixed, and retested by a person.
   - The server stops; whether the page then fails to load wasn't reported.
-- **Replies that loop are cut and corrected** in the router ([evidence](validation/loops-2026-12-01-windows11/README.md)).
+- **Replies that loop are cut and corrected** in the router ([evidence](validation/loops-2026-12-01-windows11/README.md)):
+  exact repeats, a few words over and over, a phrase that keeps opening paragraphs, and rewording. A cut reply is
+  gone on with while it is short of a length the user named. Long replies can still repeat a phrase or a sentence
+  shape below these limits; that is set aside until after 0.4.
+- **W2's two open items are done:** the router breaks apart control text in trusted content too (#86), and the
+  proxy shows the Aegis status in the browser page (#87).
+- **W7 was dropped** from 0.4 by the maintainer's decision. The GitHub upstream with a real token stays deferred and open.
 - **W9, safe web sources, is done** (added during 0.4; [evidence](validation/web-sources-2026-11-30-windows11/README.md)):
   - A web reader with no route out, a gateway to a fixed source list, and guard rules that keep private
     data and web queries apart. Off by default; every call waits for approval.
@@ -442,6 +448,10 @@ These stay in "Later" (§9's table):
 - AMD and Intel reports, which still await testers.
 
 `nvidia-12gb` stays `tested = false` until a second person reproduces its numbers.
+
+**Where 0.4 ended:** W1 to W6, W8 and W9 are done, and so are the loop guard, the control-text cleanup and the
+browser status display, which were added during 0.4. W7, the GitHub token check, was dropped. The release
+validation is in [validation/0.4.0-windows11-rtx4070](validation/0.4.0-windows11-rtx4070/README.md).
 
 ## 10. Design corrections made while scaffolding
 

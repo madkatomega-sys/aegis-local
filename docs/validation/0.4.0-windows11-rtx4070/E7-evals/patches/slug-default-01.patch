@@ -1,0 +1,29 @@
+diff --git a/slug.py b/slug.py
+new file mode 100644
+index 0000000..c714019
+--- /dev/null
++++ b/slug.py
+@@ -0,0 +1,23 @@
++"""Slugify utility for converting strings to URL-friendly slugs."""
++
++
++def slugify(text: str) -> str:
++    """Convert text to a URL-friendly slug.
++    
++    Lowercases text, replaces non-alphanumeric characters (except hyphens) 
++    with spaces, collapses multiple spaces into hyphens, and trims.
++    
++    Args:
++        text: The text to convert.
++    
++    Returns:
++        A URL-friendly slug.
++    """
++    # Replace non-alphanumeric characters (except hyphens) with spaces
++    text = "".join(c if c.isalnum() or c == "-" else " " for c in text)
++    # Collapse multiple spaces and hyphens into single hyphens
++    import re
++    text = re.sub(r"[\s-]+", "-", text)
++    # Strip leading and trailing hyphens
++    text = text.lower()
++    return text.strip("-")

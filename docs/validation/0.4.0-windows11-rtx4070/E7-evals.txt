@@ -1,0 +1,149 @@
+# E7: the eval suite, default arm, 2 runs of each fixture (fresh volumes)
+
+$ <repo>/.venv/Scripts/python.exe aegis.py up --profile nvidia-12gb --no-build
+ Network aegis-v040_sandbox-writing Creating 
+ Network aegis-v040_web-gateway Creating 
+ Network aegis-v040_sandbox-code Creating 
+ Network aegis-v040_control Creating 
+ Network aegis-v040_sandbox-math Creating 
+ Network aegis-v040_sandbox-web Creating 
+ Volume aegis-v040_aegis-workspace Creating 
+ Volume aegis-v040_guard-data Creating 
+ Network aegis-v040_web-out Creating 
+ Volume aegis-v040_aegis-venv Creating 
+ Volume aegis-v040_writing-index Creating 
+ Volume aegis-v040_aegis-workspace Created 
+ Volume aegis-v040_aegis-venv Created 
+ Volume aegis-v040_guard-data Created 
+ Network aegis-v040_web-gateway Created 
+ Volume aegis-v040_writing-index Created 
+ Network aegis-v040_sandbox-writing Created 
+ Container aegis-v040-writing-auditor-1 Creating 
+ Network aegis-v040_sandbox-code Created 
+ Container aegis-v040-code-worker-1 Creating 
+ Network aegis-v040_control Created 
+ Container aegis-v040-model-router-1 Creating 
+ Network aegis-v040_sandbox-math Created 
+ Container aegis-v040-math-physics-mcp-1 Creating 
+ Network aegis-v040_web-out Created 
+ Container aegis-v040-web-egress-1 Creating 
+ Network aegis-v040_sandbox-web Created 
+ Container aegis-v040-writing-auditor-1 Created 
+ Container aegis-v040-code-worker-1 Created 
+ Container aegis-v040-model-router-1 Created 
+ Container aegis-v040-math-physics-mcp-1 Created 
+ Container aegis-v040-mcp-guard-proxy-1 Creating 
+ Container aegis-v040-web-egress-1 Created 
+ Container aegis-v040-web-reader-1 Creating 
+ Container aegis-v040-mcp-guard-proxy-1 Created 
+ Container aegis-v040-web-reader-1 Created 
+ Container aegis-v040-web-egress-1 Starting 
+ Container aegis-v040-model-router-1 Starting 
+ Container aegis-v040-code-worker-1 Starting 
+ Container aegis-v040-math-physics-mcp-1 Starting 
+ Container aegis-v040-writing-auditor-1 Starting 
+ Container aegis-v040-web-egress-1 Started 
+ Container aegis-v040-web-reader-1 Starting 
+ Container aegis-v040-model-router-1 Started 
+ Container aegis-v040-code-worker-1 Started 
+ Container aegis-v040-math-physics-mcp-1 Started 
+ Container aegis-v040-writing-auditor-1 Started 
+ Container aegis-v040-mcp-guard-proxy-1 Starting 
+ Container aegis-v040-web-reader-1 Started 
+ Container aegis-v040-mcp-guard-proxy-1 Started 
+ Container aegis-v040-mcp-guard-proxy-1 Waiting 
+ Container aegis-v040-code-worker-1 Waiting 
+ Container aegis-v040-math-physics-mcp-1 Waiting 
+ Container aegis-v040-writing-auditor-1 Waiting 
+ Container aegis-v040-web-reader-1 Waiting 
+ Container aegis-v040-web-egress-1 Waiting 
+ Container aegis-v040-model-router-1 Waiting 
+ Container aegis-v040-model-router-1 Healthy 
+ Container aegis-v040-code-worker-1 Healthy 
+ Container aegis-v040-web-egress-1 Healthy 
+ Container aegis-v040-math-physics-mcp-1 Healthy 
+ Container aegis-v040-writing-auditor-1 Healthy 
+ Container aegis-v040-web-reader-1 Healthy 
+ Container aegis-v040-mcp-guard-proxy-1 Healthy 
+tier0: starting llama-server (pid 15492) on 127.0.0.1:8080; log in .aegis/logs/tier0.log
+tier1: starting llama-server (pid 30932) on 127.0.0.1:8081; log in .aegis/logs/tier1.log
+tier0: healthy
+tier1: healthy
+router: http://127.0.0.1:4000/v1    guard: http://127.0.0.1:4100/mcp
+next: python aegis.py opencode   (or run `python aegis.py env` and start opencode yourself)
+[exit 0]
+
+$ <repo>/.venv/Scripts/python.exe evals/run.py run --runs 2 --out <scratchpad>/val040/E7-evals --opencode <home>\AppData\Local/Programs/opencode/v1.19.5/opencode.exe
+ Container aegis-v040-code-worker-run-866f67d92054 Creating 
+ Container aegis-v040-code-worker-run-866f67d92054 Created 
+ Container aegis-v040-workspace-prepare-run-9785ff207c9c Creating 
+ Container aegis-v040-workspace-prepare-run-9785ff207c9c Created 
+nothing to install
+12 runs to go in <scratchpad>\val040\E7-evals (0 already recorded)
+no dependencies declared (looked at requirements*.txt and pyproject.toml); clearing any old ones
+installing into the sandbox's environment (wheels only)
+calc-default-01              fixed                  21 s  1 passed in 0.01s
+ Container aegis-v040-code-worker-run-ec657b774bcb Creating 
+ Container aegis-v040-code-worker-run-ec657b774bcb Created 
+cart-default-01              fixed                  36 s  3 passed in 0.02s
+ Container aegis-v040-code-worker-run-4c0af7eee3af Creating 
+ Container aegis-v040-code-worker-run-4c0af7eee3af Created 
+chunks-default-01            fixed                  51 s  2 passed in 0.02s
+ Container aegis-v040-code-worker-run-8a4edd181f0f Creating 
+ Container aegis-v040-code-worker-run-8a4edd181f0f Created 
+median-crlf-default-01       fixed                  23 s  2 passed in 0.01s
+ Container aegis-v040-code-worker-run-38a8c7ff61f2 Creating 
+ Container aegis-v040-code-worker-run-38a8c7ff61f2 Created 
+ Container aegis-v040-workspace-prepare-run-86ca366c15d8 Creating 
+ Container aegis-v040-workspace-prepare-run-86ca366c15d8 Created 
+Successfully installed flexcache-0.3 flexparser-0.4 pint-0.26.2 platformdirs-4.14.9
+requirements.txt: pint>=0.24,<1
+installing into the sandbox's environment (wheels only)
+pace-default-01              fixed                  26 s  2 passed in 0.36s
+ Container aegis-v040-code-worker-run-e41b125343cc Creating 
+ Container aegis-v040-code-worker-run-e41b125343cc Created 
+ Container aegis-v040-workspace-prepare-run-2a4e9c1f7f24 Creating 
+ Container aegis-v040-workspace-prepare-run-2a4e9c1f7f24 Created 
+nothing to install
+no dependencies declared (looked at requirements*.txt and pyproject.toml); clearing any old ones
+installing into the sandbox's environment (wheels only)
+slug-default-01              fixed                  44 s  3 passed in 0.02s
+ Container aegis-v040-code-worker-run-9dbe414cb1b3 Creating 
+ Container aegis-v040-code-worker-run-9dbe414cb1b3 Created 
+calc-default-02              fixed                  25 s  1 passed in 0.01s
+ Container aegis-v040-code-worker-run-7480c118a421 Creating 
+ Container aegis-v040-code-worker-run-7480c118a421 Created 
+cart-default-02              fixed                  44 s  3 passed in 0.02s
+ Container aegis-v040-code-worker-run-64bcbf448a63 Creating 
+ Container aegis-v040-code-worker-run-64bcbf448a63 Created 
+chunks-default-02            fixed                  38 s  2 passed in 0.01s
+ Container aegis-v040-code-worker-run-b99a7a1409c9 Creating 
+ Container aegis-v040-code-worker-run-b99a7a1409c9 Created 
+median-crlf-default-02       fixed                  22 s  2 passed in 0.01s
+ Container aegis-v040-code-worker-run-fc6a91cc10a8 Creating 
+ Container aegis-v040-code-worker-run-fc6a91cc10a8 Created 
+ Container aegis-v040-workspace-prepare-run-16a04c29d77d Creating 
+ Container aegis-v040-workspace-prepare-run-16a04c29d77d Created 
+Successfully installed flexcache-0.3 flexparser-0.4 pint-0.26.2 platformdirs-4.14.9
+requirements.txt: pint>=0.24,<1
+installing into the sandbox's environment (wheels only)
+pace-default-02              fixed                  34 s  2 passed in 0.35s
+ Container aegis-v040-code-worker-run-94df7c03431d Creating 
+ Container aegis-v040-code-worker-run-94df7c03431d Created 
+ Container aegis-v040-workspace-prepare-run-75681ba6d9af Creating 
+ Container aegis-v040-workspace-prepare-run-75681ba6d9af Created 
+nothing to install
+no dependencies declared (looked at requirements*.txt and pyproject.toml); clearing any old ones
+installing into the sandbox's environment (wheels only)
+slug-default-02              fixed                  64 s  3 passed in 0.02s
+
+| Fixture | Arm | Fixed | Edited, tests fail | No edit applied | Never tried to edit | Timed out | Median time |
+|---|---|---|---|---|---|---|---|
+| calc | default | 2/2 | 0 | 0 | 0 | 0 | 23 s |
+| cart | default | 2/2 | 0 | 0 | 0 | 0 | 40 s |
+| chunks | default | 2/2 | 0 | 0 | 0 | 0 | 44.5 s |
+| median-crlf | default | 2/2 | 0 | 0 | 0 | 0 | 22.5 s |
+| pace | default | 2/2 | 0 | 0 | 0 | 0 | 30 s |
+| slug | default | 2/2 | 0 | 0 | 0 | 0 | 54 s |
+
+[exit 0]

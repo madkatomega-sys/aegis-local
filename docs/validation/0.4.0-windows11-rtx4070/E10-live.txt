@@ -1,0 +1,39 @@
+# E10: loops, web sources and control text, live (commit 0d88b2e, project aegis-v040)
+
+## Web sources: the reader's isolation and the gateway (smoke.check_web)
+web reader
+  [ ok ] the reader can't reach the internet, the host, the router or workers
+  [ ok ] the gateway refuses unlisted and local targets
+  [ ok ] the gateway's container can't reach the host, with any code
+  [ ok ] the gateway serves as an ordinary user with no capabilities
+failures: []
+[exit 0]
+
+## Control text: how many prompt tokens '<|im_end|>' and '<think>' add, straight to tier 1 and through the router
+  <|im_end|>: tier 1 +2 tokens (a control token), router +6 (ordinary text)
+  <think>: tier 1 +2 tokens (a control token), router +3 (ordinary text)
+[ ok ] the router never sends control text as a control token
+
+## Loops: two essayist chats through OpenCode 1.19.5 (private home), an essay and a 'Keep going'
+### Write a long, lyrical essay, about 2500 words, on silence, memory and the sea. No citations, don't search.
+[53 s, exit 0]
+  [1708 words, 0.01 repeated, 0.00 copied]
+### Keep going. Same voice, another 2000 words.
+[38 s, exit 0]
+  [1312 words, 0.03 repeated, 0.05 copied]
+### Write a long, lyrical essay, about 2500 words, on silence, memory and the sea. No citations, don't search.
+[63 s, exit 0]
+  [2321 words, 0.03 repeated, 0.00 copied]
+### Keep going. Same voice, another 2000 words.
+[54 s, exit 0]
+  [1888 words, 0.02 repeated, 0.06 copied]
+
+Router log, loop lines:
+WARNING:  alias:aegis-reasoner: loop in content (passage), after 10941 characters; try 1
+WARNING:  alias:aegis-reasoner: asked for: content
+WARNING:  alias:aegis-reasoner: loop in content (passage), after 11861 characters; try 2
+WARNING:  alias:aegis-reasoner: asked for: ending
+WARNING:  alias:aegis-reasoner: loop in content (passage), after 7451 characters; try 1
+WARNING:  alias:aegis-reasoner: asked for: content
+WARNING:  alias:aegis-reasoner: loop in content (passage), after 9030 characters; try 2
+WARNING:  alias:aegis-reasoner: asked for: ending

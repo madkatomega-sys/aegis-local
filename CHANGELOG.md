@@ -6,6 +6,25 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-02
+
+Hardening and breadth. The browser interface refuses requests from other sites, shows the Aegis
+status, and was signed in to from a real browser. Text shaped like a model's control tokens is broken apart
+everywhere, not only in untrusted content. Replies that loop are cut and corrected as they stream. Web sources
+(off by default) give a researcher agent headlines, searches and pages from a fixed list, through a reader with
+no route out. `nvidia-8gb` and `cpu-only` have measured numbers, the Linux launcher runs under WSL2, and the
+Aegis plugins work under OpenCode 2.x. Validation on Windows 11 with an RTX 4070 is in
+[docs/validation](docs/validation/0.4.0-windows11-rtx4070/README.md).
+
+Not verified in this release, and left open for later:
+- a native Linux run on real hardware with Docker Engine, including the bridge-address binding that keeps
+  `llama-server` off the LAN (the launcher was run under WSL2);
+- the GitHub upstream with a real token;
+- `models suggest` on real AMD and Intel cards (only its parsing is tested);
+- the OpenCode 2.x desktop app, which is experimental: no status display, and not through the release checks.
+
+Long replies can still repeat a phrase or a sentence shape below the loop limits; that is left for later.
+
 ### Added
 
 - `opencode --web` shows the Aegis status messages in the browser. OpenCode's page doesn't, so the proxy adds a small
@@ -58,10 +77,10 @@ All notable changes to this project are recorded here. The format follows
 - The release workflow uses the new major versions of the Docker actions: setup-qemu v4,
   setup-buildx v4, login v4, metadata v6, build-push v7.
 - Higher minimum versions: fastapi 0.165.0, ruff 0.17.5, sympy 1.14.0, pint 0.25.3 (0.26.2 in
-  the math worker).
-- The docs no longer say the browser interface shows Aegis status toasts. The plugin sends them,
-  but OpenCode 1.19.5's page doesn't show them; the earlier checks only listened for the event. Use
-  `aegis.py status` and `aegis.py pending`. Evidence: `docs/validation/browser-sign-in-2026-11-30-windows11/`.
+  the math worker); then ruff 0.17.6, pyyaml 6.0.4 and uvicorn 0.54.0.
+- The earlier checks said the browser interface showed Aegis status toasts; they only listened for the event,
+  and OpenCode 1.19.5's page doesn't show it. The proxy now shows it (above). Evidence:
+  `docs/validation/browser-sign-in-2026-11-30-windows11/`.
 
 ### Fixed
 
@@ -102,7 +121,7 @@ All notable changes to this project are recorded here. The format follows
 ### Security
 
 - Untrusted content could forge chat control tokens: llama-server reads text such as `<|im_start|>` in a message as
-  the real token. Quarantine breaks it apart, before and after the extractor. Trusted content isn't covered.
+  the real token. Quarantine breaks it apart, before and after the extractor, and the router in everything else.
 - The text of a protocol error from an untrusted server reached the model without quarantine or taint. It is now
   withheld, and the chat is tainted.
 - Under OpenCode 2.x, the Aegis agents can no longer reach OpenCode's own code-mode tools. 2.x's
@@ -351,7 +370,8 @@ Found by the hardware validation on Windows 11 with an RTX 4070 (see
   container bridge (Linux).
 - The guard and its admin API require separate tokens that sandboxes never receive.
 
-[Unreleased]: https://github.com/madkatomega-sys/aegis-local/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/madkatomega-sys/aegis-local/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/madkatomega-sys/aegis-local/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/madkatomega-sys/aegis-local/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/madkatomega-sys/aegis-local/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/madkatomega-sys/aegis-local/releases/tag/v0.1.0
