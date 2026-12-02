@@ -31,6 +31,7 @@ triggers. (The sandbox limits the damage such weights could do, but detecting th
 |---|---|---|
 | Malformed or invented tool calls | Grammar/JSON-schema constrained decoding; strict argument validation | `llama-server`, router, guard |
 | Prompt injection leading to an action | Session taint high-water mark; quarantine through the Tier 0 extractor; approvals for mutating tools in tainted sessions | Guard |
+| A reply that repeats itself without end | The router watches each streamed reply, cuts a loop where it began and asks the model to go on or end; a tool call is passed on only once whole, so one whose arguments loop never reaches a tool | Router (`loops.py`, `streams.py`) |
 | Infinite loops and retry spirals | Canonical call hashing, oscillation detection, near-duplicate failure streaks, a failure-streak limit that workspace edits don't reset, hard budgets | Guard |
 | Destructive commands | Allowlisted commands, no shell, read-only root, `tmpfs` scratch, dropped capabilities, resource limits | Sandbox workers |
 | Data exfiltration from sandboxes | Internal-only network with no route out | Compose networks |
@@ -95,8 +96,14 @@ triggers. (The sandbox limits the damage such weights could do, but detecting th
   - WebSockets are tunnelled both ways, and a cross-site one is refused;
   - a refused request never reaches OpenCode;
   - nothing listens on the LAN address.
+  - the status script is added only to whole, uncompressed pages, is served by the proxy itself, and
+    shows messages as text.
 - `docs/validation/web_check.py` checks the same refusals against the real OpenCode, and that
   OpenCode's own port answers 401 without the password.
+- `tests/test_control.py` and `tests/test_router_app.py` check that text shaped like a control token is broken
+  apart in every message and tool description a tier is sent, and that code such as `x <| y` is left alone.
+- `tests/test_loops.py` checks that loops of each kind are cut where they began, that a cut reply is gone on with
+  or ended, and that ordinary text, code and tool arguments aren't cut.
 
 ## Known limitations
 
@@ -184,6 +191,16 @@ triggers. (The sandbox limits the damage such weights could do, but detecting th
   bridge address so containers can reach it and the LAN can't. CI runs the stack on Linux only
   with a stub model, so that binding has never been checked on real hardware. Until it has, check
   from another machine that ports 8080 and 8081 don't answer.
+
+Reviewed for release 0.4.0. Changes since 0.3.0:
+- the origin-checking proxy in front of OpenCode's browser server, and the status script it adds to the page
+  (served by the proxy, under the page's own policy, showing text only);
+- web sources: a reader with no route out, a gateway to listed hosts on public addresses, and the guard's
+  `private`, `outbound` and `isolates` rules;
+- control text broken apart: by the guard in untrusted content, by the router in everything a tier is sent;
+- the router's loop cutting, which can send a chat to the model again with a short instruction, but adds no tool
+  and no content from outside the chat;
+- OpenCode 2.x's code-mode tools, turned off by name.
 
 Reviewed for release 0.3.0. Changes since 0.2.0: per-chat guard sessions (signed chat tags),
 OpenCode's browser server through `aegis.py opencode --web`, and model downloads through

@@ -94,15 +94,15 @@ It should print `1.19.5`.
 ## 3. Get Aegis-Local
 
 ```bash
-git clone --branch v0.3.0 https://github.com/madkatomega-sys/aegis-local.git
+git clone --branch v0.4.0 https://github.com/madkatomega-sys/aegis-local.git
 cd aegis-local
 cp .env.example .env
 ```
 
 On Windows PowerShell, the last line is `Copy-Item .env.example .env`.
 
-This guide is for release 0.3.0, the first with the model helper, the browser launcher
-(`aegis.py opencode --web`), and per-chat guard sessions.
+This guide is for release 0.4.0, the first with web sources (off by default), the Aegis status in the
+browser, and replies that loop cut and corrected by the router.
 
 In `.env`, set your profile and where llama-server is:
 
