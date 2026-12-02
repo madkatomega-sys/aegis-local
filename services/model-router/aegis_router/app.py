@@ -16,6 +16,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from aegis_router import __version__
+from aegis_router.control import without_control
 from aegis_router.routing import RouterConfig, RoutingError, prepare_upstream_body, select_route
 from aegis_router.streams import Relay
 
@@ -118,13 +119,13 @@ async def chat_completions(request: Request):
     except RoutingError as exc:
         return error(str(exc), exc.status)
 
-    payload = prepare_upstream_body(body, route)
+    payload = without_control(prepare_upstream_body(body, route))
     trace = {"x-aegis-tier": route.tier.name, "x-aegis-route": route.reason}
 
     if payload.get("stream"):
 
         async def send(body: dict[str, Any]) -> httpx.Response | None:
-            upstream_req = client.build_request("POST", url, json=body)
+            upstream_req = client.build_request("POST", url, json=without_control(body))
             return await unless_gone(request, client.send(upstream_req, stream=True))
 
         try:

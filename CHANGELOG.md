@@ -10,6 +10,9 @@ All notable changes to this project are recorded here. The format follows
 
 - `opencode --web` shows the Aegis status messages in the browser. OpenCode's page doesn't, so the proxy adds a small
   script of its own (`/__aegis/status.js`) that reads the event stream and shows each message in a corner of the page.
+- Text shaped like a chat control token (`<|im_start|>`, `<think>`, `<tool_call>` and the like) is broken apart
+  in everything the router sends a model, not only in untrusted content. llama-server turned it into the real token,
+  so a workspace file or a test's output could start a message that claimed to be the system's.
 - A reply that repeats itself is cut where it began to, and the model is asked to go on from there. If it loops
   again it's asked for an ending, and if it still does the reply ends with a note. It covers answers, thinking and tool calls, in every agent. Settings
   are under `loops` in `config/router.yaml`. A phrase that keeps opening paragraphs counts as a loop, and the model

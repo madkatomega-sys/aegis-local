@@ -399,7 +399,7 @@ Sizes: S is up to half a day, M one to two days.
     data and web queries apart. Off by default; every call waits for approval.
   - It found and fixed two gaps that also affected GitHub: chat control text in untrusted content, and
     untrusted servers' error text.
-  - Open: control text in trusted content, and a wider search.
+  - Control text in trusted content is now broken apart too, in the router. Open: a wider search.
 - **W5 is done, under WSL2** ([evidence](validation/linux-wsl2-2026-11-30/README.md)):
   - The launcher bound llama-server to an address that Docker Desktop's bridge keeps to itself, so it
     couldn't start. That is fixed, and every walkthrough check passes in Ubuntu.
