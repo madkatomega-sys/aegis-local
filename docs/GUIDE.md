@@ -247,11 +247,13 @@ gets a page saying Aegis refused the request; follow its "Go to sign-in" link.
 In a fresh browser profile or private window, click **Add project** and pick your folder first. The
 **+** button does nothing until a project is open.
 
-**The browser page has no Aegis status display.** The status plugin sends its toasts, but OpenCode
-1.19.5's page doesn't show them
-([evidence](validation/browser-sign-in-2026-11-30-windows11/README.md)). Use
-`python aegis.py status` for a chat's budget, untrusted-content flag and breaker, and
-`python aegis.py pending` for calls waiting for approval.
+**Aegis status in the browser.** OpenCode's page doesn't show the status plugin's messages, so the
+launcher's proxy adds a small script of its own to the page. Each message appears for a few seconds in the
+bottom-right corner, amber when something needs you (untrusted content, a tripped breaker, a call waiting
+for approval, a low budget); click it to hide it
+([evidence](validation/browser-sign-in-2026-11-30-windows11/README.md#a-status-display-2026-12-01)).
+`python aegis.py status` shows a chat's budget, untrusted-content flag and breaker, and
+`python aegis.py pending` the calls waiting for approval.
 
 What the command sets up for you:
 - OpenCode uses the Aegis config: only the local models, and only the agents below. Its own file,
