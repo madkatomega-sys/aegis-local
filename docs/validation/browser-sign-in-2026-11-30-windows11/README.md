@@ -99,3 +99,21 @@ in each chat. `web_check.py` listens for the event, which is sent; neither check
 - Edge, Vivaldi, Firefox, and the launcher opening the browser itself (`--no-browser` was used).
 - Whether the terminal interface shows the toast; it wasn't rechecked here.
 - Files, the terminal panel and other parts of the page.
+
+## A status display, 2026-12-01
+
+The proxy (`aegis_web.py`) now adds one script of its own, `/__aegis/status.js`, to each HTML page OpenCode
+serves. OpenCode's page allows scripts from its own origin (`script-src 'self'`), and the script is served from
+it. It reads `/global/event` with the browser's own sign-in and shows each `tui.toast.show` message in the
+bottom-right corner, as text, in amber for warnings.
+
+| Check | Result |
+|---|---|
+| OpenCode 1.19.5's page through the proxy | loads, with the script in its head, under its own security policy |
+| One `builder` chat through the proxy, live stack | the page showed "Aegis: budget 79 \| clean \| 4 awaiting approval", in amber |
+| Other answers (JSON, compressed pages, pages over 4 MB) | passed on unchanged (unit tests) |
+| `/__aegis/status.js` from another origin | refused, like any cross-site request |
+
+That was in a Chromium-based browser pane, driven by a script, with a private OpenCode home and no password
+(so the sign-in was not part of it). A person still has to see it in Chrome or Edge, signed in; that is in the
+0.4 release check.

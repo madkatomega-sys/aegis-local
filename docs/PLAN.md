@@ -388,7 +388,8 @@ Sizes: S is up to half a day, M one to two days.
 - **W2 ran on 2026-11-30, in Chrome 158** ([evidence](validation/browser-sign-in-2026-11-30-windows11/README.md)):
   - Sign-in, the refusals and one chat work.
   - The toast can't be confirmed, because the browser page doesn't show it. The plugin sends the
-    event, and no script of the page handles it. A browser status display is open.
+    event, and no script of the page handles it. The proxy now adds a status display to the page;
+    a person still has to confirm it in Chrome or Edge.
   - After a canceled sign-in, the Reload button on Chrome's error page is refused by the W1 proxy as
     cross-site, and so is every refresh after it. Fixed, and retested by a person.
   - The server stops; whether the page then fails to load wasn't reported.
