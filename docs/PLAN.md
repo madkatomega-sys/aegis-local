@@ -373,7 +373,7 @@ Sizes: S is up to half a day, M one to two days.
     desktop app starts itself. Without it the guard refuses the connection, and the agent loops
     without Aegis tools ([evidence](validation/opencode2-service-2026-11-27-windows11/README.md)).
   - GUIDE §8 now says how to give the app that environment, and what's still missing under 2.x.
-  - The upstream report is drafted, for the maintainer to file.
+  - The upstream report was filed on 2026-12-02 as [anomalyco/opencode#67853](https://github.com/anomalyco/opencode/issues/67853).
   - Decision: 2.x stays unsupported in 0.4, unless W8 gets done.
 - **W8 is done, apart from the 2.x status display:**
   - The plugins serve both OpenCode plugin APIs. Chat tags work under 2.3.0, including code-mode

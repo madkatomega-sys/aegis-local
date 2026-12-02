@@ -97,4 +97,4 @@ so one file can't simply serve both versions.
   2. `{env:...}` in an MCP header is resolved in the background service's environment, not the
      client's.
 
-  It is a draft for the maintainer to file.
+  The maintainer filed it on 2026-12-02 as [anomalyco/opencode#67853](https://github.com/anomalyco/opencode/issues/67853).
