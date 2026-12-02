@@ -43,6 +43,9 @@ def fake_opencode(monkeypatch, tmp_path):
     """aegis.py with its state in tmp_path and an `opencode` that records how it was started."""
     monkeypatch.setattr(aegis, "STATE", tmp_path / ".aegis")
     monkeypatch.setattr(aegis, "TOKENS", tmp_path / ".aegis" / "tokens.env")
+    # The real run folder names the tiers running on this machine, if any; these tests start none.
+    monkeypatch.setattr(aegis, "RUN", tmp_path / ".aegis" / "run")
+    monkeypatch.setattr(aegis, "RUN_PROFILE", tmp_path / ".aegis" / "run" / "profile")
     monkeypatch.setattr(aegis.shutil, "which", lambda name: "opencode")
     version = {"value": "1.19.5"}
     calls = Calls()
