@@ -417,3 +417,18 @@ def test_the_status_script_is_served_by_the_proxy(proxied):
     assert b"textContent" in body and b"innerHTML" not in body and b"tui.toast.show" in body
     status, _, _ = call(port, path=aegis_web.STATUS_PATH, origin="http://attacker.example")
     assert status == 403
+
+
+def test_without_the_status_script_a_page_passes_through_unchanged():
+    """For OpenCode 2.x, whose page signs its own requests in, so the script couldn't read its events."""
+    FakeOpenCode.seen = []
+    upstream = ThreadingHTTPServer(("127.0.0.1", 0), FakeOpenCode)
+    upstream.daemon_threads = True
+    threading.Thread(target=upstream.serve_forever, daemon=True).start()
+    try:
+        with aegis_web.Proxy(0, upstream.server_address[1], status=False) as proxy:
+            status, _, body = call(proxy.port, path="/page", **DOCUMENT)
+            assert status == 200 and aegis_web.STATUS_TAG not in body and body.endswith(b"</html>")
+            assert call(proxy.port, path="/", origin="https://evil.example")[0] == 403  # still checked
+    finally:
+        upstream.shutdown()
