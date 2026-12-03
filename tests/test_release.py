@@ -91,7 +91,8 @@ def prep(repo_root):
 
 @pytest.fixture
 def tree(prep, repo_root, tmp_path):
-    """A copy of every file the release changes, with something under Unreleased."""
+    """A copy of every file the release changes, with something under Unreleased and a line of prose
+    that names the current version, as the guide's "This guide is for release ..." does."""
     import shutil
 
     for name in [*prep.VERSION_FILES, *prep.TAG_FILES, "CHANGELOG.md"]:
@@ -102,7 +103,21 @@ def tree(prep, repo_root, tmp_path):
         log.read_text(encoding="utf-8").replace("## [Unreleased]\n", "## [Unreleased]\n\n### Added\n\n- A thing.\n"),
         encoding="utf-8",
     )
+    guide = tmp_path / "docs" / "GUIDE.md"
+    old = prep.current_version(tmp_path)
+    guide.write_text(guide.read_text(encoding="utf-8") + f"\nThis guide is for release {old}.\n", encoding="utf-8")
     return tmp_path
+
+
+def edit_prose_by_hand(prep, root, old: str, new: str) -> None:
+    """What the maintainer does before the release commit: every line of prose that names the old
+    version now names the new one. The lines the script changes itself are left to it."""
+    forms = [form.format(v=old) for form in prep.TAG_FILES.values()]
+    for name in prep.PROSE_FILES:
+        path = root / name
+        lines = path.read_text(encoding="utf-8").split("\n")
+        lines = [line if any(f in line for f in forms) else line.replace(old, new) for line in lines]
+        path.write_text("\n".join(lines), encoding="utf-8")
 
 
 def next_version(prep, root) -> tuple[str, str]:
@@ -155,17 +170,9 @@ class FakeGit:
 
 
 def test_a_commit_is_made_only_when_every_check_passes(prep, tree):
-    _, new = next_version(prep, tree)
+    old, new = next_version(prep, tree)
+    edit_prose_by_hand(prep, tree, old, new)
     git = FakeGit()
-    for name in prep.PROSE_FILES:  # the hand-written prose that names the version, updated by hand
-        path = tree / name
-        path.write_text(path.read_text(encoding="utf-8").replace(prep.current_version(tree), "X.Y.Z"), encoding="utf-8")
-    for name, form in prep.TAG_FILES.items():
-        path = tree / name
-        path.write_text(
-            path.read_text(encoding="utf-8").replace(form.format(v="X.Y.Z"), form.format(v=prep.current_version(tree))),
-            encoding="utf-8",
-        )
     assert prep.prepare(tree, new, "2027-01-02", commit=True, checks=lambda root: [], git_run=git) == 0
     assert ("add", "--update") in git.calls
     assert ("commit", "-s", "-m", f"Release {new}") in git.calls
