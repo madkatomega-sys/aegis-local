@@ -87,6 +87,14 @@ loops:
   retries: 2         # for thinking and tool calls; an answer is gone on with once, then ended, or
   corrections: 6     # up to this many times while it's under
   enough: 0.8        # this share of the length the user asked for
+  # Habits: repetition too far apart to be a loop. Nothing is cut: a long reply is paused at the end of a
+  # sentence, and the model is asked to go on in other words.
+  habit_gram: 5      # in paragraphs, this many words in a row,
+  habit: 4           # back this many times anywhere in the reply, more than `phrase`'s gap apart,
+  opening: 6         # or this many sentences starting with the same two words,
+  opening_share: 0.15  # if they are this share of the reply's sentences,
+  habit_after: 250   # in a reply of at least this many words,
+  steers: 2          # pause it, at most this many times a reply
 
 # Every field is bounded. llama-server compiles maxLength and maxItems into the decoding grammar,
 # so an extraction holds at most 4,100 characters of content. Every token is at least one

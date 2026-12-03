@@ -19,6 +19,11 @@ All notable changes to this project are recorded here. The format follows
 
 ### Changed
 
+- The router corrects a long reply's habits, not only its loops: a phrase that keeps coming back, or
+  sentences that keep starting with the same two words, too far apart to be cut. Nothing is cut for a
+  habit. The reply is paused at the end of a sentence, and the model is asked to go on from there in
+  other words, at most twice a reply. Code, lists, thinking and tool calls are never paused. 0.4's
+  essays repeated below the loop limits (V1); the settings are under `loops` in `config/router.yaml`.
 - Held calls that no chat can use any more expire: when their chat's connection closes, when the guard
   restarts, and after a day with no decision (`approvals.expire_after_minutes` in `config/policy.yaml`;
   0 means never). An approval given but not used expires the same way. `aegis.py pending` shows how long
