@@ -3,7 +3,7 @@ import json
 import pytest
 import yaml
 
-from aegis_guard.ledger import Ledger
+from aegis_guard.ledger import Decision, Ledger
 from aegis_guard.policy import Action, Policy, SessionTaint
 from aegis_guard.quarantine import (
     BEGIN,
@@ -277,3 +277,83 @@ def test_an_origin_that_is_not_plain_is_dropped(bad):
 def test_content_without_a_record_is_left_alone(last):
     content = [block(last)]
     assert split_origins(content) == (content, [])
+
+
+# -- held calls that can no longer be used expire ------------------------------------------------
+
+
+def hold(ledger: Ledger, session: str = "s1", digest: str = "d") -> str:
+    return ledger.request_approval(session=session, tool="t", digest=digest, arguments={}, reason="r", taint_sources=[])
+
+
+def test_a_closed_chats_held_and_approved_calls_expire(tmp_path):
+    ledger = Ledger(tmp_path / "ledger.sqlite")
+    held, approved, other = hold(ledger, "s1", "d1"), hold(ledger, "s1", "d2"), hold(ledger, "s2", "d1")
+    assert ledger.decide(approved, approve=True)
+    assert ledger.expire(note="the chat's connection closed", sessions=["s1"]) == 2
+    assert [p.id for p in ledger.pending()] == [other]
+    assert not ledger.consume_approval("s1", "d2")  # an approval given but not used expires too
+    decision = ledger.decide(held, approve=True)
+    assert not decision and decision.status == "expired" and decision.note == "the chat's connection closed"
+    assert hold(ledger, "s1", "d1") != held  # asking again holds the call anew
+    ledger.close()
+
+
+def test_a_held_call_expires_after_the_maximum_age(tmp_path, monkeypatch):
+    import aegis_guard.ledger as ledger_module
+
+    clock = [1_000_000.0]
+    monkeypatch.setattr(ledger_module.time, "time", lambda: clock[0])
+    ledger = Ledger(tmp_path / "ledger.sqlite", max_age=3600)
+    old = hold(ledger, digest="old")
+    clock[0] += 1800
+    new = hold(ledger, digest="new")
+    assert [(p.id, p.waiting_seconds) for p in ledger.pending()] == [(old, 1800), (new, 0)]
+    clock[0] += 1801
+    assert [p.id for p in ledger.pending()] == [new]
+    decision = ledger.decide(old, approve=False)
+    assert decision.status == "expired" and decision.note == "nobody decided on it within 1 h"
+    ledger.close()
+
+
+def test_without_a_maximum_age_held_calls_wait(tmp_path, monkeypatch):
+    import aegis_guard.ledger as ledger_module
+
+    clock = [1_000_000.0]
+    monkeypatch.setattr(ledger_module.time, "time", lambda: clock[0])
+    ledger = Ledger(tmp_path / "ledger.sqlite")
+    held = hold(ledger)
+    clock[0] += 30 * 86400
+    assert [p.id for p in ledger.pending()] == [held]
+    ledger.close()
+
+
+def test_an_unknown_id_has_no_status(tmp_path):
+    ledger = Ledger(tmp_path / "ledger.sqlite")
+    assert ledger.decide("nope", approve=True) == Decision(False, None)
+    ledger.close()
+
+
+def test_a_ledger_from_before_expiry_is_migrated(tmp_path):
+    import sqlite3
+
+    path = tmp_path / "ledger.sqlite"
+    db = sqlite3.connect(path)
+    db.executescript(
+        """
+        CREATE TABLE approvals (
+            id TEXT PRIMARY KEY, created REAL NOT NULL, decided REAL, session TEXT NOT NULL, tool TEXT NOT NULL,
+            digest TEXT NOT NULL, arguments TEXT NOT NULL, reason TEXT NOT NULL, taint_sources TEXT NOT NULL,
+            status TEXT NOT NULL CHECK (status IN ('pending', 'approved', 'denied', 'consumed'))
+        );
+        CREATE INDEX approvals_lookup ON approvals (session, digest, status);
+        INSERT INTO approvals VALUES ('a1', 1.0, NULL, 's1', 't', 'd', '{}', 'r', '[]', 'pending');
+        INSERT INTO approvals VALUES ('a2', 1.0, 2.0, 's1', 't', 'e', '{}', 'r', '[]', 'consumed');
+        """
+    )
+    db.close()
+    ledger = Ledger(path)
+    assert [p.id for p in ledger.pending()] == ["a1"]
+    assert ledger.expire(note="restart", before=10.0) == 1
+    assert ledger.decide("a2", approve=True).status == "consumed"
+    ledger.close()

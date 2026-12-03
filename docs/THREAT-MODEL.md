@@ -63,7 +63,8 @@ triggers. (The sandbox limits the damage such weights could do, but detecting th
   `tests/test_breaker.py`).
 - `tests/test_guard_app.py` drives the guard over HTTP with a fixture GitHub issue that contains
   a prompt injection, and checks that the raw text never reaches the caller, the session is
-  tainted, the mutating call it asks for is held, and an approval works exactly once.
+  tainted, the mutating call it asks for is held, and an approval works exactly once. It also checks
+  that held calls expire when their connection closes or the guard restarts.
 - `tests/smoke/smoke.py` runs on every CI build against the real containers. Besides the
   injection and breaker checks, it confirms from inside each sandbox that the internet, the
   router, other sandboxes, and the container's own root filesystem are all unreachable or
@@ -130,7 +131,10 @@ triggers. (The sandbox limits the damage such weights could do, but detecting th
   can't make a draft true.
 - **Guard sessions live in memory.** Restarting the guard ends every session, including its
   taint and breaker state; clients must start a new session, which begins untainted. Approvals
-  persist in the ledger, but an approval only matches the session that asked for it.
+  persist in the ledger, but an approval only matches the session that asked for it, so at start
+  the guard marks every held or approved-but-unused call from before it as expired. A held call
+  also expires when its chat's connection closes, and after `approvals.expire_after_minutes`
+  (a day by default).
 - **A session is a chat, not a whole OpenCode server, when the chat plugin is loaded.**
   - **How it works:** OpenCode keeps one MCP connection for as long as its server runs.
     `.opencode/plugins/aegis-chat.ts` (loaded by `aegis.py opencode`) tags each call with its

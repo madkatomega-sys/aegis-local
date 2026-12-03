@@ -36,6 +36,9 @@ approvals:
   # when_private : hold once the session has read your own data (the default for them)
   # when_exposed : hold once it has read both your own data and untrusted content
   default_for_mutating: when_tainted
+  # A held call that nobody approves or denies expires after this many minutes (0: never). It also
+  # expires when its chat's connection closes or the guard restarts, since no chat can use it then.
+  expire_after_minutes: 1440
 
 # Tool rules. The first matching pattern wins. Tools that match no rule are denied and hidden.
 # Names are "<server>__<tool>" as the guard exposes them.

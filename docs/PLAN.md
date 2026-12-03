@@ -505,6 +505,10 @@ Sizes: S is up to half a day, M one to two days, L more than two days.
 7. **L1's opt-in rule.**
 8. **V5 to V7** in between, and the "needs you" items whenever they are available.
 
+**Progress:**
+- **V3 is done:** held calls expire when their connection closes, when the guard restarts, or after a
+  day, and `pending` shows how long each has waited.
+
 If 0.5 runs long, L1 and L5 move to 0.6. They are the largest and most open-ended, and nothing
 else depends on them.
 
