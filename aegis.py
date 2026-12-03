@@ -18,7 +18,7 @@ Standard library only, so a fresh machine needs nothing but Python 3.11+ to run 
                                                 install the loaded project's dependencies (wheels only)
     python aegis.py workspace export            write the sandbox's changes to exports/*.patch
     python aegis.py opencode [PROJECT]          start OpenCode wired to the harness
-    python aegis.py opencode --web [PROJECT]    the same in OpenCode's browser interface (OpenCode 1.x)
+    python aegis.py opencode --web [PROJECT]    the same in OpenCode's browser interface
     python aegis.py env                         print shell lines that export the client token
     python aegis.py models suggest              detect the GPU and RAM; suggest a profile and its models
     python aegis.py models get [--profile NAME] download the profile's models, check SHA-256, set .env
@@ -1070,12 +1070,13 @@ def cmd_opencode(args: argparse.Namespace) -> int:
     if not args.web:
         return subprocess.call([binary, *([args.project] if args.project else [])], env=env)
 
-    # The browser interface is `opencode web`, an OpenCode 1.x command. OpenCode 2.x serves its GUI
-    # from a shared background service, which hangs on every turn with this stack (see docs/GUIDE.md).
+    # Both 1.x and 2.x serve the browser interface from `opencode serve`, checked on 1.19.5 and 2.3.0.
+    # 2.x is started here as a private server, not through its shared background service.
     version = opencode_version(binary)
-    if not version.split(".")[0].isdigit() or int(version.split(".")[0]) != 1:
+    major = int(version.split(".")[0]) if version.split(".")[0].isdigit() else 0
+    if major not in (1, 2):
         die(
-            f"--web needs OpenCode 1.x (checked on 1.19.5); found {version or 'an unknown version'}. "
+            f"--web needs OpenCode 1.x or 2.x (checked on 1.19.5 and 2.3.0); found {version or 'an unknown version'}. "
             "Install it with `npm install -g opencode-ai@1.19.5`, "
             "or run `python aegis.py opencode` for the terminal UI."
         )
@@ -1097,11 +1098,15 @@ def cmd_opencode(args: argparse.Namespace) -> int:
     internal = aegis_web.free_port()
     url = f"http://127.0.0.1:{args.port}/"
     try:
-        proxy = aegis_web.Proxy(args.port, internal)
+        proxy = aegis_web.Proxy(args.port, internal, status=major == 1)
     except OSError as exc:
         die(f"can't listen on 127.0.0.1:{args.port} ({exc}); pick another with --port")
     print(f"OpenCode {version} browser interface: {url}")
-    print(f"sign in as user `opencode` with password {password}   (also in .aegis/tokens.env)")
+    if major == 1:
+        print(f"sign in as user `opencode` with password {password}   (also in .aegis/tokens.env)")
+    else:
+        print(f'sign in with "Use password": server address {url.rstrip("/")}, password {password}')
+        print("  (the password is also in .aegis/tokens.env; the page remembers both)")
     print(f"project folder: {project}   stop with Ctrl+C")
     print(f"(OpenCode itself listens on 127.0.0.1:{internal}, behind an origin check on {args.port})")
     sys.stdout.flush()
@@ -1192,7 +1197,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("opencode", help="start OpenCode wired to the harness")
     p.add_argument("project", nargs="?")
-    p.add_argument("--web", action="store_true", help="open OpenCode's browser interface on 127.0.0.1 (OpenCode 1.x)")
+    p.add_argument("--web", action="store_true", help="open OpenCode's browser interface on 127.0.0.1")
     p.add_argument("--port", type=int, default=4096, help="port for --web (default 4096)")
     p.add_argument("--no-browser", action="store_true", help="with --web, don't open a browser")
     p.set_defaults(func=cmd_opencode)

@@ -424,3 +424,113 @@ def test_a_reply_that_is_long_enough_just_stops_when_the_ending_loops(ask):
     assert out["content"].strip().endswith(prose(14, 61)) and GAVE_UP not in out["content"]
     assert out["finish"] == ["stop"] and len(tier.bodies) == 3
     assert next(m for m in tier.bodies[2]["messages"] if m["role"] == "assistant")["content"].startswith("[...] ")
+
+
+# -- habits: repetition too far apart to be a loop ----------------------------------------------------
+
+
+def habitual(times: int, every: int = 22, mark: str = "") -> str:
+    """An essay that comes back to one phrase every `every` sentences, too far apart for the loop rules."""
+    parts = [f"{mark}{prose(every, seed=100 + i)} Then came the quiet weight of {WORDS[i]}." for i in range(times)]
+    return "\n\n".join(parts)
+
+
+def openings(times: int, every: int = 4) -> str:
+    """An essay in which every `every`-th sentence starts with the same two words."""
+    sentences = [prose(1, seed=200 + i) for i in range(times * every)]
+    return " ".join("Above all " + s[0].lower() + s[1:] if i % every == 0 else s for i, s in enumerate(sentences))
+
+
+def steered(text: str, config: LoopConfig = CONFIG, step: int = 7) -> tuple[Watch, str]:
+    w = Watch(config, phrases=True)
+    shown = ""
+    for i in range(0, len(text), step):
+        shown += w.feed(text[i : i + step])
+        if w.paused:
+            return w, shown
+    return w, shown + w.finish()
+
+
+@pytest.mark.parametrize("step", [1, 7, 10_000])
+def test_a_phrase_that_keeps_coming_back_far_apart_pauses_the_reply_at_a_sentence_end(step):
+    text = habitual(8)
+    w, shown = steered(text, step=step)
+    assert w.paused == '"then came the quiet weight"' and not w.looping
+    assert shown == w.released and text.startswith(shown)
+    assert shown.endswith(f"the quiet weight of {WORDS[3]}.\n\n")  # the fourth time, and nothing cut
+
+
+def test_sentences_that_keep_starting_alike_pause_the_reply():
+    w, shown = steered(openings(12))
+    assert w.paused == 'starting sentences with "above all"' and shown.endswith(".")
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        habitual(3),  # not often enough
+        habitual(6, every=2),  # close enough for the loop rules, which let it be
+        habitual(8, mark="- "),  # a list
+        "```\n" + habitual(8) + "\n```\n",  # code
+        " ".join(f"Above all {prose(1, seed=i).lower()}" for i in range(30)),  # every sentence: a figure
+    ],
+)
+def test_lists_code_figures_and_rare_phrases_are_not_habits(text):
+    w, shown = steered(text)
+    assert not w.paused and shown == text
+
+
+def test_a_short_reply_has_no_habits():
+    assert not steered(habitual(8), LoopConfig(habit_after=100_000))[0].paused
+
+
+def test_after_going_on_the_same_habit_must_come_back_as_often_again_and_pauses_are_limited():
+    w, _ = steered(habitual(8))
+    w.go_on()
+    w.feed("\n\n" + habitual(9).split("\n\n", 4)[-1])  # four more times, and a sentence after
+    assert w.paused == '"then came the quiet weight"'
+    w.go_on()
+    w.feed("\n\n" + habitual(20))
+    assert not w.paused  # two pauses a reply, at most
+
+
+def test_a_reply_that_ends_just_after_a_pause_loses_nothing():
+    text = habitual(4) + " The end"
+    w, shown = steered(text, step=10_000)
+    assert w.paused
+    assert shown + w.finish() == text and not w.paused
+
+
+def test_a_habit_pauses_the_reply_and_the_model_goes_on_in_other_words(ask):
+    text, after = habitual(8), prose(10, 2)
+    out, tier = ask([*said(text), STOP], [*said(after), STOP])
+    first = text[: text.index(f"of {WORDS[3]}.") + len(f"of {WORDS[3]}.\n\n")]
+    assert out["content"] == first + after and GAVE_UP not in out["content"]
+    assert out["finish"] == ["stop"] and len(out["ids"]) == 1 and len(tier.bodies) == 2
+    assert tier.taken[0] < len(said(text))  # the tier was stopped
+    told = tier.bodies[1]["messages"][-1]["content"]
+    assert 'using "then came the quiet weight" again and again' in told
+    assert tier.bodies[1]["messages"][-2] == {"role": "assistant", "content": first}
+
+
+def test_when_the_tier_cant_go_on_after_a_pause_the_reply_just_ends(ask):
+    out, _ = ask([*said(habitual(8)), STOP])
+    assert out["content"].endswith(f"of {WORDS[3]}.\n\n") and out["finish"] == ["stop"]
+
+
+def test_tool_arguments_and_thinking_have_no_habits(ask):
+    args = json.dumps({"draft": habitual(8)})
+    out, tier = ask([*said(habitual(8), "reasoning_content"), *called(args, "aegis_writing__audit_draft"), CALL])
+    assert out["arguments"] == args and len(tier.bodies) == 1
+
+
+def test_a_pause_in_a_paragraph_is_joined_with_a_space(ask):
+    text, after = habitual(8).replace(f"of {WORDS[3]}.\n\n", f"of {WORDS[3]}. "), prose(10, 2)
+    out, _ = ask([*said(text), STOP], [*said(after), STOP])
+    assert f"of {WORDS[3]}. {after}" in out["content"]
+
+
+def test_a_pause_at_the_end_of_a_paragraph_keeps_the_break():
+    text = habitual(4).replace(f"of {WORDS[3]}.", f"of {WORDS[3]}.\n\nMore words follow.")
+    w, shown = steered(text)
+    assert w.paused and shown.endswith(f"of {WORDS[3]}.\n\n")

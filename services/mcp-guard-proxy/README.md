@@ -18,8 +18,11 @@ and applies [`config/policy.yaml`](../../config/policy.yaml) to every call.
 
 1. **Policy.** No matching rule or a deny rule: denied. A mutating tool in a tainted session (or
    one marked `approval: always`): held until `python aegis.py approve <id>`.
-2. **Circuit breaker.** Budget, repeat, retry-after-failure, oscillation, near-miss streak. Once
-   tripped, the session's tool access stays stopped until `python aegis.py reset <session>`.
+2. **Circuit breaker.** Repeat, retry-after-failure, oscillation and near-miss streak refuse only
+   the call that matches them. The budget and the failure streak pause the session until the
+   user's next message in the chat (signed into the chat tag by the OpenCode plugin), or, for a
+   client without the plugin, until `python aegis.py reset <session>`. A call the user approved
+   runs even in a paused session.
 3. **Upstream call.**
 4. **Taint and quarantine.** Output from an untrusted server taints the session and is replaced
    by a structured extraction before it reaches the agent.
