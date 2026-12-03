@@ -32,7 +32,7 @@ triggers. (The sandbox limits the damage such weights could do, but detecting th
 | Malformed or invented tool calls | Grammar/JSON-schema constrained decoding; strict argument validation | `llama-server`, router, guard |
 | Prompt injection leading to an action | Session taint high-water mark; quarantine through the Tier 0 extractor; approvals for mutating tools in tainted sessions | Guard |
 | A reply that repeats itself without end | The router watches each streamed reply, cuts a loop where it began and asks the model to go on or end; a tool call is passed on only once whole, so one whose arguments loop never reaches a tool | Router (`loops.py`, `streams.py`) |
-| Infinite loops and retry spirals | Canonical call hashing, oscillation detection, near-duplicate failure streaks, a failure-streak limit that workspace edits don't reset, hard budgets | Guard |
+| Infinite loops and retry spirals | Canonical call hashing, oscillation detection, near-duplicate failure streaks, a failure-streak limit that workspace edits don't reset, a call budget; a stuck chat pauses until the user's next message | Guard |
 | Destructive commands | Allowlisted commands, no shell, read-only root, `tmpfs` scratch, dropped capabilities, resource limits | Sandbox workers |
 | Data exfiltration from sandboxes | Internal-only network with no route out | Compose networks |
 | A malicious or compromised package installed for the project's tests (`workspace prepare`) | The install runs in its own container: it has network access but never sees the repository (it gets only the dependency list), holds no tokens, and shares no network with the router, guard, or workers. By default it installs wheels only, so no build script runs. Requirements must name packages on the index: no pip options, URLs, or paths. The worker mounts the result read-only. The user starts it; the agent can't | `workspace-prepare`, `prepare.py` |
@@ -175,7 +175,14 @@ triggers. (The sandbox limits the damage such weights could do, but detecting th
 - **A change to the workspace restarts the loop checks.** After a successful `progress` call
   (a new patch or edit), the guard no longer counts earlier results against identical calls, so
   the agent can rerun the tests. An agent that keeps producing new changes is stopped by the
-  failure streak (five failed runs in a row) or the session budget, not by the repeat rules.
+  failure streak (five failed runs in a row) or the call budget, not by the repeat rules.
+- **The user's next message resumes a paused chat.** The budget and the failure streak count
+  from the user's latest message, which the OpenCode chat plugin signs into its chat tag. The
+  plugin takes it from OpenCode when the user sends it, and ignores subagents' chats, whose
+  prompts the model writes. A plugin that OpenCode loads could still send a prompt of its own
+  and resume a chat; the guard can't tell that from the user. A loop rule refuses one call and
+  doesn't pause the chat, so a model can keep trying new calls until five fail or are refused in
+  a row.
 - **Every tool that changes the workspace needs its own policy rule.** The `code__*` catch-all
   in `config/policy.yaml` is read-only, so a new code-worker tool that writes is approval-free
   until it gets a `mutating` rule ahead of the catch-all. `tests/test_policy.py` checks this for

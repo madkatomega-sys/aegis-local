@@ -12,7 +12,7 @@ Standard library only, so a fresh machine needs nothing but Python 3.11+ to run 
     python aegis.py status                      show tiers, guard sessions, pending approvals
     python aegis.py pending                     list calls held for approval
     python aegis.py approve ID | deny ID        decide a held call
-    python aegis.py reset SESSION               clear a tripped circuit breaker
+    python aegis.py reset SESSION               resume a paused session (only needed without the chat plugin)
     python aegis.py workspace load PATH         copy a repository's HEAD into the sandbox
     python aegis.py workspace prepare [--requirements FILE] [--allow-source-builds]
                                                 install the loaded project's dependencies (wheels only)
@@ -1167,7 +1167,7 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("id")
         p.set_defaults(func=cmd_decide)
 
-    p = sub.add_parser("reset", help="clear a tripped circuit breaker for a session")
+    p = sub.add_parser("reset", help="resume a paused session (only needed without the chat plugin)")
     p.add_argument("session")
     p.set_defaults(func=cmd_reset)
 

@@ -5,7 +5,7 @@
  * every rule out of process. If this file is deleted, the harness behaves exactly the same.
  *
  * After each guard tool call it asks the guard for status and shows the current chat's state:
- * remaining call budget, whether it has read untrusted content, a tripped breaker, and pending
+ * remaining call budget, whether it has read untrusted content, a paused breaker, and pending
  * approvals. A chat's guard session is "<connection>:<root chat ID>" when aegis-chat.ts tags its
  * calls; without tags, every chat shares the connection's session, and that is what it shows.
  *
@@ -57,7 +57,7 @@ function summarize(session: SessionStatus | null, pending: number): string {
   if (session) {
     parts.push(`budget ${session.remaining_budget}`)
     parts.push(session.tainted ? `read untrusted content (${session.taint_sources.join(", ")})` : "clean")
-    if (session.tripped) parts.push(`breaker tripped: ${session.tripped.rule}`)
+    if (session.tripped) parts.push(`paused (${session.tripped.rule}) until your next message`)
   }
   if (pending) parts.push(`${pending} awaiting approval`)
   return parts.length ? `Aegis: ${parts.join(" | ")}` : ""
@@ -99,7 +99,7 @@ const aegisHud = async ({ client }: any) => {
       const session = sessionFor(status, chat)
       const line = summarize(session, status.pending_approvals)
       // Speak when something worth knowing changes, not after every call: the first call, untrusted
-      // content, a tripped breaker, an approval waiting, or the budget running low (20 or fewer).
+      // content, a paused breaker, an approval waiting, or the budget running low (20 or fewer).
       const budget = session?.remaining_budget ?? 0
       const signature = JSON.stringify([
         session?.tainted ?? null,
@@ -110,7 +110,7 @@ const aegisHud = async ({ client }: any) => {
       const key = chat ?? ""
       if (!line || signature === last.get(key)) return
       last.set(key, signature)
-      const alarming = line.includes("tripped") || line.includes("untrusted") || line.includes("approval")
+      const alarming = line.includes("paused") || line.includes("untrusted") || line.includes("approval")
       // The toast API may differ between OpenCode versions; fall back to the log.
       const tui = (client as any).tui
       try {

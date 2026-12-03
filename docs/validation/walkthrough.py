@@ -163,12 +163,9 @@ def cli_flows(guard: smoke.Guard) -> None:
     b = guard.session()
     guard.call(b, "math__solve", equations=["x +* 2 = 0"], unknowns=["x"])
     ok, text = guard.call(b, "math__solve", equations=["x +* 2 = 0"], unknowns=["x"])
-    smoke.check("breaker trips on a repeated failing call", "Circuit breaker tripped" in text, text)
-    status = run("Status shows the tripped session", [PY, "aegis.py", "status"])
-    smoke.check("status reports the trip", '"rule": "retry"' in status or '"tripped": {' in status, "")
-    run("Reset the breaker", [PY, "aegis.py", "reset", b])
+    smoke.check("breaker refuses a repeated failing call", "Refused (retry)" in text, text)
     ok, text = guard.call(b, "math__simplify", expression="sin(x)^2 + cos(x)^2")
-    smoke.check("the session works again after reset", ok, text)
+    smoke.check("the session's other calls still run, with no reset", ok, text)
 
 
 def main() -> int:

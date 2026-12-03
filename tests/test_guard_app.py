@@ -8,6 +8,7 @@ user's approval.
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -252,20 +253,68 @@ def test_extractor_failure_fails_closed(guard):
     assert INJECTION not in text_of(result)
 
 
-def test_repeated_failing_call_trips_the_breaker(guard):
+def test_a_repeated_failing_call_is_refused_and_nothing_else_is(guard):
+    """Found in OpenCode's build mode: one retried test run stopped every tool in the chat, a new
+    patch and an approved workspace reset included, until the user ran `aegis.py reset`."""
     client, fakes = guard
     fakes.patch_fails = True
     session = open_session(client)
     first = call(client, session, "code__apply_patch", {"diff": "bad"})
     assert first["isError"] and "patch does not apply" in text_of(first)
     second = call(client, session, "code__apply_patch", {"diff": "bad"})
-    assert "Circuit breaker tripped" in text_of(second)
+    assert "Refused (retry)" in text_of(second) and "other tools still work" in text_of(second)
     assert len(fakes.patch_calls) == 1
-    # Once tripped, the session stays stopped until the user resets it.
-    assert "Circuit breaker tripped" in text_of(call(client, session, "code__read_file", {"path": "a"}))
-    reset = client.post(f"/admin/sessions/{session}/reset", headers={"Authorization": f"Bearer {ADMIN_TOKEN}"})
-    assert reset.status_code == 200
     assert not call(client, session, "code__read_file", {"path": "a"}).get("isError")
+    fakes.patch_fails = False
+    assert not call(client, session, "code__apply_patch", {"diff": "better"}).get("isError")
+    assert admin_status(client)["sessions"][session]["tripped"] is None
+
+
+def test_failures_in_a_row_pause_the_chat_until_the_users_next_message(guard):
+    client, fakes = guard
+    fakes.patch_fails = True
+    connection = open_session(client)
+    turn = {"n": "msg_1"}
+
+    def patch(n: int) -> dict:
+        return call(client, connection, "code__apply_patch", tagged("chat-a", {"diff": f"bad {n}"}, turn=turn["n"]))
+
+    # Failed or refused (the near-miss rule refuses the third): either way, a failed step.
+    for n in range(5):
+        assert patch(n)["isError"]
+    paused = patch(5)
+    assert "Paused (failures)" in text_of(paused) and "next message" in text_of(paused)
+    still = call(client, connection, "code__read_file", tagged("chat-a", {"path": "a"}, turn=turn["n"]))
+    assert "Paused (failures)" in text_of(still)
+    assert admin_status(client)["sessions"][f"{connection}:chat-a"]["tripped"]["rule"] == "failures"
+    # The user writes again: the chat resumes, with no command to run.
+    turn["n"] = "msg_2"
+    assert not call(client, connection, "code__read_file", tagged("chat-a", {"path": "a"}, turn=turn["n"])).get(
+        "isError"
+    )
+    assert admin_status(client)["sessions"][f"{connection}:chat-a"]["tripped"] is None
+
+
+def test_a_new_turn_keeps_the_chats_taint(guard):
+    client, fakes = guard
+    connection = open_session(client)
+    call(client, connection, "github__get_issue", tagged("chat-a", {"number": 7}, turn="msg_1"))
+    held = call(client, connection, "code__apply_patch", tagged("chat-a", {"diff": "x"}, turn="msg_2"))
+    assert "Held for approval" in text_of(held)
+
+
+def test_a_call_the_user_approved_runs_in_a_paused_chat(guard):
+    """The case from OpenCode: the user approved a workspace reset, and the stopped breaker refused it anyway."""
+    client, fakes = guard
+    fakes.patch_fails = True
+    session = open_session(client)
+    for n in range(5):
+        call(client, session, "code__apply_patch", {"diff": f"bad {n}"})
+    held = call(client, session, "code__reset_workspace", {})
+    assert "Held for approval" in text_of(held)
+    approval = re.search(r"\(id ([0-9a-f]+)\)", text_of(held)).group(1)
+    client.post(f"/admin/approvals/{approval}/approve", json={}, headers={"Authorization": f"Bearer {ADMIN_TOKEN}"})
+    assert "Paused" not in text_of(call(client, session, "code__reset_workspace", {}))
 
 
 def test_fixing_the_code_and_rerunning_the_same_check_is_allowed(guard):
@@ -287,15 +336,15 @@ def test_reapplying_a_patch_does_not_excuse_a_retry(guard):
     fakes.patch_calls.clear()  # the fake's "already applied" state isn't the point here
     call(client, session, "code__apply_patch", {"diff": "wrong"})
     again = call(client, session, "code__run_check", {"check": "pytest"})
-    assert "Circuit breaker tripped (retry)" in text_of(again)
+    assert "Refused (retry)" in text_of(again)
 
 
 # -- chats: one OpenCode server, one MCP connection, many chats ----------------------------------
 
 
-def tagged(chat_id: str, arguments: dict, token: str = CLIENT_TOKEN) -> dict:
+def tagged(chat_id: str, arguments: dict, token: str = CLIENT_TOKEN, turn: str | None = None) -> dict:
     """Arguments as the Aegis OpenCode plugin sends them for a chat."""
-    return {**arguments, chat.TAG_ARG: chat.sign(chat_id, token)}
+    return {**arguments, chat.TAG_ARG: chat.sign(chat_id, token, turn)}
 
 
 def admin_status(client: TestClient) -> dict:
@@ -308,15 +357,10 @@ def test_each_chat_has_its_own_breaker(guard):
     connection = open_session(client)
     pytest_run = {"check": "pytest"}
     assert call(client, connection, "code__run_check", tagged("chat-a", pytest_run))["isError"]
-    assert "Circuit breaker tripped" in text_of(
-        call(client, connection, "code__run_check", tagged("chat-a", pytest_run))
-    )
+    assert "Refused (retry)" in text_of(call(client, connection, "code__run_check", tagged("chat-a", pytest_run)))
     # A new chat on the same connection starts with a clean breaker.
     other = call(client, connection, "code__run_check", tagged("chat-b", pytest_run))
-    assert "Circuit breaker tripped" not in text_of(other) and "exit code 1" in text_of(other)
-    sessions = admin_status(client)["sessions"]
-    assert sessions[f"{connection}:chat-a"]["tripped"]["rule"] == "retry"
-    assert sessions[f"{connection}:chat-b"]["tripped"] is None
+    assert "Refused" not in text_of(other) and "exit code 1" in text_of(other)
 
 
 def test_each_chat_has_its_own_taint(guard):
@@ -345,11 +389,13 @@ def test_untagged_calls_share_the_connection_session(guard):
         "chat-b.not-a-real-mac",
         chat.sign("chat-b", "a-different-token-0123456789"),
         chat.sign("chat-b", CLIENT_TOKEN)[:-1] + "0",
+        chat.sign("chat-b", CLIENT_TOKEN, "msg_1").replace(".msg_1.", ".msg_2."),
+        "chat-b.msg_1." + chat.sign("chat-b", CLIENT_TOKEN).rpartition(".")[2],
         "no-mac-at-all",
         "../x." + "0" * 64,
         42,
     ],
-    ids=["made-up", "wrong-key", "altered", "no-mac", "bad-id", "not-a-string"],
+    ids=["made-up", "wrong-key", "altered", "turn-swapped", "turn-added", "no-mac", "bad-id", "not-a-string"],
 )
 def test_a_tag_that_does_not_verify_is_refused(guard, tag):
     """A model can write `_aegis_chat` into its arguments, but it can't sign one: the call is denied."""
@@ -392,9 +438,9 @@ def test_a_chat_session_can_be_reset(guard):
     client, fakes = guard
     fakes.patch_fails = True
     connection = open_session(client)
-    for _ in range(2):
-        last = call(client, connection, "code__apply_patch", tagged("chat-a", {"diff": "bad"}))
-    assert "Circuit breaker tripped" in text_of(last)
+    for n in range(6):
+        last = call(client, connection, "code__apply_patch", tagged("chat-a", {"diff": f"bad {n}"}))
+    assert "Paused (failures)" in text_of(last)
     session = f"{connection}:chat-a"
     reset = client.post(f"/admin/sessions/{session}/reset", headers={"Authorization": f"Bearer {ADMIN_TOKEN}"})
     assert reset.status_code == 200

@@ -95,13 +95,50 @@ def test_budget_counts_blocked_attempts():
     assert breaker.check("t", {"n": 2}).rule == "budget"
 
 
-def test_trip_is_sticky_until_reset():
+def test_a_loop_rule_refuses_only_the_matching_call():
     breaker = CycleBreaker()
     run(breaker, "t", {"n": 1}, ok=False)
-    assert not breaker.check("t", {"n": 1}).allowed
-    assert not breaker.check("t", {"n": 999}).allowed
-    breaker.reset()
+    refused = breaker.check("t", {"n": 1})
+    assert not refused.allowed and refused.rule == "retry" and not refused.stops_chat
+    assert breaker.tripped is None
     assert breaker.check("t", {"n": 999}).allowed
+
+
+def test_refusals_count_as_failures_so_hammering_one_pauses_the_chat():
+    breaker = CycleBreaker(BreakerConfig(max_consecutive_failures=3))
+    run(breaker, "t", {"n": 1}, ok=False)
+    assert breaker.check("t", {"n": 1}).rule == "retry"
+    assert breaker.check("t", {"n": 1}).rule == "retry"
+    paused = breaker.check("u", {})
+    assert paused.rule == "failures" and paused.stops_chat
+
+
+def test_a_pause_holds_until_the_next_turn():
+    breaker = CycleBreaker(BreakerConfig(max_consecutive_failures=2))
+    run(breaker, "t", {"n": 1}, ok=False)
+    run(breaker, "t", {"n": 2}, ok=False)
+    assert breaker.check("u", {}).rule == "failures"
+    assert breaker.check("v", {"other": True}).rule == "failures"
+    breaker.new_turn()
+    assert breaker.check("v", {"other": True}).allowed
+
+
+def test_a_call_the_user_approved_passes_a_pause_but_not_a_loop_rule():
+    breaker = CycleBreaker(BreakerConfig(max_consecutive_failures=2))
+    run(breaker, "t", {"n": 1}, ok=False)
+    run(breaker, "t", {"n": 2}, ok=False)
+    assert breaker.check("reset", {}).stops_chat
+    assert breaker.check("reset", {}, approved=True).allowed
+    assert breaker.check("t", {"n": 2}, approved=True).rule == "retry"
+
+
+def test_the_budget_counts_from_the_users_last_message():
+    breaker = CycleBreaker(BreakerConfig(max_tool_calls=3))
+    for n in range(3):
+        run(breaker, "t", {"n": n})
+    assert breaker.check("t", {"n": 3}).rule == "budget"
+    breaker.new_turn()
+    assert breaker.check("t", {"n": 3}).allowed
 
 
 def test_config_from_policy_file(repo_root):

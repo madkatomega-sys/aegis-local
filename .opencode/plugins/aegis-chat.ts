@@ -12,6 +12,11 @@
  * as they go. So subagents and forks share the state of the chat they came from, and neither
  * delegating nor forking sheds taint.
  *
+ * The tag also carries the turn: the ID of the user's latest message in the chat, taken when the
+ * user sends it (1.x `chat.message`, 2.x the `prompt` hook) in a chat that isn't a subagent's, so
+ * a prompt the model writes for a subagent never counts. When the turn changes, the guard lifts a
+ * paused breaker for the chat: your next message resumes it, with no command to run.
+ *
  * Nothing depends on this plugin for safety. Without it, every call counts against the connection's
  * one shared session, which is stricter. The model never sees the client token, so it can't forge
  * a tag; the guard refuses any tag that doesn't verify.
@@ -29,6 +34,7 @@ const TOKEN = process.env.AEGIS_CLIENT_TOKEN ?? ""
 const GUARD_TOOL_PREFIX = "aegis_" // OpenCode names the guard's tools aegis_<server>__<tool>
 const TAG_ARG = "_aegis_chat"
 const MAX_DEPTH = 32
+const ID = /^[A-Za-z0-9_-]{1,128}$/
 
 type Next = (sessionID: string) => Promise<string | null | undefined> // undefined: can't tell
 
@@ -54,6 +60,23 @@ function rootFinder(next: Next) {
   }
 }
 
+// The user's latest message in each chat, by the chat's root.
+const turns = new Map<string, string>()
+
+// Note a message the user sent. `typedByUser` is false for a subagent's chat, whose prompts the
+// model writes; if it can't tell, the message doesn't count.
+async function noteTurn(
+  sessionID: unknown,
+  messageID: unknown,
+  typedByUser: (id: string) => Promise<boolean>,
+  rootOf: (id: string) => Promise<string | null>,
+) {
+  if (typeof sessionID !== "string" || typeof messageID !== "string" || !ID.test(messageID)) return
+  if (!(await typedByUser(sessionID))) return
+  const chat = await rootOf(sessionID)
+  if (chat) turns.set(chat, messageID)
+}
+
 // Tag a guard call's arguments in place (OpenCode keeps its own reference to the object).
 async function tag(tool: unknown, sessionID: string, args: any, rootOf: (id: string) => Promise<string | null>) {
   if (typeof tool !== "string" || !tool.startsWith(GUARD_TOOL_PREFIX)) return
@@ -62,8 +85,10 @@ async function tag(tool: unknown, sessionID: string, args: any, rootOf: (id: str
   if (!TOKEN) return
   const chat = await rootOf(sessionID)
   if (!chat) return
-  const mac = createHmac("sha256", TOKEN).update(`aegis-chat:${chat}`).digest("hex")
-  args[TAG_ARG] = `${chat}.${mac}`
+  const turn = turns.get(chat)
+  const signed = turn ? `aegis-chat:${chat}:${turn}` : `aegis-chat:${chat}`
+  const mac = createHmac("sha256", TOKEN).update(signed).digest("hex")
+  args[TAG_ARG] = turn ? `${chat}.${turn}.${mac}` : `${chat}.${mac}`
 }
 
 export default {
@@ -80,7 +105,18 @@ export default {
         return undefined
       }
     })
+    const typedByUser = async (id: string) => {
+      try {
+        const res = await client.session.get({ path: { id } })
+        return Boolean(res?.data) && !res.data.parentID
+      } catch {
+        return false
+      }
+    }
     return {
+      "chat.message": async (input: any, output: any) => {
+        await noteTurn(input?.sessionID, input?.messageID ?? output?.message?.id, typedByUser, rootOf)
+      },
       "tool.execute.before": async (input: any, output: any) => {
         await tag(input?.tool, input?.sessionID, output?.args, rootOf)
       },
@@ -97,6 +133,17 @@ export default {
       } catch {
         return undefined
       }
+    })
+    const typedByUser = async (id: string) => {
+      try {
+        const info = await ctx.session.get({ sessionID: id })
+        return Boolean(info) && info.id === id && !info.parentID
+      } catch {
+        return false
+      }
+    }
+    await ctx.session.hook("prompt", async (event: any) => {
+      await noteTurn(event?.sessionID, event?.messageID, typedByUser, rootOf)
     })
     await ctx.tool.hook("execute.before", async (event: any) => {
       await tag(event?.tool, event?.sessionID, event?.input, rootOf)
