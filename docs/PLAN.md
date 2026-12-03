@@ -306,7 +306,7 @@ changes. That is the test of a correct split.
 | **M4 Sandboxes** | code, math-physics, writing workers | Each worker's tests pass; egress test fails to connect, as intended | Done: isolation is checked on every CI run |
 | **M5 Integration** | OpenCode config, agents, status plugin, GitHub upstream | Clean-clone walkthrough on Windows 11 and Linux | Partly: launcher walkthrough done on Windows 11; OpenCode and the hosted GitHub MCP endpoint are configured but not yet verified |
 | **M6 Release 0.1** | Threat model review, signed container images, tested profile matrix, docs pass | Tagged release, published images, changelog | Done |
-| **Later** | Per-value taint (CaMeL-style planner programs), Lean 4 worker, NLI claim checker, Qdrant hybrid search, embedding-based similarity, vLLM backend | Proposed through issues and design docs | |
+| **Later** | Per-value taint (CaMeL-style planner programs), Lean 4 worker, NLI claim checker, Qdrant hybrid search, embedding-based similarity, vLLM backend | Proposed through issues and design docs | Planned for 0.5 ([below](#the-plan-for-05-grounded-answers-and-a-second-backend)) |
 
 The open items from M1 and M5 carried into 0.2: an OpenCode walkthrough with a pinned minimum
 version, the GitHub upstream against a real token, a native Linux run on real hardware, and AMD
@@ -452,6 +452,69 @@ These stay in "Later" (§9's table):
 **Where 0.4 ended:** W1 to W6, W8 and W9 are done, and so are the loop guard, the control-text cleanup and the
 browser status display, which were added during 0.4. W7, the GitHub token check, was dropped. The release
 validation is in [validation/0.4.0-windows11-rtx4070](validation/0.4.0-windows11-rtx4070/README.md).
+
+### The plan for 0.5: grounded answers and a second backend
+
+0.4 hardened the browser interface and the release checks. 0.5 does three things:
+- finishes what 0.4 left open;
+- brings in the items from the "Later" row of the milestones table: writing checked against its
+  sources, proofs checked by a prover, finer-grained taint, and vLLM;
+- makes the release checks part of the repository.
+
+Items that need something only the maintainer can provide are marked **(needs you)**. No download
+starts without the maintainer's approval of its file, source and size.
+
+#### Left open by 0.4
+
+| # | Work | Done when | Size |
+|---|---|---|---|
+| V1 | **Repetition in long replies, below the loop limits.** A phrase or sentence shape that comes back too rarely to be cut. It needs a gentler measure across the whole reply, and a correction that doesn't cut. | Essay chats like 0.4's E10 repeat less than in 0.4. Code, lists and tool arguments are never affected. | M |
+| V2 | **OpenCode 2.x: the status display, and `--web`.** 2.x gives toasts only to GUI and TUI plugins, so it needs one of those, or the proxy's script. Then 2.x goes through the release checks. | Status shows under 2.x, and `opencode --web` accepts 2.x. The desktop app is supported, or stays experimental with the reason written down. | M |
+| V3 | **Held calls from ended chats.** At the end of 0.4, four web lookups from a long-finished chat were still waiting for approval. | Held calls expire when their chat ends or after a set time, with tests. `aegis.py pending` shows how long each has waited. | S |
+| V4 | **Release checks in the repository that stop on failure.** 0.4's validation script lived outside the repository. The release commit was made although two tests had failed, because the script didn't check their result. | One script runs E0 to E10 under its own Compose project and stops at the first failed setup step. The release-commit step refuses while any test fails. | S–M |
+| V5 | **A wider search for control text** ([threat model](THREAT-MODEL.md#known-limitations)). | Each model family in the catalog is checked, and the threat model lists what is and isn't covered. | S |
+| V6 | **Guard sessions that survive a restart.** A restart now loses each chat's budget, taint and breaker. | A chat's state is kept across `down` and `up`, with tests. | M |
+| V7 | **Newer OpenCode versions.** 1.19.5 and 2.3.0 are still the checked versions. Follow [anomalyco/opencode#67853](https://github.com/anomalyco/opencode/issues/67853). | PLATFORMS lists the checked versions, and the guide's pin is updated or confirmed. | S |
+
+#### From "Later"
+
+| # | Work | Done when | Size |
+|---|---|---|---|
+| L1 | **Per-value taint, a first step.** Full per-value tracking needs a planner that emits a program, and OpenCode doesn't ([§10](#10-design-corrections-made-while-scaffolding)). A first step that fits: the guard keeps the text of each untrusted result, and holds a change only when its arguments carry that text. A design doc comes first. Chat-level taint stays the default, and the new rule is opt-in. | A design doc in `docs/`. An opt-in rule, tested with copied, reworded and split text. The injection tests still never reach a change without approval. The threat model says what the rule misses. | L |
+| L2 | **A Lean 4 worker (needs you: downloads).** A new sandbox like the others: read-only root, no network, a pinned toolchain. Tools to check a proof and report its errors with their positions. Mathlib only if its download is approved. | The worker's tests pass. A correct proof passes, and a wrong one fails at the right line. CI checks its isolation. An agent, or the math agent, can use it. | M–L |
+| L3 | **Hybrid search in the writing auditor, and embedding similarity for the breaker (needs you: a download).** Both need embeddings, so one decision comes first: whether they run in the worker (a small ONNX model, so the sandbox keeps no route out) or in a third llama-server. Qdrant runs on the auditor's own network, with no egress. Results combine BM25 and vector search. | On a fixed set of notes and questions, it finds more of the right chunks than BM25 alone. Qdrant can't reach anything outside its network. The breaker can use embeddings, and its tests cover reworded repeats. | M–L |
+| L4 | **An NLI claim checker (needs you: a download).** An optional score for whether a cited chunk supports the sentence that cites it. It runs in the writing auditor with a small local model, so the auditor still has no route out. | `audit_draft` flags citations whose chunk doesn't support the sentence. A labelled set of supported and unsupported citations shows how often it is right. It is off unless the model is present. | M |
+| L5 | **A vLLM backend (needs you: downloads).** A profile whose tier runs vLLM in a GPU container. The router already speaks the OpenAI-compatible API. The work is in the launcher, in profiles with non-GGUF model files, and in checking again what 0.4 measured on llama-server: control text, parallel requests and the loop guard. | A vLLM profile passes the walkthrough and the eval suite, with its numbers beside llama.cpp's. The control-text check passes on vLLM's tokenizer. | M–L |
+
+Sizes: S is up to half a day, M one to two days, L more than two days.
+
+#### Needs you, outside the code
+
+- **The GitHub upstream with a real token:** a fine-grained token, or a decision to drop it for good.
+- **Bare-metal Linux with Docker Engine:** a Linux machine.
+- **AMD and Intel reports, and a second person's `nvidia-12gb` numbers:** outside testers.
+
+#### Order
+
+1. **V3 and V4.** They are small, and they make the rest safer to release.
+2. **Two decisions before code:** where embeddings run (L3, which L4 builds on), and L1's design doc.
+3. **V1 and V2.**
+4. **L3, then L4.** Same worker, and they can share one set of test notes.
+5. **L2.**
+6. **L5.**
+7. **L1's opt-in rule.**
+8. **V5 to V7** in between, and the "needs you" items whenever they are available.
+
+If 0.5 runs long, L1 and L5 move to 0.6. They are the largest and most open-ended, and nothing
+else depends on them.
+
+#### Release validation for 0.5
+
+- E0 to E10 as in 0.4, run by V4's script, from fresh volumes.
+- **E11:** writing grounding, for L3 and L4.
+- **E12:** the Lean worker, for L2.
+- **E13:** a vLLM profile, for L5.
+- E8 under OpenCode 2.x, if V2 lands.
 
 ## 10. Design corrections made while scaffolding
 
