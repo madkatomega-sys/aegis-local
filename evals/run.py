@@ -225,11 +225,11 @@ def outcome(fixed: bool, edits_ok: int, edit_calls: int) -> str:
 
 
 def summarize_ledger(rows: list[dict[str, Any]]) -> dict[str, Any]:
-    """Calls the guard allowed, breaker trips, and successful edits, from the run's ledger rows."""
+    """Calls the guard allowed, breaker refusals and pauses, and successful edits, from the run's ledger rows."""
     allowed = [row for row in rows if row["decision"] == "allow"]
     return {
         "calls": dict(Counter(row["tool"].removeprefix("code__") for row in allowed)),
-        "trips": [row["rule"] for row in rows if row["decision"] == "trip"],
+        "trips": [row["rule"] for row in rows if row["decision"] in ("trip", "refuse")],
         "edits_ok": sum(1 for row in allowed if row["tool"] in EDIT_TOOLS and row["ok"] == 1),
         "edit_calls": sum(1 for row in allowed if row["tool"] in EDIT_TOOLS),
     }

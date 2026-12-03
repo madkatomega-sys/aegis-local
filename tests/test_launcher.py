@@ -193,8 +193,13 @@ def test_the_2x_status_plugin_has_a_server_part_and_a_terminal_part_that_agree(r
 def test_the_chat_plugin_signs_what_the_guard_verifies(repo_root):
     """The plugin and aegis_guard.chat must agree on the message they sign and the tag's shape."""
     source = (repo_root / ".opencode" / "plugins" / "aegis-chat.ts").read_text(encoding="utf-8")
-    assert 'createHmac("sha256", TOKEN).update(`aegis-chat:${chat}`).digest("hex")' in source
-    assert "args[TAG_ARG] = `${chat}.${mac}`" in source
+    assert "const signed = turn ? `aegis-chat:${chat}:${turn}` : `aegis-chat:${chat}`" in source
+    assert 'createHmac("sha256", TOKEN).update(signed).digest("hex")' in source
+    assert "args[TAG_ARG] = turn ? `${chat}.${turn}.${mac}` : `${chat}.${mac}`" in source
+    # The turn comes from the user's messages in both APIs, and never from a subagent's chat.
+    assert '"chat.message": async' in source and 'ctx.session.hook("prompt"' in source
+    assert source.count("await noteTurn(") == 2
+    assert "!res.data.parentID" in source and "!info.parentID" in source
     # Both APIs go through the same tagging, and 2.x follows forks as well as parents.
     assert source.count("await tag(") == 2
     assert "info.parentID ?? info.fork?.sessionID ?? null" in source

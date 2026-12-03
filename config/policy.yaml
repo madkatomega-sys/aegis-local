@@ -6,8 +6,11 @@
 version: 1
 
 budgets:
-  max_tool_calls_per_session: 80     # attempted calls, including held and blocked ones
-  max_consecutive_failures: 5        # tool results with isError, in a row
+  # Either limit pauses the chat until the user's next message in it (OpenCode, with the Aegis chat
+  # plugin), or until `aegis.py reset` for a client without the plugin. The loop rules below refuse
+  # one call and don't pause anything.
+  max_tool_calls_per_session: 80     # attempted calls since the user's last message, held and refused ones included
+  max_consecutive_failures: 5        # tool results with isError, or refused calls, in a row
 
 breaker:
   window: 12                         # how many recent calls the loop checks look at

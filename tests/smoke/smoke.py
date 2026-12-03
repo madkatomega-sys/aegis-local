@@ -255,7 +255,9 @@ def check_guard(guard: Guard) -> None:
     s3 = guard.session()
     guard.call(s3, "math__solve", equations=["x +* 2 = 0"], unknowns=["x"])
     ok, text = guard.call(s3, "math__solve", equations=["x +* 2 = 0"], unknowns=["x"])
-    check("trips on a repeated failing call", "Circuit breaker tripped" in text, text)
+    check("refuses a repeated failing call", "Refused (retry)" in text, text)
+    ok, text = guard.call(s3, "math__simplify", expression="sin(x)^2 + cos(x)^2")
+    check("other calls still run after a refusal", ok, text)
 
 
 def check_isolation(compose: list[str]) -> None:

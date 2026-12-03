@@ -34,6 +34,13 @@ All notable changes to this project are recorded here. The format follows
   habit. The reply is paused at the end of a sentence, and the model is asked to go on from there in
   other words, at most twice a reply. Code, lists, thinking and tool calls are never paused. 0.4's
   essays repeated below the loop limits (V1); the settings are under `loops` in `config/router.yaml`.
+- The circuit breaker no longer locks a chat. A loop rule (repeat, retry, oscillation, near-miss) refuses
+  only the call that matches it, and the chat's other tools keep working. Five failed or refused calls in a
+  row, or 80 calls, pause the chat until the user's next message in it, which resumes it with a fresh
+  budget. A call the user approved runs even in a paused chat. The OpenCode chat plugin signs the ID of
+  the user's latest message into its chat tag (never a subagent's prompt), so the model can't resume a
+  chat itself. In OpenCode's build mode one repeated test run stopped every tool in the chat, an approved
+  workspace reset included, until the user ran `aegis.py reset`.
 - Held calls that no chat can use any more expire: when their chat's connection closes, when the guard
   restarts, and after a day with no decision (`approvals.expire_after_minutes` in `config/policy.yaml`;
   0 means never). An approval given but not used expires the same way. `aegis.py pending` shows how long

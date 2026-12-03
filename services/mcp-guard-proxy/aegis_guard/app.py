@@ -52,6 +52,7 @@ SUPPORTED_PROTOCOLS = ("2025-11-25", "2025-06-18", "2025-03-26")
 class SessionState:
     breaker: CycleBreaker
     taint: SessionTaint = field(default_factory=SessionTaint)
+    turn: str | None = None  # the user's latest message in a tagged chat, as its tag last said
 
 
 def _read_yaml(path: str) -> dict[str, Any]:
@@ -215,12 +216,20 @@ async def _call_tool(app: FastAPI, session_id: str, state: SessionState, params:
             "after that, repeat this exact call once."
         )
 
-    gate = state.breaker.check(name, arguments)
-    if not gate.allowed:
+    # Past the hold check, a held call is one the user approved.
+    gate = state.breaker.check(name, arguments, approved=verdict.action is Action.HOLD)
+    if not gate.allowed and gate.stops_chat:
         record("trip", rule=gate.rule, reason=gate.reason)
         return _tool_error(
-            f"[AEGIS] Circuit breaker tripped ({gate.rule}): {gate.reason}. This session's tool access is stopped. "
-            "Summarize what you tried and what failed, and ask the user how to proceed."
+            f"[AEGIS] Paused ({gate.rule}): {gate.reason}. Tool calls in this chat are paused until the user's "
+            "next message. Summarize what you tried and what failed, and ask the user how to proceed."
+        )
+    if not gate.allowed:
+        record("refuse", rule=gate.rule, reason=gate.reason)
+        return _tool_error(
+            f"[AEGIS] Refused ({gate.rule}): {gate.reason}. Only this call was refused, and your other tools "
+            "still work. Change something before trying it again (edit the code, or use different arguments), "
+            "or take another approach."
         )
 
     # Marked before the call, so a second call sent while this one runs is already judged by it.
@@ -289,7 +298,7 @@ async def mcp_post(request: Request) -> Response:
                 "serverInfo": {"name": "aegis-guard", "version": __version__},
                 "instructions": (
                     "Tools are prefixed by server (math__, code__, writing__, github__, web__). Calls are recorded; "
-                    "repeated failing calls stop the session; some calls are held for the user's approval."
+                    "repeated failing calls are refused; some calls are held for the user's approval."
                 ),
             },
             headers={"Mcp-Session-Id": session_id},
@@ -306,7 +315,7 @@ async def mcp_post(request: Request) -> Response:
         return _rpc_result(request_id, {"tools": await _all_tools(request.app)})
     if method == "tools/call":
         # A signed chat tag gives the call its chat's own state within this connection; see chat.py.
-        params, chat_id, problem = chat.split(params, request.app.state.client_token)
+        params, chat_id, turn, problem = chat.split(params, request.app.state.client_token)
         if problem:
             state.breaker.note_attempt()
             name = str(params.get("name", ""))
@@ -325,6 +334,10 @@ async def mcp_post(request: Request) -> Response:
             state = sessions.setdefault(
                 session_id, SessionState(breaker=CycleBreaker(config=request.app.state.breaker_config))
             )
+            if turn is not None and turn != state.turn:
+                # The user wrote to this chat since its last call: a paused chat resumes (taint stays).
+                state.turn = turn
+                state.breaker.new_turn()
         return _rpc_result(request_id, await _call_tool(request.app, session_id, state, params))
     return _rpc_error(request_id, -32601, f"method not found: {method}")
 

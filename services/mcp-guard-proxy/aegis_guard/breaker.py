@@ -15,11 +15,15 @@ applying a patch) starts a new epoch: the repeat, retry, oscillation, and near-m
 at calls made since. Running the tests, fixing the code, and running the same tests again is how
 work gets done, not a loop. Repeating a progress call with arguments it already succeeded with
 doesn't count, so re-applying the same change can't be used to wipe the history. The budget and
-the consecutive-failure count span the whole session, and a progress call doesn't break a failure
-streak: five failed test runs in a row trip the breaker even with a different patch before each.
+the consecutive-failure count run from the user's last message, and a progress call doesn't break a
+failure streak: five failed test runs in a row pause the chat even with a different patch before each.
 
-Once tripped, a breaker stays tripped until the user resets the session. Everything here is
-deterministic; the similarity measure is difflib's ratio on canonical argument strings.
+A loop rule (repeat, retry, oscillation, near-miss) refuses only the call that matches it; the chat
+keeps its tools, and the refusal counts as a failure. The budget and the failure streak stop the
+whole chat: every call is refused until the user's next message in it (`new_turn`), which starts
+the counts and the history afresh. A call the user approved is exempt from that stop, since the
+approval is the user's word. Everything here is deterministic; the similarity measure is
+difflib's ratio on canonical argument strings.
 """
 
 from __future__ import annotations
@@ -82,6 +86,7 @@ class BreakerDecision:
     rule: str | None = None
     reason: str | None = None
     digest: str | None = None
+    stops_chat: bool = False  # True for the budget and failure rules, which hold until the user's next message
 
 
 @dataclass
@@ -95,17 +100,25 @@ class CycleBreaker:
     epoch_start: int = 0
     progress_digests: set[str] = field(default_factory=set)
 
-    def check(self, tool: str, arguments: Any) -> BreakerDecision:
-        """Decide whether a call may run. Allowed calls are added to the history."""
+    def check(self, tool: str, arguments: Any, approved: bool = False) -> BreakerDecision:
+        """Decide whether a call may run. Allowed calls are added to the history.
+
+        ``approved`` marks a call the user approved: the chat-wide stop doesn't apply to it, but the
+        loop rules still do."""
         self.attempts += 1
-        if self.tripped is not None:
+        if self.tripped is not None and not approved:
             return self.tripped
 
         args = canonical_json(arguments or {})
         digest = call_digest(tool, arguments)
-        decision = self._evaluate(tool, args, digest)
+        if not approved:
+            stop = self._stop(digest)
+            if stop is not None:
+                self.tripped = stop
+                return stop
+        decision = self._loop(tool, args, digest)
         if not decision.allowed:
-            self.tripped = decision
+            self.consecutive_failures += 1  # a refused call is a failed step, so refusals can't go on forever
             return decision
 
         self.history.append(CallRecord(tool=tool, args=args, digest=digest))
@@ -133,6 +146,10 @@ class CycleBreaker:
         """Count an attempt that never reached check() (held for approval, denied by policy)."""
         self.attempts += 1
 
+    def new_turn(self) -> None:
+        """The user sent a new message in this chat: the stop, the counts and the history start afresh."""
+        self.reset()
+
     def reset(self) -> None:
         self.history.clear()
         self.attempts = 0
@@ -150,18 +167,18 @@ class CycleBreaker:
     def _trip(self, rule: str, reason: str, digest: str) -> BreakerDecision:
         return BreakerDecision(allowed=False, rule=rule, reason=reason, digest=digest)
 
-    def _evaluate(self, tool: str, args: str, digest: str) -> BreakerDecision:
+    def _stop(self, digest: str) -> BreakerDecision | None:
         cfg = self.config
         if self.attempts > cfg.max_tool_calls:
-            return self._trip("budget", f"session used its budget of {cfg.max_tool_calls} tool calls", digest)
-
+            reason = f"this chat used its budget of {cfg.max_tool_calls} tool calls since the user's last message"
+            return BreakerDecision(allowed=False, rule="budget", reason=reason, digest=digest, stops_chat=True)
         if self.consecutive_failures >= cfg.max_consecutive_failures:
-            return self._trip(
-                "failures",
-                f"{self.consecutive_failures} tool calls failed in a row; stopping to avoid a retry spiral",
-                digest,
-            )
+            reason = f"{self.consecutive_failures} tool calls failed or were refused in a row"
+            return BreakerDecision(allowed=False, rule="failures", reason=reason, digest=digest, stops_chat=True)
+        return None
 
+    def _loop(self, tool: str, args: str, digest: str) -> BreakerDecision:
+        cfg = self.config
         epoch = self.history[self.epoch_start :]
         window = epoch[-cfg.window :] if cfg.window > 0 else []
         same = [r for r in window if r.digest == digest]

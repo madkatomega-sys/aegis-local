@@ -256,7 +256,7 @@ interface.
 
 **Aegis status in the browser.** OpenCode's page doesn't show the status plugin's messages, so the
 launcher's proxy adds a small script of its own to the page. Each message appears for a few seconds in the
-bottom-right corner, amber when something needs you (untrusted content, a tripped breaker, a call waiting
+bottom-right corner, amber when something needs you (untrusted content, a paused chat, a call waiting
 for approval, a low budget); click it to hide it
 ([evidence](validation/browser-sign-in-2026-11-30-windows11/README.md#a-status-display-2026-12-01)).
 `python aegis.py status` shows a chat's budget, untrusted-content flag and breaker, and
@@ -326,9 +326,17 @@ its chat's connection closes, when the guard restarts, or after a day with no de
 (`approvals.expire_after_minutes` in `config/policy.yaml`; 0 means never). Approving an expired call
 says why it expired; the agent can ask again.
 
-**If the circuit breaker trips.** The agent repeated a failing call or looped. The chat's tools stop
-until you look. `python aegis.py status` shows the session, and `python aegis.py reset <session>`
-resumes it. A new chat starts with a clean breaker.
+**When the circuit breaker steps in.** You never have to unlock it.
+
+- **A loop is refused one call at a time.** If the agent repeats a call that failed, or cycles
+  through the same calls, the guard refuses that one call. It tells the agent to change something
+  first, and every other tool keeps working.
+- **A chat pauses after five failed or refused calls in a row, or 80 calls since your last
+  message.** The agent is asked to tell you what it tried. Your next message in the chat resumes
+  it, with a fresh budget. This needs the Aegis chat plugin, which `python aegis.py opencode`
+  loads. A call you approve with `python aegis.py approve` runs even while its chat is paused.
+- **Other clients have no chat plugin.** Their whole connection shares one breaker, and
+  `python aegis.py reset <session>` (the ID is in `python aegis.py status`) resumes it.
 
 The terminal interface works the same way: `python aegis.py opencode ../my-project`.
 
