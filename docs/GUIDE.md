@@ -247,6 +247,13 @@ gets a page saying Aegis refused the request; follow its "Go to sign-in" link.
 In a fresh browser profile or private window, click **Add project** and pick your folder first. The
 **+** button does nothing until a project is open.
 
+**OpenCode 2.x in the browser.** `--web` also runs 2.x (checked on 2.3.0), as a private server
+behind the same origin check. Its page has its own sign-in: choose **Use password**, enter the
+address `--web` prints as the server address, and the password. The page remembers both. 2.x has no
+status display in the browser yet: its page signs in its own requests, so the launcher's status
+script (below) can't read its events. Use `python aegis.py status` and `pending`, or the terminal
+interface.
+
 **Aegis status in the browser.** OpenCode's page doesn't show the status plugin's messages, so the
 launcher's proxy adds a small script of its own to the page. Each message appears for a few seconds in the
 bottom-right corner, amber when something needs you (untrusted content, a tripped breaker, a call waiting
@@ -324,7 +331,9 @@ The terminal interface works the same way: `python aegis.py opencode ../my-proje
 
 **The OpenCode desktop app (2.3.0) is experimental with Aegis.** The browser interface above is the
 supported way. The app can work once it's started with the right environment (below), but it has
-no status display, and it hasn't been through the release checks.
+no status display, and it hasn't been through the release checks. It stays experimental because a
+status display in it would be a GUI plugin, which the app loads only from your global
+`opencode.json`, as a prebuilt bundle; Aegis doesn't change your global OpenCode config.
 
 In 0.3 every request through the app seemed to hang. The
 [cause](validation/opencode2-service-2026-11-27-windows11/README.md) is that the app starts
@@ -351,8 +360,11 @@ What you get under 2.x ([evidence](validation/opencode2-plugins-2026-11-27-windo
 - **The Aegis lockdown, including 2.x's code mode.** The code-mode tool `execute` runs the agents'
   JavaScript. Inside it, `fetch` is refused, because the config denies `webfetch`. OpenCode's own
   code-mode tools, such as creating Git worktrees, are turned off by name.
-- **No status display.** 2.x shows toasts only from GUI and TUI plugins, and Aegis doesn't have
-  one yet. Use `python aegis.py status` and `python aegis.py pending`.
+- **A status display in the terminal interface, not in the app.** 2.x shows toasts only from
+  the parts of a plugin that run in a client. The Aegis status plugin's terminal part
+  (`.opencode/plugins/aegis-status`) shows the same messages as under 1.x, and at start says
+  whether calls are waiting for approval. The app has none; use `python aegis.py status` and
+  `python aegis.py pending`.
 
 The token in a user environment variable can be read by any program you run, as
 `.aegis/tokens.env` can.
@@ -391,7 +403,7 @@ for more.
 | `doctor` can't find llama-server or a model | Check the paths in `.env`; use full paths |
 | A tier never becomes healthy | Read `.aegis/logs/tier0.log` or `tier1.log`; usually the model doesn't fit in GPU memory: use a smaller quantization |
 | `up` says the container stack failed | `docker compose logs`; the guard refuses to start without the tokens `aegis.py` generates, so start it with `aegis.py up`, not plain `docker compose` |
-| `--web` refuses your OpenCode | It needs 1.x; install 1.19.5 as in step 2 |
+| `--web` refuses your OpenCode | It needs 1.x or 2.x; install 1.19.5 as in step 2 |
 | The browser keeps asking for a password | Use user `opencode` and the password in `.aegis/tokens.env` (`OPENCODE_SERVER_PASSWORD`) |
 | The agent says the workspace is empty | Run `python aegis.py workspace load <path>` first |
 | Tests fail with `ModuleNotFoundError` | Run `python aegis.py workspace prepare` |

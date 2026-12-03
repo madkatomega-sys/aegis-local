@@ -331,7 +331,7 @@ One more item is open:
 
 | Item | Status |
 |---|---|
-| The OpenCode 2.x desktop app | **Experimental.** Its background service reads `AEGIS_CLIENT_TOKEN` from its own environment, so the app must start with it ([W6](validation/opencode2-service-2026-11-27-windows11/README.md)). With that, chat tags and the code-mode lockdown work under 2.3.0 ([W8](validation/opencode2-plugins-2026-11-27-windows11/README.md)). There's no status display under 2.x, and the app hasn't been through the release checks. `aegis.py opencode --web` uses OpenCode 1.19.5 ([GUIDE.md](GUIDE.md#8-the-opencode-desktop-app-and-other-clients)) |
+| The OpenCode 2.x desktop app | **Experimental.** Its background service reads `AEGIS_CLIENT_TOKEN` from its own environment, so the app must start with it ([W6](validation/opencode2-service-2026-11-27-windows11/README.md)). With that, chat tags and the code-mode lockdown work under 2.3.0 ([W8](validation/opencode2-plugins-2026-11-27-windows11/README.md)). The app has no status display (2.x's terminal interface has one since V2), and it hasn't been through the release checks. `aegis.py opencode --web` runs 1.19.5 or 2.3.0 ([GUIDE.md](GUIDE.md#8-the-opencode-desktop-app-and-other-clients)) |
 
 ### The plan for 0.4: hardening and breadth
 
@@ -506,6 +506,9 @@ Sizes: S is up to half a day, M one to two days, L more than two days.
 8. **V5 to V7** in between, and the "needs you" items whenever they are available.
 
 **Progress:**
+- **V2 is done, apart from the release checks under 2.x:** a status display in 2.x's terminal interface
+  (plugin RPC from the server part to a terminal part), and `--web` accepts 2.x with its own sign-in. The
+  desktop app stays experimental: its plugins load only from the global config, as a prebuilt bundle.
 - **V3 is done:** held calls expire when their connection closes, when the guard restarts, or after a
   day, and `pending` shows how long each has waited.
 - **V4 is done:** `docs/validation/release_check.py` runs E0 to E10 and stops on a failed setup step, and

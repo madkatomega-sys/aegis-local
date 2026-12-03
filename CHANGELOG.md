@@ -8,6 +8,16 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- A status display under OpenCode 2.x, in the terminal interface (V2). In 2.x only the parts of a plugin
+  that run in a client can show toasts, and only the server has the client token, so the new plugin in
+  `.opencode/plugins/aegis-status` has both: the server part reads the guard's status and answers a plugin
+  RPC method, and the terminal part asks it after each tool call and turn and shows what changed. OpenCode
+  1.x keeps `aegis-hud.ts` and never loads the folder.
+- `aegis.py opencode --web` runs OpenCode 2.x as well as 1.x (checked on 2.3.0), behind the same origin
+  check. The 2.x page signs in with "Use password"; the launcher prints the address and password to use.
+  The browser status display stays 1.x-only, and the desktop app stays experimental: a status display in
+  it would have to be installed in the user's global OpenCode config.
+
 - `docs/validation/release_check.py` runs the release validation, E0 to E10, in one go. It runs every check
   under its own Compose project with fresh volumes and OpenCode in private homes. It stops at the first failed
   setup step, and always puts the maintainer's stack back and checks its volumes and `.env`. It can copy the
