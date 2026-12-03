@@ -3,7 +3,7 @@
  *
  * After each tool call and each finished turn, it asks the server part (server.ts) for the chat's
  * Aegis status and shows a toast when something worth knowing has changed: untrusted content read,
- * a tripped breaker, a call awaiting approval, or a low call budget. At start it says whether any
+ * a paused chat, a call awaiting approval, or a low call budget. At start it says whether any
  * call is already waiting for approval.
  *
  * Informational only. Nothing about safety depends on it.

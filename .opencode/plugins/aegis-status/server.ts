@@ -78,7 +78,7 @@ function summarize(session: SessionStatus | null, pending: number): string {
   if (session) {
     parts.push(`budget ${session.remaining_budget}`)
     parts.push(session.tainted ? `read untrusted content (${session.taint_sources.join(", ")})` : "clean")
-    if (session.tripped) parts.push(`breaker tripped: ${session.tripped.rule}`)
+    if (session.tripped) parts.push(`paused (${session.tripped.rule}) until your next message`)
   }
   if (pending) parts.push(`${pending} awaiting approval`)
   return parts.length ? `Aegis: ${parts.join(" | ")}` : ""
@@ -120,7 +120,7 @@ export default {
         if (!status) return { chat, line: "", signature: "", alarming: false }
         const session = chat ? sessionFor(status, chat) : null
         const line = summarize(session, status.pending_approvals)
-        // What is worth a toast when it changes: untrusted content, a tripped breaker, an approval
+        // What is worth a toast when it changes: untrusted content, a paused chat, an approval
         // waiting, or the budget running low (20 or fewer). Not every call.
         const budget = session?.remaining_budget ?? 0
         const signature = JSON.stringify([
