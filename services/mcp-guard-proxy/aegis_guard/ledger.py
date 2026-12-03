@@ -4,6 +4,11 @@ Every tool call the guard sees is recorded with its decision and a hash of its r
 held for approval wait here until the user approves or denies them out of band
 (`python aegis.py approve <id>`). An approval is good for exactly one execution of exactly the
 call that was held.
+
+A held call that can no longer be used expires: when its chat's connection closes, when the guard
+restarts (sessions don't survive a restart, so no chat can make the call again), and, if a maximum
+age is set, when nobody has decided on it in time. An approval that was given but not used expires
+the same way. Expired calls stay in the table, with a note saying why.
 """
 
 from __future__ import annotations
@@ -13,6 +18,7 @@ import sqlite3
 import threading
 import time
 import uuid
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -41,7 +47,8 @@ CREATE TABLE IF NOT EXISTS approvals (
     arguments TEXT NOT NULL,
     reason TEXT NOT NULL,
     taint_sources TEXT NOT NULL,
-    status TEXT NOT NULL CHECK (status IN ('pending', 'approved', 'denied', 'consumed'))
+    status TEXT NOT NULL CHECK (status IN ('pending', 'approved', 'denied', 'consumed', 'expired')),
+    note TEXT
 );
 CREATE INDEX IF NOT EXISTS approvals_lookup ON approvals (session, digest, status);
 """
@@ -57,16 +64,44 @@ class PendingApproval:
     taint_sources: list[str]
     status: str
     created: float
+    waiting_seconds: float
+
+
+@dataclass(frozen=True)
+class Decision:
+    updated: bool
+    status: str | None  # None: no call has this id
+    note: str | None = None
+
+    def __bool__(self) -> bool:
+        return self.updated
+
+
+# Approvals tables made before expiry existed can't hold the 'expired' status; they are rebuilt.
+MIGRATE_APPROVALS = """
+ALTER TABLE approvals RENAME TO approvals_old;
+DROP INDEX IF EXISTS approvals_lookup;
+{schema}
+INSERT INTO approvals (id, created, decided, session, tool, digest, arguments, reason, taint_sources, status)
+    SELECT id, created, decided, session, tool, digest, arguments, reason, taint_sources, status FROM approvals_old;
+DROP TABLE approvals_old;
+"""
 
 
 class Ledger:
-    def __init__(self, path: str | Path) -> None:
+    def __init__(self, path: str | Path, max_age: float | None = None) -> None:
+        """`max_age`: seconds a held call may wait for a decision before it expires (None: no limit)."""
         self._path = str(path)
         if self._path != ":memory:":
             Path(self._path).parent.mkdir(parents=True, exist_ok=True)
+        self._max_age = max_age
         self._lock = threading.Lock()
         self._db = sqlite3.connect(self._path, check_same_thread=False, isolation_level=None)
         self._db.execute("PRAGMA journal_mode=WAL")
+        old = self._db.execute("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'approvals'").fetchone()
+        if old and "'expired'" not in old[0]:
+            approvals = SCHEMA[SCHEMA.index("CREATE TABLE IF NOT EXISTS approvals") :]
+            self._db.executescript("BEGIN;" + MIGRATE_APPROVALS.format(schema=approvals) + "COMMIT;")
         self._db.executescript(SCHEMA)
 
     def close(self) -> None:
@@ -143,20 +178,56 @@ class Ledger:
             self._db.execute("UPDATE approvals SET status = 'consumed' WHERE id = ?", (row[0],))
             return True
 
-    def decide(self, approval_id: str, approve: bool) -> bool:
+    def expire(self, *, note: str, sessions: Iterable[str] = (), before: float | None = None) -> int:
+        """Expire undecided and unused approvals of these sessions, or created before `before`.
+
+        Returns how many expired.
+        """
+        now = time.time()
+        expired = 0
+        with self._lock:
+            for session in sessions:
+                expired += self._db.execute(
+                    "UPDATE approvals SET status = 'expired', decided = ?, note = ? "
+                    "WHERE status IN ('pending', 'approved') AND session = ?",
+                    (now, note, session),
+                ).rowcount
+            if before is not None:
+                expired += self._db.execute(
+                    "UPDATE approvals SET status = 'expired', decided = ?, note = ? "
+                    "WHERE status IN ('pending', 'approved') AND created < ?",
+                    (now, note, before),
+                ).rowcount
+        return expired
+
+    def expire_stale(self) -> int:
+        """Expire calls that have waited longer than the maximum age, if one is set."""
+        if self._max_age is None:
+            return 0
+        minutes = self._max_age / 60
+        age = f"{minutes / 60:g} h" if minutes >= 60 else f"{minutes:g} min"
+        return self.expire(note=f"nobody decided on it within {age}", before=time.time() - self._max_age)
+
+    def decide(self, approval_id: str, approve: bool) -> Decision:
+        self.expire_stale()
         with self._lock:
             cur = self._db.execute(
                 "UPDATE approvals SET status = ?, decided = ? WHERE id = ? AND status = 'pending'",
                 ("approved" if approve else "denied", time.time(), approval_id),
             )
-            return cur.rowcount == 1
+            if cur.rowcount == 1:
+                return Decision(True, "approved" if approve else "denied")
+            row = self._db.execute("SELECT status, note FROM approvals WHERE id = ?", (approval_id,)).fetchone()
+        return Decision(False, row[0], row[1]) if row else Decision(False, None)
 
     def pending(self) -> list[PendingApproval]:
+        self.expire_stale()
         with self._lock:
             rows = self._db.execute(
                 "SELECT id, session, tool, arguments, reason, taint_sources, status, created "
                 "FROM approvals WHERE status = 'pending' ORDER BY created"
             ).fetchall()
+        now = time.time()
         return [
             PendingApproval(
                 id=r[0],
@@ -167,6 +238,7 @@ class Ledger:
                 taint_sources=json.loads(r[5]),
                 status=r[6],
                 created=r[7],
+                waiting_seconds=round(max(0.0, now - r[7]), 1),
             )
             for r in rows
         ]
