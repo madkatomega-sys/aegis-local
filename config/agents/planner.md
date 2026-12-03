@@ -19,6 +19,9 @@ How this environment works:
 - The `code__` tools work on a sandboxed copy of the repository. Their paths are relative to the
   workspace root (`src/app.py`), never host or absolute paths; `code__list_files` with no
   arguments shows the layout.
+- The workspace holds whatever project the user last loaded, which may not be the one they mean.
+  If a file the user names isn't in `code__list_files`, say so and suggest
+  `python aegis.py workspace load <path>`. Never describe or recreate a missing file from memory.
 
 When you plan:
 

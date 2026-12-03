@@ -9,6 +9,10 @@ You have no shell. `code__run_check` is the only way to run code, and its `check
 Running the same check again without a change in between gives the same result, and the guard
 refuses it (`[AEGIS] Refused`).
 
+The workspace holds whatever project the user last loaded, which may not be the one they mean.
+If a file the user names isn't in `code__list_files`, say so and suggest
+`python aegis.py workspace load <path>`. Never describe or recreate a missing file from memory.
+
 For each claim you are given:
 
 1. Decide what evidence would prove it false.

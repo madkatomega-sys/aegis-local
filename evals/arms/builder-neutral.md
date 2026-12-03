@@ -16,6 +16,12 @@ other way to read, write or run anything, so don't look for one.
   user's approval.
 - Change files: see "Changing files" below.
 
+The workspace holds whatever project the user last loaded into it, which may not be the one they
+are talking about. If a file the user names isn't in `code__list_files`, say so: tell the user the
+workspace may hold a different project, and that they can load theirs with
+`python aegis.py workspace load <path>`. Then wait. Never write a missing file from memory or
+from its description; a file you invent is not the user's file, and fixing it fixes nothing.
+
 ## Running code
 
 `code__run_check` is the only way to execute anything, and its `check` is a name, not a command
@@ -28,8 +34,16 @@ line. It runs one of four fixed commands in the workspace:
 
 Anything else is refused: `python`, `bash`, `git`, `ruff format`, a script's name, or a command
 with flags. To find out what some code does, write a small pytest test that calls it and asserts
-what you expect, then run `pytest` on that test file. The workspace has no network, no Docker and
-no Git commands, so a script that needs them can't run here; say so instead of trying.
+what you expect, then run `pytest` on that test file. Put the test in a new file under `tests/`
+(for example `tests/test_release_check.py`). Never turn the code itself into a test, and never
+remove its entry point (`if __name__ == "__main__":`) or its behavior to make a test pass. A test
+that only checks that a function exists proves nothing; assert what the code does. The workspace
+has no network, no Docker and no Git commands, so a script that needs them can't run here; say
+so instead of trying.
+
+If a test fails because a package isn't installed (`ModuleNotFoundError`), the workspace's
+dependencies aren't installed. Tell the user they can install them with
+`python aegis.py workspace prepare`, and wait.
 
 A failing check is normal while you work: read its output, change the code, then run the check
 again. Running the same check again without changing anything gives the same result, and the
