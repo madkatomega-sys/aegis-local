@@ -15,6 +15,7 @@ from __future__ import annotations
 import hmac
 import logging
 import os
+import time
 import uuid
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
@@ -58,6 +59,14 @@ def _read_yaml(path: str) -> dict[str, Any]:
         return yaml.safe_load(fh) or {}
 
 
+def _max_age(raw_policy: dict[str, Any]) -> float | None:
+    """Seconds a held call may wait for a decision, from `approvals.expire_after_minutes` (0: no limit)."""
+    minutes = (raw_policy.get("approvals") or {}).get("expire_after_minutes", 1440)
+    if isinstance(minutes, bool) or not isinstance(minutes, int | float) or minutes < 0:
+        raise ValueError(f"approvals.expire_after_minutes must be a number of minutes, 0 or more, not {minutes!r}")
+    return minutes * 60 if minutes else None
+
+
 def _require_token(name: str) -> str:
     token = os.environ.get(name, "")
     if len(token) < 24:
@@ -74,7 +83,9 @@ async def lifespan(app: FastAPI):
     app.state.policy = Policy.from_dict(raw_policy)
     app.state.breaker_config = BreakerConfig.from_policy(raw_policy)
     app.state.router_url = os.environ.get("AEGIS_ROUTER_URL", "http://model-router:8000/v1").rstrip("/")
-    app.state.ledger = Ledger(os.environ.get("AEGIS_LEDGER", "/data/ledger.sqlite"))
+    app.state.ledger = Ledger(os.environ.get("AEGIS_LEDGER", "/data/ledger.sqlite"), max_age=_max_age(raw_policy))
+    # Sessions live in memory, so no chat from before this start can make its held call again.
+    app.state.ledger.expire(note="the guard restarted, and the chat that asked is gone", before=time.time())
     app.state.http = httpx.AsyncClient(timeout=httpx.Timeout(connect=5.0, read=300.0, write=30.0, pool=5.0))
     app.state.upstreams = {spec.name: UpstreamClient(spec, app.state.http) for spec in ServerSpec.load_all(raw_servers)}
     app.state.sessions: dict[str, SessionState] = {}
@@ -330,8 +341,10 @@ async def mcp_delete(request: Request) -> Response:
     connection = request.headers.get("mcp-session-id", "")
     sessions: dict[str, SessionState] = request.app.state.sessions
     if connection:
-        for key in [k for k in sessions if k == connection or k.startswith(f"{connection}:")]:
+        ended = [k for k in sessions if k == connection or k.startswith(f"{connection}:")]
+        for key in ended:
             del sessions[key]  # the connection and every chat in it
+        request.app.state.ledger.expire(note="the chat's connection closed", sessions=ended)
     return Response(status_code=204)
 
 
@@ -386,8 +399,11 @@ async def decide_approval(request: Request, approval_id: str, verdict: str) -> R
         return JSONResponse({"error": "unauthorized"}, status_code=401)
     if verdict not in {"approve", "deny"}:
         return JSONResponse({"error": "verdict must be approve or deny"}, status_code=400)
-    changed = request.app.state.ledger.decide(approval_id, approve=verdict == "approve")
-    return JSONResponse({"id": approval_id, "updated": changed}, status_code=200 if changed else 404)
+    decision = request.app.state.ledger.decide(approval_id, approve=verdict == "approve")
+    body = {"id": approval_id, "updated": decision.updated, "status": decision.status, "note": decision.note}
+    if decision.updated:
+        return JSONResponse(body)
+    return JSONResponse(body, status_code=404 if decision.status is None else 409)
 
 
 @app.post("/admin/sessions/{session_id}/reset")

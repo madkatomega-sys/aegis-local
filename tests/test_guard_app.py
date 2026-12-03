@@ -524,3 +524,58 @@ def test_the_web_readers_record_is_shown_and_never_summarized(guard):
     # Another server's text can't pass as that record.
     shown = text_of(call(client, open_session(client), "github__get_issue", {"number": 7}))
     assert "BBC News" not in shown
+
+
+# -- held calls that can no longer be used expire ------------------------------------------------
+
+
+def hold_a_patch(client: TestClient, session: str) -> str:
+    call(client, session, "github__get_issue", {"number": 7})
+    assert "Held for approval" in text_of(call(client, session, "code__apply_patch", {"diff": "x"}))
+    return client.get("/admin/approvals", headers={"Authorization": f"Bearer {ADMIN_TOKEN}"}).json()["pending"][0]
+
+
+def test_closing_the_connection_expires_its_held_calls(guard):
+    client, _ = guard
+    connection = open_session(client)
+    held = hold_a_patch(client, connection)
+    assert held["waiting_seconds"] >= 0
+    headers = {"Authorization": f"Bearer {CLIENT_TOKEN}", "Mcp-Session-Id": connection}
+    assert client.delete("/mcp", headers=headers).status_code == 204
+    admin = {"Authorization": f"Bearer {ADMIN_TOKEN}"}
+    assert client.get("/admin/approvals", headers=admin).json()["pending"] == []
+    resp = client.post(f"/admin/approvals/{held['id']}/approve", headers=admin)
+    assert resp.status_code == 409
+    assert resp.json() == {
+        "id": held["id"],
+        "updated": False,
+        "status": "expired",
+        "note": "the chat's connection closed",
+    }
+    assert client.post("/admin/approvals/nope/approve", headers=admin).status_code == 404
+
+
+def test_a_restart_expires_held_calls_from_before_it(guard):
+    client, _ = guard
+    held = hold_a_patch(client, open_session(client))
+    with TestClient(app) as restarted:
+        admin = {"Authorization": f"Bearer {ADMIN_TOKEN}"}
+        assert restarted.get("/admin/approvals", headers=admin).json()["pending"] == []
+        body = restarted.post(f"/admin/approvals/{held['id']}/deny", headers=admin).json()
+        assert body["status"] == "expired" and "restarted" in body["note"]
+
+
+@pytest.mark.parametrize("value", [-1, "soon", True])
+def test_a_bad_expiry_setting_is_refused(value):
+    from aegis_guard.app import _max_age
+
+    with pytest.raises(ValueError, match="expire_after_minutes"):
+        _max_age({"approvals": {"expire_after_minutes": value}})
+
+
+def test_the_expiry_setting_is_read_in_minutes():
+    from aegis_guard.app import _max_age
+
+    assert _max_age({}) == 1440 * 60
+    assert _max_age({"approvals": {"expire_after_minutes": 30}}) == 1800
+    assert _max_age({"approvals": {"expire_after_minutes": 0}}) is None

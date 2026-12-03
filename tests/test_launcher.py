@@ -526,3 +526,26 @@ def test_a_changed_config_file_recreates_the_services_that_read_it(repo_root, mo
             fh.write("\n# changed\n")
         assert (after := aegis.config_hash()) != before
         before = after
+
+
+@pytest.mark.parametrize(
+    ("seconds", "words"),
+    [(5, "under a minute"), (125, "2 min"), (3 * 3600 + 7 * 60, "3 h 7 min"), (2 * 86400 + 5, "2 days")],
+)
+def test_pending_says_how_long_a_call_has_waited(seconds, words):
+    assert aegis.waited(seconds) == words
+
+
+def test_deciding_on_an_expired_call_says_why(monkeypatch, capsys):
+    import io
+    import urllib.error
+
+    def expired(url, method="GET", token=None, **_):
+        body = json.dumps({"status": "expired", "note": "the chat's connection closed"}).encode()
+        raise urllib.error.HTTPError(url, 409, "Conflict", {}, io.BytesIO(body))
+
+    monkeypatch.setattr(aegis, "settings", lambda: {"AEGIS_ADMIN_TOKEN": "x" * 32})
+    monkeypatch.setattr(aegis, "http_json", expired)
+    with pytest.raises(SystemExit):
+        aegis._admin("/admin/approvals/abc12345/approve", method="POST")
+    assert "abc12345 expired: the chat's connection closed" in capsys.readouterr().err

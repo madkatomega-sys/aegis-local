@@ -901,11 +901,31 @@ def _admin(path: str, method: str = "GET") -> Any:
     try:
         return http_json(f"{GUARD}{path}", method=method, token=token)
     except urllib.error.HTTPError as exc:
-        if exc.code == 404 and path.startswith("/admin/approvals/"):
-            die(f"no waiting call has the ID {path.split('/')[3]!r}; `python aegis.py pending` lists them")
+        if exc.code in (404, 409) and path.startswith("/admin/approvals/"):
+            approval_id = path.split("/")[3]
+            try:
+                body = json.loads(exc.read() or b"{}")
+            except ValueError:
+                body = {}
+            if body.get("status") == "expired":
+                die(f"{approval_id} expired: {body.get('note') or 'its chat is gone'}. The agent can ask again")
+            if body.get("status"):
+                die(f"{approval_id} is no longer waiting: it was {body['status']}")
+            die(f"no waiting call has the ID {approval_id!r}; `python aegis.py pending` lists them")
         die(f"guard returned HTTP {exc.code} for {path}")
     except urllib.error.URLError as exc:
         die(f"guard unreachable: {exc}")
+
+
+def waited(seconds: float) -> str:
+    """How long a held call has waited, in words."""
+    if seconds < 60:
+        return "under a minute"
+    if seconds < 3600:
+        return f"{int(seconds // 60)} min"
+    if seconds < 86400:
+        return f"{int(seconds // 3600)} h {int(seconds % 3600 // 60)} min"
+    return f"{int(seconds // 86400)} days"
 
 
 def cmd_pending(args: argparse.Namespace) -> int:
@@ -913,7 +933,8 @@ def cmd_pending(args: argparse.Namespace) -> int:
     if not pending:
         print("nothing is waiting for approval")
     for item in pending:
-        print(f"[{item['id']}] {item['tool']}  (session {item['session'][:8]})")
+        waiting = waited(item["waiting_seconds"])
+        print(f"[{item['id']}] {item['tool']}  (session {item['session'][:8]}, waiting {waiting})")
         print(f"    why held: {item['reason']}")
         if item["taint_sources"]:
             print(f"    session read untrusted content from: {', '.join(item['taint_sources'])}")

@@ -6,6 +6,14 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Held calls that no chat can use any more expire: when their chat's connection closes, when the guard
+  restarts, and after a day with no decision (`approvals.expire_after_minutes` in `config/policy.yaml`;
+  0 means never). An approval given but not used expires the same way. `aegis.py pending` shows how long
+  each call has waited, and `approve` or `deny` on an expired call says why it expired. At the end of 0.4,
+  four lookups from a long-finished chat were still waiting.
+
 ## [0.4.0] - 2026-12-02
 
 Hardening and breadth. The browser interface refuses requests from other sites, shows the Aegis

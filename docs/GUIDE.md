@@ -309,6 +309,11 @@ python aegis.py approve <id>
 python aegis.py deny <id>
 ```
 
+`pending` shows how long each call has waited. A held call expires once no chat can use it: when
+its chat's connection closes, when the guard restarts, or after a day with no decision
+(`approvals.expire_after_minutes` in `config/policy.yaml`; 0 means never). Approving an expired call
+says why it expired; the agent can ask again.
+
 **If the circuit breaker trips.** The agent repeated a failing call or looped. The chat's tools stop
 until you look. `python aegis.py status` shows the session, and `python aegis.py reset <session>`
 resumes it. A new chat starts with a clean breaker.
