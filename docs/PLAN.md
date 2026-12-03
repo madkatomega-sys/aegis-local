@@ -510,9 +510,10 @@ Sizes: S is up to half a day, M one to two days, L more than two days.
   day, and `pending` shows how long each has waited.
 - **V4 is done:** `docs/validation/release_check.py` runs E0 to E10 and stops on a failed setup step, and
   `.github/scripts/prepare_release.py` won't commit while a check fails. GOVERNANCE.md lists the release steps.
-- **The two decisions are written up, waiting on the maintainer:** [where embeddings run](design/embeddings.md)
-  (vectors in Qdrant, decided; recommended: the models run in the writing auditor with ONNX) and [per-value taint](design/per-value-taint.md) (an opt-in
-  `when_carrying` approval mode, with what it misses).
+- **Embeddings are decided:** [the models run in the writing auditor with ONNX Runtime, and vectors go in
+  Qdrant](design/embeddings.md). L3 can start once the model downloads are approved.
+- **L1's design doc is written:** [per-value taint](design/per-value-taint.md), an opt-in `when_carrying`
+  approval mode, with what it misses.
 
 If 0.5 runs long, L1 and L5 move to 0.6. They are the largest and most open-ended, and nothing
 else depends on them.

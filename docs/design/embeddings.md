@@ -1,6 +1,7 @@
 # Where embeddings run
 
-Status: **vectors: decided, Qdrant** (the maintainer's choice). **Where the models run: proposed**, option A.
+Status: **decided** by the maintainer: the models run in the writing auditor with ONNX Runtime
+(option A), and vectors go in Qdrant.
 
 Two items in the 0.5 plan need a model that turns text into numbers
 ([PLAN §9](../PLAN.md#the-plan-for-05-grounded-answers-and-a-second-backend)):
@@ -26,7 +27,7 @@ Two items in the 0.5 plan need a model that turns text into numbers
 
 ## The options
 
-### A. ONNX Runtime inside the writing auditor (recommended)
+### A. ONNX Runtime inside the writing auditor (chosen)
 
 The auditor loads a small ONNX model with `onnxruntime` and `tokenizers`, embeds chunks when it
 indexes, and embeds the query when it searches. L4's NLI model is another ONNX file run the same
@@ -121,7 +122,7 @@ tests it on reworded repeats; it stays off by default. Whether to turn it on is 
 the ledger: if trips show loops that difflib missed, the guard gets the function, called through
 the connection it already has to the auditor, with that tool hidden from the model's list.
 
-## Recommendation
+## Decision
 
 **A, with Qdrant.** ONNX Runtime in the writing auditor keeps the sandbox exactly as isolated as
 it is and serves L3 and L4 with one runtime; Qdrant joins the writing network as the vector
