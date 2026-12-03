@@ -74,3 +74,127 @@ def test_every_relative_changelog_link_exists(release, repo_root):
     paths = [m.group(1).split("#")[0] for m in release.LINK_TARGET.finditer(notes)]
     for path in [p.removeprefix(blob) for p in paths if p.startswith(blob)]:
         assert (repo_root / path).exists(), path
+
+
+# -- prepare_release.py: the release commit --------------------------------------------------------
+
+
+@pytest.fixture
+def prep(repo_root):
+    spec = importlib.util.spec_from_file_location(
+        "prepare_release", repo_root / ".github" / "scripts" / "prepare_release.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.fixture
+def tree(prep, repo_root, tmp_path):
+    """A copy of every file the release changes, with something under Unreleased."""
+    import shutil
+
+    for name in [*prep.VERSION_FILES, *prep.TAG_FILES, "CHANGELOG.md"]:
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(repo_root / name, tmp_path / name)
+    log = tmp_path / "CHANGELOG.md"
+    log.write_text(
+        log.read_text(encoding="utf-8").replace("## [Unreleased]\n", "## [Unreleased]\n\n### Added\n\n- A thing.\n"),
+        encoding="utf-8",
+    )
+    return tmp_path
+
+
+def next_version(prep, root) -> tuple[str, str]:
+    old = prep.current_version(root)
+    major, minor, _ = (int(p) for p in old.split("."))
+    return old, f"{major}.{minor + 1}.0"
+
+
+def test_bump_changes_every_place_that_names_the_version(prep, tree):
+    old, new = next_version(prep, tree)
+    prep.bump(tree, old, new, "2027-01-02")
+    assert prep.current_version(tree) == new
+    assert f'version = "{new}"' in (tree / "pyproject.toml").read_text(encoding="utf-8")
+    for name in ("services/mcp-guard-proxy/aegis_guard/__init__.py", "services/model-router/aegis_router/__init__.py"):
+        assert f'__version__ = "{new}"' in (tree / name).read_text(encoding="utf-8")
+    assert f"--branch v{new}" in (tree / "README.md").read_text(encoding="utf-8")
+    assert f"mcp-guard-proxy:{new}" in (tree / "SECURITY.md").read_text(encoding="utf-8")
+    log = (tree / "CHANGELOG.md").read_text(encoding="utf-8")
+    assert f"## [Unreleased]\n\n## [{new}] - 2027-01-02\n\n### Added\n\n- A thing.\n" in log
+    assert f"[Unreleased]: https://github.com/madkatomega-sys/aegis-local/compare/v{new}...HEAD\n" in log
+    assert f"[{new}]: https://github.com/madkatomega-sys/aegis-local/compare/v{old}...v{new}\n" in log
+
+
+@pytest.mark.parametrize("new", ["0.0.1", "1.0", "next"])
+def test_bump_refuses_a_version_that_isnt_newer_or_isnt_one(prep, tree, new):
+    with pytest.raises(prep.Refused):
+        prep.bump(tree, prep.current_version(tree), new, "2027-01-02")
+
+
+def test_bump_refuses_when_nothing_is_unreleased(prep, tree, repo_root):
+    import shutil
+
+    shutil.copy(repo_root / "CHANGELOG.md", tree / "CHANGELOG.md")
+    text = (tree / "CHANGELOG.md").read_text(encoding="utf-8")
+    start = text.index("## [Unreleased]\n") + len("## [Unreleased]\n")
+    (tree / "CHANGELOG.md").write_text(text[:start] + "\n" + text[text.index("## [", start) :], encoding="utf-8")
+    old, new = next_version(prep, tree)
+    with pytest.raises(prep.Refused, match="nothing under"):
+        prep.bump(tree, old, new, "2027-01-02")
+
+
+class FakeGit:
+    def __init__(self, status: str = "") -> None:
+        self.status = status
+        self.calls: list[tuple[str, ...]] = []
+
+    def __call__(self, root, *args: str) -> str:
+        self.calls.append(args)
+        return self.status if args[0] == "status" else ""
+
+
+def test_a_commit_is_made_only_when_every_check_passes(prep, tree):
+    _, new = next_version(prep, tree)
+    git = FakeGit()
+    for name in prep.PROSE_FILES:  # the hand-written prose that names the version, updated by hand
+        path = tree / name
+        path.write_text(path.read_text(encoding="utf-8").replace(prep.current_version(tree), "X.Y.Z"), encoding="utf-8")
+    for name, form in prep.TAG_FILES.items():
+        path = tree / name
+        path.write_text(
+            path.read_text(encoding="utf-8").replace(form.format(v="X.Y.Z"), form.format(v=prep.current_version(tree))),
+            encoding="utf-8",
+        )
+    assert prep.prepare(tree, new, "2027-01-02", commit=True, checks=lambda root: [], git_run=git) == 0
+    assert ("add", "--update") in git.calls
+    assert ("commit", "-s", "-m", f"Release {new}") in git.calls
+
+
+def test_a_failing_test_suite_stops_the_commit(prep, tree):
+    _, new = next_version(prep, tree)
+    git = FakeGit()
+    assert prep.prepare(tree, new, "2027-01-02", commit=True, checks=lambda root: ["pytest"], git_run=git) == 1
+    assert not [c for c in git.calls if c[0] == "commit"]
+
+
+def test_prose_that_still_names_the_old_version_stops_the_commit(prep, tree, capsys):
+    old, new = next_version(prep, tree)
+    git = FakeGit()
+    assert prep.prepare(tree, new, "2027-01-02", commit=True, checks=lambda root: [], git_run=git) == 1
+    assert not [c for c in git.calls if c[0] == "commit"]
+    assert f"still name {old}" in capsys.readouterr().out
+
+
+def test_untracked_files_stop_it_before_anything_changes(prep, tree):
+    old, new = next_version(prep, tree)
+    with pytest.raises(prep.Refused, match="untracked"):
+        prep.prepare(tree, new, "2027-01-02", commit=True, checks=lambda root: [], git_run=FakeGit("?? stray.txt\n"))
+    assert prep.current_version(tree) == old
+
+
+def test_the_notes_list_every_image_the_workflow_publishes(release, repo_root):
+    import re
+
+    workflow = (repo_root / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+    assert set(release.SERVICES) == set(re.findall(r"^\s*- service: (\S+)", workflow, re.M))

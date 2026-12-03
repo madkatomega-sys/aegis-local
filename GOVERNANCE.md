@@ -50,6 +50,14 @@ pushes to `main` directly. To merge, a pull request needs:
 | Approvals still apply to the latest code; new commits that change the diff dismiss them | `main` ruleset |
 | Every review conversation resolved | `main` ruleset |
 
+The `contributor-approved` check runs on `pull_request_target`, so the workflow and the approved
+list always come from `main`, and a pull request can't edit them to let itself through. Since
+December 2026 GitHub blocks that event in public repositories unless an Actions policy allows it.
+This repository has one: "Contributor gate: allow pull_request_target", under **Settings →
+Actions → Policies**. It allows that one event for `.github/workflows/contributor-gate.yml` only.
+Without it, the check fails before it starts ("Startup failure"), and no pull request can merge.
+A fork that keeps the gate needs the same policy.
+
 If `main` has moved since a pull request was opened, use **Update branch** on the pull request,
 or merge or rebase `main` into the branch locally. CI then runs again on the combined code
 before the pull request can merge. This stops a pull request from silently undoing work that
@@ -72,6 +80,22 @@ uses the bypass only for the missing second review or to fix broken CI.
 
 Forking is always allowed. A fork is the forker's own copy under the Apache-2.0 license; it
 can't change this repository.
+
+## Releases
+
+The owner releases. Each step stops if something it depends on fails:
+1. **The release commit**, on a release branch. `python .github/scripts/prepare_release.py <version> --commit`
+   changes the version everywhere it appears, dates the changelog, and commits only if lint and
+   every test pass, and no user-facing doc still names the old version.
+2. **Validate that commit.** `python docs/validation/release_check.py` runs the release checks, E0 to
+   E10, from the clean checkout, under a separate Compose project with fresh volumes. It stops the
+   owner's stack, puts it back afterwards, and checks that its volumes and `.env` are unchanged.
+   With `--evidence docs/validation/<version>-<machine>` it copies the transcripts there, without
+   local paths.
+3. **The release pull request**, with the validation page and the `docs/PLATFORMS.md` row. It is
+   merged like any other.
+4. **The tag** `v<version>` on the merge commit. The release workflow checks that the tag matches
+   the code, builds and signs the images, and publishes the release notes from the changelog.
 
 ## Decisions
 
