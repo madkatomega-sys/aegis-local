@@ -19,6 +19,13 @@ All notable changes to this project are recorded here. The format follows
 
 ### Changed
 
+- The agents are told how the sandbox works. The builder's prompt says there is no shell. `code__run_check` is
+  the only way to run code, and its `check` is one of four names, not a command line. It shows how to find out
+  what code does with a pytest test, and the header lines a new file's diff needs. It also says what the
+  guard's Refused, Paused and Held messages mean. The planner's and verifier's prompts say the same in short.
+  `run_check`'s description and its unknown-check error say there is no shell. `apply_patch` names the header
+  lines when a diff has none. In OpenCode's build mode, the model sent `python`, `bash` and `git log` as checks
+  and new files as bare `@@` hunks, and kept running into the breaker.
 - The circuit breaker no longer locks a chat. A loop rule (repeat, retry, oscillation, near-miss) refuses
   only the call that matches it, and the chat's other tools keep working. Five failed or refused calls in a
   row, or 80 calls, pause the chat until the user's next message in it, which resumes it with a fresh

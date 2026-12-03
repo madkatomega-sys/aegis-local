@@ -61,6 +61,21 @@ def test_apply_patch_recounts_a_miscounted_hunk_header(worker):
 
 
 @linux_only
+def test_a_diff_without_file_headers_says_what_is_missing(worker):
+    """Found in OpenCode's build mode: a 9B model sent new files as bare `@@ -0,0 +1,250 @@` hunks."""
+    with pytest.raises(ToolError, match="no file header lines"):
+        worker.apply_patch("@@ -0,0 +1 @@\n+x = 1\n")
+
+
+def test_an_unknown_check_says_there_is_no_shell(worker):
+    """Found in OpenCode's build mode: the model sent `python`, `bash` and `git log` as checks."""
+    for command in ("python", "bash", "git log --oneline -10", "ruff check"):
+        with pytest.raises(ToolError, match="there is no shell") as raised:
+            worker.run_check(command)
+        assert "pytest" in str(raised.value)
+
+
+@linux_only
 def test_apply_patch_still_rejects_a_diff_that_does_not_match(worker):
     with pytest.raises(ToolError, match="does not apply"):
         worker.apply_patch(FIX.replace("(len(values) + 1)", "(len(values) + 2)"))

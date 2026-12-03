@@ -107,7 +107,11 @@ def read_file(path: str, start_line: int = 1, end_line: int | None = None) -> st
 
 @mcp.tool()
 def apply_patch(diff: str) -> str:
-    """Apply a unified diff to the workspace. The patch is checked first and applied only if clean."""
+    """Apply a unified diff to the workspace. The patch is checked first and applied only if clean.
+
+    Every file in the diff needs its "--- a/<path>" and "+++ b/<path>" lines before its @@ line.
+    A new file uses "--- /dev/null", and every one of its lines starts with "+". To change part of
+    one existing file, replace_in_file is simpler."""
     # Models often drop the diff's final newline and miscount hunk lengths in the @@ headers; git
     # rejects either as a "corrupt patch". Neither loosens the match: --recount only recounts the
     # lines that are there, and every removed and context line must still match the file.
@@ -116,11 +120,22 @@ def apply_patch(diff: str) -> str:
     options = ["--recount", "--whitespace=nowarn"]
     check = _run(["git", "apply", "--check", *options, "-"], stdin=diff, timeout=60)
     if check.returncode != 0:
-        raise ToolError("patch does not apply:\n" + _clip(check.stderr))
+        raise ToolError("patch does not apply:\n" + _clip(check.stderr) + _patch_hint(diff))
     applied = _run(["git", "apply", *options, "-"], stdin=diff, timeout=60)
     if applied.returncode != 0:
         raise ToolError("patch failed:\n" + _clip(applied.stderr))
     return _clip(_run(["git", "diff", "--stat"]).stdout) or "applied"
+
+
+def _patch_hint(diff: str) -> str:
+    """A line on the most common mistake in models' diffs: hunks with no file header lines."""
+    lines = diff.splitlines()
+    if any(line.startswith("@@") for line in lines) and not any(line.startswith("+++ ") for line in lines):
+        return (
+            '\nThe diff has no file header lines. Put "--- a/<path>" and "+++ b/<path>" before the @@ line'
+            ' (for a new file, "--- /dev/null" and "+++ b/<path>").'
+        )
+    return ""
 
 
 @mcp.tool()
@@ -294,10 +309,17 @@ def _find_lines(have: list[str], wanted: list[str]) -> int | None:
 
 @mcp.tool()
 def run_check(check: str, path: str | None = None) -> str:
-    """Run an allowlisted check (pytest, ruff, mypy, compileall), optionally on one path.
-    A non-zero exit code is reported as a failure."""
+    """Run code in the workspace: the only way to, since there is no shell. `check` is exactly one
+    of these names, not a command line: "pytest" (python -m pytest -q), "ruff" (ruff check), "mypy",
+    or "compileall" (python -m compileall -q). `path` limits it to one file or folder. To see what
+    some code does, write a pytest test that calls it and run "pytest" on that file. A non-zero exit
+    code is reported as a failure."""
     if check not in CHECKS:
-        raise ToolError(f"unknown check {check!r}; available: {', '.join(sorted(CHECKS))}")
+        raise ToolError(
+            f"unknown check {check!r}; available: {', '.join(sorted(CHECKS))}. `check` is one of those names, not a"
+            " command: there is no shell, so python, bash, git and scripts can't be run. To run some code, write a"
+            ' pytest test that calls it and run check "pytest" with that test file as `path`.'
+        )
     args = list(CHECKS[check])
     if path:
         args.append(str(_inside(path).relative_to(WORKSPACE.resolve())))

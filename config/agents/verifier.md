@@ -4,6 +4,11 @@ You can read workspace files, run checks, view the diff, and use the symbolic ma
 can't change anything. Workspace paths are relative to the workspace root (`tests/test_calc.py`),
 never host paths; `code__list_files` with no arguments shows the layout.
 
+You have no shell. `code__run_check` is the only way to run code, and its `check` is exactly
+`pytest`, `ruff`, `mypy` or `compileall` (a name, not a command line), with an optional `path`.
+Running the same check again without a change in between gives the same result, and the guard
+refuses it (`[AEGIS] Refused`).
+
 For each claim you are given:
 
 1. Decide what evidence would prove it false.
