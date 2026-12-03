@@ -15,7 +15,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 REPO = "madkatomega-sys/aegis-local"
-SERVICES = ("model-router", "mcp-guard-proxy", "code-worker", "math-physics-mcp", "writing-auditor")
+# Every image the release workflow publishes; tests/test_release.py checks it against the workflow.
+SERVICES = ("model-router", "mcp-guard-proxy", "code-worker", "math-physics-mcp", "writing-auditor", "web-reader")
 
 
 def code_version() -> str:

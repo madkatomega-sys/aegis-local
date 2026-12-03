@@ -508,6 +508,8 @@ Sizes: S is up to half a day, M one to two days, L more than two days.
 **Progress:**
 - **V3 is done:** held calls expire when their connection closes, when the guard restarts, or after a
   day, and `pending` shows how long each has waited.
+- **V4 is done:** `docs/validation/release_check.py` runs E0 to E10 and stops on a failed setup step, and
+  `.github/scripts/prepare_release.py` won't commit while a check fails. GOVERNANCE.md lists the release steps.
 
 If 0.5 runs long, L1 and L5 move to 0.6. They are the largest and most open-ended, and nothing
 else depends on them.

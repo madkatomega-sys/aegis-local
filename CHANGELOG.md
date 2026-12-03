@@ -6,6 +6,17 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `docs/validation/release_check.py` runs the release validation, E0 to E10, in one go. It runs every check
+  under its own Compose project with fresh volumes and OpenCode in private homes. It stops at the first failed
+  setup step, and always puts the maintainer's stack back and checks its volumes and `.env`. It can copy the
+  transcripts into the release's validation folder without local paths. 0.4's validation script lived outside
+  the repository.
+- `.github/scripts/prepare_release.py` makes the release commit. It changes the version everywhere it appears and
+  dates the changelog. It commits only when lint and every test pass and no user-facing doc still names the old
+  version. 0.4's release commit was made with two tests failing.
+
 ### Changed
 
 - Held calls that no chat can use any more expire: when their chat's connection closes, when the guard
@@ -13,6 +24,10 @@ All notable changes to this project are recorded here. The format follows
   0 means never). An approval given but not used expires the same way. `aegis.py pending` shows how long
   each call has waited, and `approve` or `deny` on an expired call says why it expired. At the end of 0.4,
   four lookups from a long-finished chat were still waiting.
+
+### Fixed
+
+- The release notes list every published image. They left out `web-reader`, which 0.4.0 published.
 
 ## [0.4.0] - 2026-12-02
 

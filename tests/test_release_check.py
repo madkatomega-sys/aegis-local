@@ -1,0 +1,146 @@
+"""docs/validation/release_check.py: what it takes out of transcripts, and when it stops and restores."""
+
+import argparse
+import importlib.util
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+@pytest.fixture
+def rc(monkeypatch):
+    spec = importlib.util.spec_from_file_location("release_check", ROOT / "docs" / "validation" / "release_check.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    monkeypatch.delenv("COMPOSE_PROJECT_NAME", raising=False)
+    return module
+
+
+def args(tmp_path: Path, **more) -> argparse.Namespace:
+    values = {"out": str(tmp_path / "out"), "evidence": None, "skip": [], **more}
+    (tmp_path / "out").mkdir(exist_ok=True)
+    return argparse.Namespace(**values)
+
+
+# -- what goes into the evidence -------------------------------------------------------------------
+
+
+def test_every_form_of_a_local_path_is_replaced(rc):
+    scrub, leaks = rc.scrubber(
+        Path(r"C:\Users\pat\Temp\run"),
+        home=Path(r"C:\Users\pat"),
+        repo=Path(r"C:\Users\pat\src\aegis-local"),
+        user="pat",
+        lan="192.168.1.20",
+    )
+    text = "\n".join(
+        [
+            r"C:\Users\pat\Temp\run\E5.txt",
+            "C:/Users/pat/src/aegis-local/.venv/python.exe",
+            "/c/Users/pat/models/x.gguf",
+            r'{"path": "C:\\Users\\pat\\Temp\\run\\sample"}',
+            "drwxr-xr-x 1 pat 197121 0 Dec  2 .",
+            "listening on 192.168.1.20:4097",
+            "sign in as pat",
+        ]
+    )
+    clean = scrub(text)
+    assert clean.splitlines() == [
+        r"<work>\E5.txt",
+        "<repo>/.venv/python.exe",
+        "<home>/models/x.gguf",
+        r'{"path": "<work>\\sample"}',
+        "drwxr-xr-x 1 <user> <group> 0 Dec  2 .",
+        "listening on <LAN address>:4097",
+        "sign in as <user>",
+    ]
+    assert leaks(clean) == []
+    assert leaks("C:/Users/pat/elsewhere") == ["C:/Users/pat", "the user name"]
+
+
+def test_the_user_name_inside_a_longer_word_is_left_alone(rc):
+    scrub, leaks = rc.scrubber(Path("/work/w"), home=Path("/home/pat"), repo=Path("/srv/r"), user="pat", lan="")
+    assert scrub("a pattern of path") == "a pattern of path"
+    assert leaks("a pattern") == []
+
+
+def test_repetition_counts_repeated_and_copied_runs(rc):
+    words = list("abcdefgh" * 2)
+    repeated, copied, seen = rc.repetition(words, set())
+    assert repeated == pytest.approx(1 - 8 / 9)
+    assert copied == 0
+    _, copied, _ = rc.repetition(words[:8], seen)
+    assert copied == 1
+
+
+# -- when the run stops, and what it puts back -------------------------------------------------------
+
+
+def test_a_failed_precondition_leaves_the_maintainers_stack_alone(rc, monkeypatch, tmp_path):
+    calls = []
+    monkeypatch.setattr(rc, "git", lambda *a: " M aegis.py")
+    monkeypatch.setattr(rc.subprocess, "run", lambda cmd, **kw: calls.append(cmd))
+    assert rc.run_all(rc.Check(args(tmp_path)), steps=[]) == 2
+    assert calls == []  # nothing stopped, started, or removed
+    assert "uncommitted changes" in (tmp_path / "out" / "progress.txt").read_text(encoding="utf-8")
+
+
+def test_a_failed_setup_step_stops_the_run_and_restores_the_stack(rc, monkeypatch, tmp_path):
+    ran, restored = [], []
+    monkeypatch.setattr(rc, "preflight", lambda check: None)
+    monkeypatch.setattr(rc, "stop_stack", lambda check: setattr(check, "stopped_stack", True))
+    monkeypatch.setattr(rc, "restore_stack", lambda check: restored.append(check.stopped_stack))
+
+    def broken(check):
+        ran.append("E2")
+        raise rc.SetupFailed("the images didn't build")
+
+    steps = [("E2 images", broken), ("E3 smoke", lambda check: ran.append("E3"))]
+    assert rc.run_all(rc.Check(args(tmp_path)), steps=steps) == 2
+    assert ran == ["E2"] and restored == [True]
+
+
+def test_a_failed_check_is_recorded_and_the_run_goes_on(rc, monkeypatch, tmp_path):
+    ran = []
+    monkeypatch.setattr(rc, "preflight", lambda check: None)
+    monkeypatch.setattr(rc, "stop_stack", lambda check: None)
+    monkeypatch.setattr(rc, "restore_stack", lambda check: None)
+    steps = [
+        ("E1 tests", lambda check: check.expect("E1", 1, "pytest")),
+        ("E2 images", lambda check: ran.append("E2")),
+        ("E9 models", lambda check: ran.append("E9")),
+    ]
+    check = rc.Check(args(tmp_path, skip=["E9"]))
+    assert rc.run_all(check, steps=steps) == 1
+    assert ran == ["E2"] and check.failures == ["E1: pytest"]
+
+
+def test_everything_passing_exits_zero(rc, monkeypatch, tmp_path):
+    monkeypatch.setattr(rc, "preflight", lambda check: None)
+    monkeypatch.setattr(rc, "stop_stack", lambda check: None)
+    monkeypatch.setattr(rc, "restore_stack", lambda check: None)
+    assert rc.run_all(rc.Check(args(tmp_path)), steps=[("E1 tests", lambda check: None)]) == 0
+
+
+def test_restoring_does_nothing_when_the_stack_was_never_stopped(rc, monkeypatch, tmp_path):
+    calls = []
+    monkeypatch.setattr(rc.subprocess, "run", lambda cmd, **kw: calls.append(cmd))
+    rc.restore_stack(rc.Check(args(tmp_path)))
+    assert calls == []
+
+
+def test_a_setup_command_that_fails_stops_the_run(rc, tmp_path):
+    transcript = rc.Transcript(tmp_path / "t.txt", "t")
+    code, _ = transcript.run([rc.PY, "-c", "raise SystemExit(3)"])
+    assert code == 3
+    with pytest.raises(rc.SetupFailed):
+        transcript.run([rc.PY, "-c", "raise SystemExit(3)"], setup=True)
+    assert "[exit 3," in (tmp_path / "t.txt").read_text(encoding="utf-8")
+
+
+def test_a_token_on_a_command_line_stays_out_of_the_transcript(rc, tmp_path):
+    transcript = rc.Transcript(tmp_path / "t.txt", "t")
+    transcript.run([rc.PY, "-c", "pass", "secret-token"], shown="python -c pass <token>")
+    assert "secret-token" not in (tmp_path / "t.txt").read_text(encoding="utf-8")
