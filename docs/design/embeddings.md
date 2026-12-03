@@ -1,6 +1,6 @@
 # Where embeddings run
 
-Status: **proposed**. The maintainer picks an option; this file then records the choice.
+Status: **vectors: decided, Qdrant** (the maintainer's choice). **Where the models run: proposed**, option A.
 
 Two items in the 0.5 plan need a model that turns text into numbers
 ([PLAN §9](../PLAN.md#the-plan-for-05-grounded-answers-and-a-second-backend)):
@@ -59,23 +59,40 @@ embedding model. The auditor calls it over that network.
 breaks rule 1: a prompt injected into a note could then reach a model endpoint that can reach
 other things.
 
-## Where vectors are stored (a second choice, under A or B)
+## Where vectors are stored: Qdrant (decided)
 
-| | Qdrant | The auditor's own SQLite |
-|---|---|---|
-| What it is | A Qdrant container on `sandbox-writing` only, with its own volume | Vectors as BLOBs next to the FTS5 index, scored with numpy |
-| New parts | One container (the image is already pulled locally), a client library | None |
-| Speed at vault size | Fast | Fast: 20,000 chunks × 384 numbers is 30 MB; one query is a matrix product in milliseconds |
-| What the plan says | Named in L3 | Not named |
-| Hybrid search | Qdrant's own fusion, or ours | Ours: reciprocal rank fusion of BM25 and vector ranks |
-| Test | Qdrant can't reach anything outside its network | Nothing new to isolate |
+The maintainer chose Qdrant from the start, so the auditor never has to move off a store it has
+outgrown. Qdrant is built for vector search: an HNSW index that stays fast at millions of
+vectors, payload filtering, quantization, and fusion in its Query API.
 
-Either way the auditor talks to a small `VectorStore` interface (add, delete by document,
-nearest *k*), so the other can be added later without touching search.
+The auditor's own SQLite (vectors as BLOBs, scored with numpy) was the alternative. It was
+simpler: one file, one transaction, nothing new to isolate, and fast enough for a vault of tens
+of thousands of chunks. It was set aside because its search time grows with the vault and a move
+later would mean rebuilding the store.
 
-**Leaning:** SQLite first, because it adds nothing to isolate and a vault never gets large
-enough to need a vector database. Qdrant is what the plan promised, and the maintainer asked for
-it by name, so this is the maintainer's call.
+### What Qdrant costs, and how each cost is handled
+
+- **Two stores.** BM25 stays in the auditor's SQLite (FTS5), so text and vectors live in two
+  places. SQLite is the source of truth; Qdrant is an index derived from it. Each Qdrant point
+  carries the chunk's id and a hash of its text. Indexing writes SQLite first, then Qdrant; at
+  start and after each `index_vault`, the auditor compares ids and hashes and re-embeds whatever
+  differs, and deletes points whose chunk is gone. A lost Qdrant volume is rebuilt, not restored.
+- **Fusion is still ours.** Qdrant fuses its own searches, but BM25 is in SQLite, so the auditor
+  combines the two rankings with reciprocal rank fusion. Moving keyword search into Qdrant as
+  sparse vectors is possible later and not part of L3.
+- **One more service.** The image is pinned by digest. It joins `sandbox-writing` only, with a
+  memory limit and its own volume. Telemetry is turned off explicitly
+  (`QDRANT__TELEMETRY_DISABLED=true`), although the network would block it anyway. An API key,
+  generated per install like the other tokens, is required even on the internal network.
+- **No client library.** The auditor calls Qdrant's REST API with the standard library, so no
+  `qdrant-client`, `grpcio` or `pydantic` in the image, and no wheel questions for them.
+- **Off unless present.** With no embedding model, Qdrant is not started and search is BM25 only.
+- **Tests.** Qdrant can't reach anything outside its network (the same check as the sandboxes).
+  Sync: delete a chunk, change a chunk, wipe the Qdrant volume; each time search results match a
+  fresh index.
+
+The auditor still talks to a small `VectorStore` interface (add, delete by chunk, nearest *k*),
+so tests can use an in-memory store and the sync logic is tested without a container.
 
 ## Models (downloads, each needs the maintainer's yes)
 
@@ -106,14 +123,15 @@ the connection it already has to the auditor, with that tool hidden from the mod
 
 ## Recommendation
 
-**A, with vectors in SQLite.** It keeps the sandbox exactly as isolated as it is, serves L3 and
-L4 with one runtime, and adds no container. The cost is one image on Python 3.14 for a while.
-
-If the maintainer wants Qdrant, **A with Qdrant** costs one container on the writing network and
-an isolation test, and changes nothing else above.
+**A, with Qdrant.** ONNX Runtime in the writing auditor keeps the sandbox exactly as isolated as
+it is and serves L3 and L4 with one runtime; Qdrant joins the writing network as the vector
+store. The costs are one image on Python 3.14 for a while, and one more service on the writing
+network, with the sync and isolation tests above.
 
 ## What this does not decide
 
+- Measured speed. L3 times search at 20,000, 100,000 and 500,000 chunks, so the numbers in
+  this file are measured, not assumed.
 - The chunk size for embeddings (the auditor's chunks are up to 1,500 characters; bge-small
   reads 512 tokens, so long chunks are cut or split). L3 measures this on its test notes.
 - The NLI threshold for "unsupported". L4 sets it from its labelled set.
