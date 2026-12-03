@@ -11,9 +11,9 @@
  *
  * One file serves both plugin APIs; its only export is a default object. OpenCode 1.x calls its
  * `server` function and also calls every other export as a plugin, so nothing else is exported.
- * OpenCode 2.x calls `setup`, which does nothing yet: in 2.x, toasts belong to GUI and TUI
- * plugins, which run in the client, not to server plugins like this one. Under 2.x there is no
- * status display until one of those is written.
+ * OpenCode 2.x calls `setup`, which does nothing: in 2.x, toasts belong to the parts of a plugin
+ * that run in a client. The 2.x status display is the plugin in the aegis-status folder, whose
+ * terminal UI part shows these same toasts.
  */
 
 const GUARD_STATUS = process.env.AEGIS_GUARD_STATUS_URL ?? "http://127.0.0.1:4100/status"
@@ -129,5 +129,5 @@ const aegisHud = async ({ client }: any) => {
 export default {
   id: "aegis-hud",
   server: aegisHud, // OpenCode 1.x
-  setup: async () => {}, // OpenCode 2.x: no toast API for server plugins (see above)
+  setup: async () => {}, // OpenCode 2.x: see aegis-status/
 }

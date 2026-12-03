@@ -258,6 +258,7 @@ class _Handler(BaseHTTPRequestHandler):
             return
         html_page = (
             page
+            and self.server.status
             and reply.status == 200
             and reply.getheader("Content-Type", "").lower().startswith("text/html")
             and not reply.getheader("Content-Encoding")
@@ -335,8 +336,9 @@ class _Server(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = False
 
-    def __init__(self, public_port: int, upstream_port: int) -> None:
+    def __init__(self, public_port: int, upstream_port: int, status: bool = True) -> None:
         self.upstream_port = upstream_port
+        self.status = status
         super().__init__(("127.0.0.1", public_port), _Handler)
         self.public_port = self.server_address[1]  # the real port, when 0 asked for any free one
 
@@ -344,8 +346,10 @@ class _Server(ThreadingHTTPServer):
 class Proxy:
     """`with Proxy(public, upstream):` serves the origin check on 127.0.0.1:public until the block ends."""
 
-    def __init__(self, public_port: int, upstream_port: int) -> None:
-        self.server = _Server(public_port, upstream_port)
+    def __init__(self, public_port: int, upstream_port: int, status: bool = True) -> None:
+        """`status`: add the status script to pages. It reads OpenCode 1.x's event stream; a 2.x page
+        signs its own requests in, so the script has no way to read 2.x's."""
+        self.server = _Server(public_port, upstream_port, status)
         self.port = self.server.server_address[1]
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
 

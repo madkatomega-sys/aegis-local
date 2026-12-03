@@ -66,8 +66,9 @@ def fake_opencode(monkeypatch, tmp_path):
             return 0
 
     class FakeProxy:
-        def __init__(self, public, upstream):
+        def __init__(self, public, upstream, status=True):
             proxies.append((public, upstream))
+            statuses.append(status)
 
         def __enter__(self):
             return self
@@ -76,6 +77,7 @@ def fake_opencode(monkeypatch, tmp_path):
             proxies.append("stopped")
 
     proxies: list = []
+    statuses: list = []
     opened: list = []
     monkeypatch.setattr(aegis.subprocess, "call", fake_call)
     monkeypatch.setattr(aegis.subprocess, "Popen", FakeServer)
@@ -83,7 +85,7 @@ def fake_opencode(monkeypatch, tmp_path):
     monkeypatch.setattr(aegis_web, "free_port", lambda: 51234)
     monkeypatch.setattr(aegis, "port_in_use", lambda host, port: True)
     monkeypatch.setattr(aegis.webbrowser, "open", opened.append)
-    calls.proxies, calls.opened = proxies, opened
+    calls.proxies, calls.opened, calls.statuses = proxies, opened, statuses
     return calls, version
 
 
@@ -123,7 +125,20 @@ def test_web_can_leave_the_browser_closed(fake_opencode, tmp_path):
     assert calls.proxies == [(4096, 51234), "stopped"]
 
 
-@pytest.mark.parametrize("version", ["2.3.0", "", "unknown"])
+def test_web_serves_opencode_2_behind_the_same_check_with_its_own_sign_in(fake_opencode, tmp_path, capsys):
+    calls, current = fake_opencode
+    current["value"] = "2.3.0"
+    assert aegis.main(["opencode", "--web", str(tmp_path)]) == 0
+    (started,) = calls
+    assert started["command"] == ["opencode", "serve", "--hostname", "127.0.0.1", "--port", "51234"]
+    assert calls.proxies == [(4096, 51234), "stopped"] and calls.opened == ["http://127.0.0.1:4096/"]
+    assert calls.statuses == [False]  # the status script reads 1.x's event stream only
+    password = started["env"]["OPENCODE_SERVER_PASSWORD"]
+    out = capsys.readouterr().out
+    assert '"Use password"' in out and "server address http://127.0.0.1:4096," in out and password in out
+
+
+@pytest.mark.parametrize("version", ["3.0.0", "0.9.1", "", "unknown"])
 def test_web_refuses_opencode_versions_it_has_not_been_checked_on(fake_opencode, tmp_path, version):
     calls, current = fake_opencode
     current["value"] = version
@@ -155,6 +170,24 @@ def test_plugin_files_serve_both_opencode_plugin_apis(repo_root, plugin):
     assert f'id: "{plugin.removesuffix(".ts")}"' in default
     assert "server:" in default and "setup:" in default
     assert "@opencode-ai/plugin" not in source  # its types are 1.x-only; nothing needs them at runtime
+
+
+def test_the_2x_status_plugin_has_a_server_part_and_a_terminal_part_that_agree(repo_root):
+    """OpenCode 2.x loads a folder in .opencode/plugins by its file names: `server` and `tui`. 1.x
+    loads only the files directly in .opencode/plugins, so it never sees this one."""
+    folder = repo_root / ".opencode" / "plugins" / "aegis-status"
+    assert sorted(p.name for p in folder.iterdir()) == ["server.ts", "tui.ts"]
+
+    def definition(name: str) -> str:
+        source = (folder / name).read_text(encoding="utf-8")
+        assert [line for line in source.splitlines() if line.startswith("export ")] == ["export default {"]
+        return source[source.index("const AegisStatus = {") : source.index("} as const")]
+
+    assert definition("server.ts") == definition("tui.ts")  # the RPC both parts use, copied in each
+    server = (folder / "server.ts").read_text(encoding="utf-8")
+    assert "ctx.rpc.register(AegisStatus" in server and "AEGIS_CLIENT_TOKEN" in server
+    tui = (folder / "tui.ts").read_text(encoding="utf-8")
+    assert "context.client.rpc(AegisStatus)" in tui and "AEGIS_CLIENT_TOKEN" not in tui  # the token stays in the server
 
 
 def test_the_chat_plugin_signs_what_the_guard_verifies(repo_root):
