@@ -34,6 +34,17 @@ All notable changes to this project are recorded here. The format follows
   habit. The reply is paused at the end of a sentence, and the model is asked to go on from there in
   other words, at most twice a reply. Code, lists, thinking and tool calls are never paused. 0.4's
   essays repeated below the loop limits (V1); the settings are under `loops` in `config/router.yaml`.
+- The agents are told how the sandbox works. The builder's prompt says there is no shell. `code__run_check` is
+  the only way to run code, and its `check` is one of four names, not a command line. It shows how to find out
+  what code does with a pytest test, and the header lines a new file's diff needs. It also says what the
+  guard's Refused, Paused and Held messages mean. The planner's and verifier's prompts say the same in short.
+  `run_check`'s description and its unknown-check error say there is no shell. `apply_patch` names the header
+  lines when a diff has none. In OpenCode's build mode, the model sent `python`, `bash` and `git log` as checks
+  and new files as bare `@@` hunks, and kept running into the breaker.
+  The prompts also say to stop and ask when a file the user names isn't in the workspace, instead of writing it
+  from memory. They say to add tests as new files under `tests/` rather than turning the code into a test,
+  and to suggest `workspace prepare` when a package is missing. With the eval fixture still loaded, the model
+  wrote its own `release_check.py`, "fixed" it, and reported placeholder tests as a pass.
 - The circuit breaker no longer locks a chat. A loop rule (repeat, retry, oscillation, near-miss) refuses
   only the call that matches it, and the chat's other tools keep working. Five failed or refused calls in a
   row, or 80 calls, pause the chat until the user's next message in it, which resumes it with a fresh
