@@ -513,6 +513,9 @@ Sizes: S is up to half a day, M one to two days, L more than two days.
   day, and `pending` shows how long each has waited.
 - **V4 is done:** `docs/validation/release_check.py` runs E0 to E10 and stops on a failed setup step, and
   `.github/scripts/prepare_release.py` won't commit while a check fails. GOVERNANCE.md lists the release steps.
+- **V1 is built, not yet measured live:** the router pauses a long reply at a sentence end when a phrase
+  or a sentence opening has become a habit, and asks the model to go on in other words. Whether essays
+  repeat less than in 0.4 is measured by E10 at release.
 - **Embeddings are decided:** [the models run in the writing auditor with ONNX Runtime, and vectors go in
   Qdrant](design/embeddings.md). L3 can start once the model downloads are approved.
 - **L1's design doc is written:** [per-value taint](design/per-value-taint.md), an opt-in `when_carrying`

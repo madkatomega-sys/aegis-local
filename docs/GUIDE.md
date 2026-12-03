@@ -290,6 +290,11 @@ an earlier reply counts too. A few words appear late, because text that
 might be a repeat is held until it isn't. `docker compose logs model-router` shows each one. To change or turn it off, see
 `loops` in `config/router.yaml`, then run `up`. It can't undo a loop that is already in a chat: start a new one.
 
+**Replies that lean on one phrase.** A long reply can come back to the same phrase, or start sentence
+after sentence the same way, too far apart to be a loop. Then nothing is cut: the reply pauses at the
+end of a sentence, for a moment, while the model is asked to go on in other words. It happens at most
+twice a reply, and never in code, lists, thinking or tool calls.
+
 **Web sources (off by default).** Set `AEGIS_WEB_ENABLED=true` in `.env` and run `python aegis.py up`. The
 researcher can then use about 250 news, reference, research and software sources in
 [config/web-sources.toml](../config/web-sources.toml), and nothing else. Edit that list to add or remove sites, and

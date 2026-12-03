@@ -7,12 +7,15 @@ loop in its thinking is ended, and it is asked to answer without thinking. A too
 it is whole, so one whose arguments loop is dropped and asked for again. After `retries` of one of these the
 reply ends with a note, rather than run on. When the user only asks for more, what earlier replies said
 counts as said.
+
+A habit in a long answer (a phrase, or a way of starting sentences, that keeps coming back) cuts nothing:
+the answer is paused at the end of a sentence and the model is asked to go on from there in other words.
+The client sees one answer, with a short wait in it.
 """
 
 from __future__ import annotations
 
 import json
-import re
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import aclosing
@@ -20,13 +23,12 @@ from typing import Any
 
 import httpx
 
-from aegis_router.loops import WORD, LoopConfig, Watch, only_continues, wanted
+from aegis_router.loops import SENTENCE, WORD, LoopConfig, Watch, only_continues, wanted
 
 KEEP_ALIVE_SECONDS = 2.0
 ENDING_TOKENS = 200
 STUCK_WORDS = 40  # fewer new words than this between two cuts is getting nowhere
 KEPT_WORDS = 120  # of each earlier reply, when asking for something new
-SENTENCE = re.compile(r"[.!?…][\"'”’)\]*_]*(?=\s)|\n")
 ENVELOPE = ("id", "object", "created", "model")
 GAVE_UP = "[Aegis ended this reply: it kept repeating itself. Ask for one specific part next, or start a new chat.]"
 ASK = {
@@ -42,6 +44,9 @@ ASK = {
     "thinking": "You were repeating yourself while thinking, so thinking was stopped. Answer now, with what you have.",
     "call": "The tool call you were writing was dropped, because its arguments repeated themselves. Write it again, "
     "shorter and with no repetition, or answer without it. Don't mention this message.",
+    "steer": "Go on from exactly where your reply above stops, as if nothing had interrupted it, with what hasn't "
+    "been said yet. You have been {habit} again and again: from here on, don't. Vary how your sentences start and "
+    "how they are built. Don't repeat or summarize anything, and don't mention this message.",
 }
 Send = Callable[[dict[str, Any]], Awaitable[httpx.Response | None]]
 
@@ -65,7 +70,12 @@ def again(payload: dict[str, Any], kind: str, said: str, phrase: str = "", lengt
 
     Repetition penalties aren't used: a model gets round them by running words together ("thesea")."""
     out = dict(payload)
-    ask = ASK[kind] + (
+    if kind == "steer":
+        ask = ASK[kind].format(habit=f"using {phrase}" if phrase.startswith('"') else phrase)
+        phrase = ""
+    else:
+        ask = ASK[kind]
+    ask += (
         f' You have used "{phrase}" too many times: don\'t use it, or that kind of sentence, again.' if phrase else ""
     )
     if length and kind in ("content", "new"):
@@ -116,7 +126,7 @@ class Relay:
         return _sse({**self.envelope, "choices": [{"index": 0, "delta": delta, "finish_reason": finish}]})
 
     async def stream(self, upstream: httpx.Response) -> AsyncIterator[bytes]:
-        tries = {"content": 0, "thinking": 0, "call": 0}
+        tries = {"content": 0, "thinking": 0, "call": 0, "steer": 0}
         try:
             while True:
                 self.thinking, self.calls, self.kind = Watch(self.config), {}, ""
@@ -127,18 +137,26 @@ class Relay:
                     break
                 await upstream.aclose()  # the tier stops generating
                 tries[self.kind] += 1
-                rule = self._watch().looping
-                self.log(
-                    f"loop in {self.kind} ({rule}), after {len(self.text.released)} characters; try {tries[self.kind]}"
-                )
-                phrase = self.text.phrase
-                if self.kind == "content":
+                if self.kind == "steer":
+                    self.log(f"habit: {self.text.paused}, after {len(self.text.released)} characters; paused to steer")
+                else:
+                    rule = self._watch().looping
+                    self.log(
+                        f"loop in {self.kind} ({rule}), after {len(self.text.released)} characters; "
+                        f"try {tries[self.kind]}"
+                    )
+                phrase = self.text.paused if self.kind == "steer" else self.text.phrase
+                if self.kind == "steer":
+                    if rest := self._show("", final=True):  # an unfinished sentence from after a cut, now whole
+                        yield self._chunk({"content": rest})
+                    ask = "steer"
+                elif self.kind == "content":
                     self.text.released, self._partial = self.shown, ""
                     ask = self._next(tries["content"])
                     self._after_cut = True
                 else:
                     ask = self.kind if tries[self.kind] <= self.config.retries else ""
-                glue = self._glue()
+                glue = self._glue(self.kind == "steer")
                 following = None
                 if ask:
                     self.log(f"asked for: {ask}")
@@ -149,16 +167,19 @@ class Relay:
                 if following is None or following.status_code != 200:
                     if following is not None:
                         await following.aclose()
-                    if not (
+                    if self.kind != "steer" and not (
                         self._ending and 0 < self.wanted * self.config.enough <= self._cut_at
-                    ):  # long enough as it is
+                    ):  # long enough as it is, or it was only paused
                         ends = len(self.shown) - len(self.shown.rstrip("\n"))
                         yield self._chunk({"content": "\n" * (max(0, 2 - ends) if self.shown else 0) + GAVE_UP})
                     yield self._chunk({}, "stop")
                     break
                 upstream = following
-                self.text.resume()
-                if glue and self.kind == "content":
+                if self.kind == "steer":
+                    self.text.go_on()
+                else:
+                    self.text.resume()
+                if glue and self.kind in ("content", "steer"):
                     self.text.released += glue
                     self.shown += glue
                     yield self._chunk({"content": glue})
@@ -201,10 +222,12 @@ class Relay:
         prose = name.endswith(self.config.prose_tools) if self.config.prose_tools else False
         return Watch(self.config, 1 if prose else self.config.code_factor)
 
-    def _glue(self) -> str:
+    def _glue(self, paused: bool = False) -> str:
         said = self.shown
         if not said or said[-1].isspace():
             return ""
+        if paused:  # in the middle of a paragraph
+            return " "
         return "\n\n" if said.rstrip()[-1:] in ".!?:\"'”’)]" else " "
 
     async def _one(self, upstream: httpx.Response) -> AsyncIterator[bytes]:
@@ -235,6 +258,9 @@ class Relay:
                     delta = {}
                 if self.text.looping:
                     self.kind = "content"
+                    return
+                if self.text.paused and not (calls or finish):  # with those, the answer has ended anyway
+                    self.kind = "steer"
                     return
                 if calls or finish:
                     rest = self._show(
