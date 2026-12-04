@@ -338,7 +338,9 @@ says why it expired; the agent can ask again.
 - **Other clients have no chat plugin.** Their whole connection shares one breaker, and
   `python aegis.py reset <session>` (the ID is in `python aegis.py status`) resumes it.
 
-The terminal interface works the same way: `python aegis.py opencode ../my-project`.
+The terminal interface works the same way: `python aegis.py opencode ../my-project`. Under OpenCode
+2.x the launcher gives it a server of its own (`--standalone`), so it doesn't attach to a background
+service started without the Aegis token, such as the desktop app's.
 
 ## 8. The OpenCode desktop app and other clients
 

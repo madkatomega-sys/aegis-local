@@ -147,6 +147,31 @@ def test_web_refuses_opencode_versions_it_has_not_been_checked_on(fake_opencode,
     assert calls == []
 
 
+@pytest.mark.parametrize("printed", ["2.3.0", "opencode v2.3.0"])
+def test_opencode_2_terminal_ui_gets_a_private_server(fake_opencode, tmp_path, printed):
+    # Not the shared background service, which may be the desktop app's, started without the token.
+    calls, current = fake_opencode
+    current["value"] = printed
+    aegis.main(["opencode", str(tmp_path)])
+    assert calls[0]["command"] == ["opencode", "--standalone", str(tmp_path)]
+    assert calls[0]["env"]["AEGIS_CLIENT_TOKEN"]
+
+
+def test_web_accepts_how_the_opencode_2_release_build_prints_its_version(fake_opencode, tmp_path):
+    calls, current = fake_opencode
+    current["value"] = "opencode v2.3.0"
+    assert aegis.main(["opencode", "--web", "--no-browser", str(tmp_path)]) == 0
+    assert calls[0]["command"][:2] == ["opencode", "serve"]
+
+
+@pytest.mark.parametrize(
+    ("printed", "major"),
+    [("1.19.5", 1), ("2.3.0", 2), ("opencode v2.3.0", 2), ("v3.1.0", 3), ("", 0), ("unknown", 0), ("opencode", 0)],
+)
+def test_opencode_major_reads_both_version_formats(printed, major):
+    assert aegis.opencode_major(printed) == major
+
+
 def test_without_web_the_terminal_ui_starts_as_before(fake_opencode, tmp_path):
     calls, _ = fake_opencode
     aegis.main(["opencode", str(tmp_path)])
