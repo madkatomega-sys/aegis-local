@@ -289,7 +289,7 @@ re-checked (availability, license, and benchmark results) before a profile is pr
 
 Under option C, the OpenCode plugins are conveniences. If they are removed, nothing about safety
 changes. That is the test of a correct split.
-- **`aegis-hud.ts`** shows status.
+- **`aegis-status`** shows status in the terminal interface.
 - **`aegis-chat.ts`** tags each guard call with its chat. The guard then keeps one breaker, budget,
   and taint flag per chat, instead of one for the whole OpenCode server. Without the tag, every
   chat shares one guard session, which is stricter, not looser. The tag is signed with the client
@@ -474,7 +474,7 @@ starts without the maintainer's approval of its file, source and size.
 | V4 | **Release checks in the repository that stop on failure.** 0.4's validation script lived outside the repository. The release commit was made although two tests had failed, because the script didn't check their result. | One script runs E0 to E10 under its own Compose project and stops at the first failed setup step. The release-commit step refuses while any test fails. | S–M |
 | V5 | **A wider search for control text** ([threat model](THREAT-MODEL.md#known-limitations)). | Each model family in the catalog is checked, and the threat model lists what is and isn't covered. | S |
 | V6 | **Guard sessions that survive a restart.** A restart now loses each chat's budget, taint and breaker. | A chat's state is kept across `down` and `up`, with tests. | M |
-| V7 | **Newer OpenCode versions.** 1.19.5 and 2.3.0 are still the checked versions. Follow [anomalyco/opencode#67853](https://github.com/anomalyco/opencode/issues/67853). | PLATFORMS lists the checked versions, and the guide's pin is updated or confirmed. | S |
+| V7 | **Newer OpenCode versions.** In progress: 2.4.4 is the pinned version and 1.x is no longer supported. Still to do: the release check in 2.x mode, and evals of interactive chats (the terminal interface and IDEs), where questions are answered. Follow [anomalyco/opencode#67853](https://github.com/anomalyco/opencode/issues/67853). | PLATFORMS lists the checked versions, and the guide's pin is updated or confirmed. | S–M |
 
 #### From "Later"
 

@@ -1,5 +1,5 @@
 /**
- * Aegis chat tags for OpenCode, 1.x and 2.x.
+ * Aegis chat tags for OpenCode 2.x.
  *
  * OpenCode keeps one MCP connection to the guard for as long as its server runs, so without this
  * plugin every chat shares one guard session: one circuit breaker, one call budget, one taint flag.
@@ -7,13 +7,13 @@
  * ID and an HMAC of it keyed with the client token. The guard checks the HMAC, keeps separate state
  * for each chat, and removes the argument before the call reaches a worker.
  *
- * The root of a chat is found by following its parent (a subagent's chat) and, in 2.x, the session
+ * The root of a chat is found by following its parent (a subagent's chat) and the session
  * it was forked from (a fork copies its source's conversation, untrusted content included), as far
  * as they go. So subagents and forks share the state of the chat they came from, and neither
  * delegating nor forking sheds taint.
  *
  * The tag also carries the turn: the ID of the user's latest message in the chat, taken when the
- * user sends it (1.x `chat.message`, 2.x the `prompt` hook) in a chat that isn't a subagent's, so
+ * user sends it (the `prompt` hook) in a chat that isn't a subagent's, so
  * a prompt the model writes for a subagent never counts. When the turn changes, the guard lifts a
  * paused breaker for the chat: your next message resumes it, with no command to run.
  *
@@ -21,10 +21,8 @@
  * one shared session, which is stricter. The model never sees the client token, so it can't forge
  * a tag; the guard refuses any tag that doesn't verify.
  *
- * One file serves both plugin APIs. Its only export is a default object: OpenCode 1.x calls its
- * `server` function, and 2.x calls `setup` (and needs `id`). 1.x also calls every other export of a
- * plugin file as a plugin, so nothing else is exported. In 2.x the hook also sees the calls made
- * from inside the code-mode `execute` tool.
+ * The plugin's default export has an `id` and a `setup`, OpenCode 2.x's plugin API. The hook also
+ * sees the calls made from inside the code-mode `execute` tool.
  *
  * Loaded by `python aegis.py opencode`, which sets OPENCODE_CONFIG_DIR to this folder.
  */
@@ -94,36 +92,6 @@ async function tag(tool: unknown, sessionID: string, args: any, rootOf: (id: str
 export default {
   id: "aegis-chat",
 
-  // OpenCode 1.x
-  server: async ({ client }: any) => {
-    const rootOf = rootFinder(async (id) => {
-      try {
-        const res = await client.session.get({ path: { id } })
-        if (!res?.data) return undefined
-        return res.data.parentID ?? null
-      } catch {
-        return undefined
-      }
-    })
-    const typedByUser = async (id: string) => {
-      try {
-        const res = await client.session.get({ path: { id } })
-        return Boolean(res?.data) && !res.data.parentID
-      } catch {
-        return false
-      }
-    }
-    return {
-      "chat.message": async (input: any, output: any) => {
-        await noteTurn(input?.sessionID, input?.messageID ?? output?.message?.id, typedByUser, rootOf)
-      },
-      "tool.execute.before": async (input: any, output: any) => {
-        await tag(input?.tool, input?.sessionID, output?.args, rootOf)
-      },
-    }
-  },
-
-  // OpenCode 2.x
   setup: async (ctx: any) => {
     const rootOf = rootFinder(async (id) => {
       try {

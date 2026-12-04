@@ -65,8 +65,8 @@ New to this? The [setup guide](docs/GUIDE.md) walks through everything from a fr
 - working in OpenCode's browser interface.
 
 Requirements: Python 3.11+, Docker or Podman, a [`llama-server`](https://github.com/ggml-org/llama.cpp/releases)
-build for your GPU, and [OpenCode](https://github.com/anomalyco/opencode/releases/tag/v1.19.5)
-1.19.5. Platform details are in [docs/PLATFORMS.md](docs/PLATFORMS.md).
+build for your GPU, and [OpenCode](https://github.com/anomalyco/opencode/releases/tag/v2.4.4)
+2.4.4. Platform details are in [docs/PLATFORMS.md](docs/PLATFORMS.md).
 
 ```bash
 git clone --branch v0.4.0 https://github.com/madkatomega-sys/aegis-local.git

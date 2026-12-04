@@ -72,7 +72,7 @@ nobody has reported numbers yet. All stay `tested = false` until a second person
 | Git | Git for Windows | your distribution's package |
 | Containers | Docker Desktop (WSL2 backend) | Docker Engine, or Podman |
 | llama.cpp | a release build for your backend (below) | a release build, a package, or a source build |
-| OpenCode 1.19.5 | the release asset for your OS (below) | the same |
+| OpenCode 2.4.4 | the release asset for your OS (below) | the same |
 
 **llama.cpp.** From the [llama.cpp releases](https://github.com/ggml-org/llama.cpp/releases), take
 the build for your profile's backend: CUDA (also the matching `cudart` archive), HIP/ROCm, SYCL,
@@ -80,16 +80,18 @@ Vulkan, or CPU. Unpack it anywhere. On Windows, put the CUDA runtime's files bes
 on Linux, put their folder on `LD_LIBRARY_PATH`. Without them llama-server runs on the CPU;
 `python aegis.py doctor` warns when it lists no GPU. Aegis was validated with build b12361.
 
-**OpenCode.** Use **1.19.5**. That is the version the browser interface and the Aegis config were
-checked with; see [section 8](#8-the-opencode-desktop-app-and-other-clients) for 2.x. Download the
-asset for your OS from the [v1.19.5 release](https://github.com/anomalyco/opencode/releases/tag/v1.19.5),
-unpack it, and put the folder holding `opencode` (or `opencode.exe`) on your `PATH`. Check it:
+**OpenCode.** Use **2.4.4**. That is the version the Aegis config, plugins and launcher were
+checked with. Aegis no longer supports OpenCode 1.x, and the launcher refuses it. 2.x isn't on npm
+(`npm install -g opencode-ai` still installs 1.x). Download the asset for your OS from the
+[v2.4.4 release](https://github.com/anomalyco/opencode/releases/tag/v2.4.4), check it against the
+release's `SHA256SUMS`, unpack it, and put the folder holding `opencode` (or `opencode.exe`) on your
+`PATH`. Check it:
 
 ```bash
 opencode --version
 ```
 
-It should print `1.19.5`.
+It should print `opencode v2.4.4`.
 
 ## 3. Get Aegis-Local
 
@@ -229,12 +231,13 @@ python aegis.py opencode --web ../my-project
 It prints the address and a password:
 
 ```text
-OpenCode 1.19.5 browser interface: http://127.0.0.1:4096/
-sign in as user `opencode` with password ...   (also in .aegis/tokens.env)
+OpenCode opencode v2.4.4 browser interface: http://127.0.0.1:4096/
+sign in with "Use password": server address http://127.0.0.1:4096, password ...
 ```
 
-Your browser opens at that address (`--no-browser` leaves it closed). Sign in as `opencode` with
-that password. The server listens only on `127.0.0.1`, and the password keeps other programs on
+Your browser opens at that address (`--no-browser` leaves it closed). On OpenCode's sign-in page,
+choose **Use password**, and enter the address and password the launcher printed. The page
+remembers both. The server listens only on `127.0.0.1`, and the password keeps other programs on
 your machine out. Stop it with Ctrl+C. `--port` picks another port.
 
 The address you open is an origin check in front of OpenCode, which itself listens on a spare
@@ -247,18 +250,9 @@ gets a page saying Aegis refused the request; follow its "Go to sign-in" link.
 In a fresh browser profile or private window, click **Add project** and pick your folder first. The
 **+** button does nothing until a project is open.
 
-**OpenCode 2.x in the browser.** `--web` also runs 2.x (checked on 2.3.0), as a private server
-behind the same origin check. Its page has its own sign-in: choose **Use password**, enter the
-address `--web` prints as the server address, and the password. The page remembers both. 2.x has no
-status display in the browser yet: its page signs in its own requests, so the launcher's status
-script (below) can't read its events. Use `python aegis.py status` and `pending`, or the terminal
-interface.
-
-**Aegis status in the browser.** OpenCode's page doesn't show the status plugin's messages, so the
-launcher's proxy adds a small script of its own to the page. Each message appears for a few seconds in the
-bottom-right corner, amber when something needs you (untrusted content, a paused chat, a call waiting
-for approval, a low budget); click it to hide it
-([evidence](validation/browser-sign-in-2026-11-30-windows11/README.md#a-status-display-2026-12-01)).
+**Aegis status in the browser.** The browser interface has no status display: OpenCode shows
+toasts only from the parts of a plugin that run in a client, and its page signs in its own requests.
+Use the terminal interface, which has one, or the commands:
 `python aegis.py status` shows a chat's budget, untrusted-content flag and breaker, and
 `python aegis.py pending` the calls waiting for approval.
 
@@ -338,13 +332,13 @@ says why it expired; the agent can ask again.
 - **Other clients have no chat plugin.** Their whole connection shares one breaker, and
   `python aegis.py reset <session>` (the ID is in `python aegis.py status`) resumes it.
 
-The terminal interface works the same way: `python aegis.py opencode ../my-project`. Under OpenCode
-2.x the launcher gives it a server of its own (`--standalone`), so it doesn't attach to a background
-service started without the Aegis token, such as the desktop app's.
+The terminal interface works the same way: `python aegis.py opencode ../my-project`. The launcher
+gives it a server of its own (`--standalone`), so it doesn't attach to a background service started
+without the Aegis token, such as the desktop app's. It shows the Aegis status messages.
 
 ## 8. The OpenCode desktop app and other clients
 
-**The OpenCode desktop app (2.3.0) is experimental with Aegis.** The browser interface above is the
+**The OpenCode desktop app is experimental with Aegis.** The browser interface above is the
 supported way. The app can work once it's started with the right environment (below), but it has
 no status display, and it hasn't been through the release checks. It stays experimental because a
 status display in it would be a GUI plugin, which the app loads only from your global
@@ -369,16 +363,16 @@ python aegis.py env    # prints the three values for this checkout
 Then quit the app completely, including its background `opencode-cli` process (check Task
 Manager), and start it again. Undo it by setting each variable to `$null` the same way.
 
-What you get under 2.x ([evidence](validation/opencode2-plugins-2026-11-27-windows11/README.md)):
-- **Per-chat guard sessions.** The Aegis plugins serve both OpenCode plugin APIs. A forked chat
-  shares its source's guard session, and a subagent its parent's.
-- **The Aegis lockdown, including 2.x's code mode.** The code-mode tool `execute` runs the agents'
+What you get in the app ([evidence](validation/opencode2-plugins-2026-11-27-windows11/README.md)):
+- **Per-chat guard sessions.** A forked chat shares its source's guard session, and a subagent its
+  parent's.
+- **The Aegis lockdown, including code mode.** The code-mode tool `execute` runs the agents'
   JavaScript. Inside it, `fetch` is refused, because the config denies `webfetch`. OpenCode's own
-  code-mode tools, such as creating Git worktrees, are turned off by name.
-- **A status display in the terminal interface, not in the app.** 2.x shows toasts only from
+  code-mode tools, such as creating Git worktrees, are turned off by name, and so are automations.
+- **A status display in the terminal interface, not in the app.** OpenCode shows toasts only from
   the parts of a plugin that run in a client. The Aegis status plugin's terminal part
-  (`.opencode/plugins/aegis-status`) shows the same messages as under 1.x, and at start says
-  whether calls are waiting for approval. The app has none; use `python aegis.py status` and
+  (`.opencode/plugins/aegis-status`) shows them, and at start says whether calls are waiting for
+  approval. The app has none; use `python aegis.py status` and
   `python aegis.py pending`.
 
 The token in a user environment variable can be read by any program you run, as
@@ -418,8 +412,8 @@ for more.
 | `doctor` can't find llama-server or a model | Check the paths in `.env`; use full paths |
 | A tier never becomes healthy | Read `.aegis/logs/tier0.log` or `tier1.log`; usually the model doesn't fit in GPU memory: use a smaller quantization |
 | `up` says the container stack failed | `docker compose logs`; the guard refuses to start without the tokens `aegis.py` generates, so start it with `aegis.py up`, not plain `docker compose` |
-| `--web` refuses your OpenCode | It needs 1.x or 2.x; install 1.19.5 as in step 2 |
-| The browser keeps asking for a password | Use user `opencode` and the password in `.aegis/tokens.env` (`OPENCODE_SERVER_PASSWORD`) |
+| `aegis.py opencode` refuses your OpenCode | It needs 2.x; install 2.4.4 as in step 2 |
+| The browser keeps asking for a password | Choose **Use password**; the password is `OPENCODE_SERVER_PASSWORD` in `.aegis/tokens.env` |
 | The agent says the workspace is empty | Run `python aegis.py workspace load <path>` first |
 | Tests fail with `ModuleNotFoundError` | Run `python aegis.py workspace prepare` |
 | On Linux, containers can't reach the models | See the Linux notes in [PLATFORMS.md](PLATFORMS.md#linux-notes) |
