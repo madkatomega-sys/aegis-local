@@ -8,6 +8,10 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- `evals/interactive.py` drives interactive chats the way the terminal interface and IDE clients do:
+  a private `opencode serve` and its `/api` server. It sends messages, answers the agent's questions,
+  and reads the guard's ledger. Its scenarios check how a paused chat resumes: by the user's next
+  message, by their answer to the agent's question, and not by a question that was cancelled.
 - A status display under OpenCode 2.x, in the terminal interface (V2). In 2.x only the parts of a plugin
   that run in a client can show toasts, and only the server has the client token, so the new plugin in
   `.opencode/plugins/aegis-status` has both: the server part reads the guard's status and answers a plugin
@@ -29,6 +33,12 @@ All notable changes to this project are recorded here. The format follows
 
 ### Changed
 
+- Your answer to one of the agent's questions resumes a chat the breaker paused, as your next message
+  does. Under OpenCode 2.x an answer isn't a message, so a paused chat stayed paused after you
+  answered. The chat plugin now counts a question that completed with an answer, in a chat that isn't
+  a subagent's; a cancelled or unanswered question doesn't count. Checked on 2.4.4 with
+  `evals/interactive.py`: with the plugin before this change, the agent's calls after an answer were
+  still refused as paused.
 - The release check runs on OpenCode 2.x. `web_check.py` (E8) drives 2.x's `/api` server, the one the
   browser page, terminal interface and IDE clients use. It answers a question the agent asks as a user
   would and records it; without that, a chat that asked one waited forever. It also checks that only the

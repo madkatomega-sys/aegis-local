@@ -76,7 +76,7 @@ function summarize(session: SessionStatus | null, pending: number): string {
   if (session) {
     parts.push(`budget ${session.remaining_budget}`)
     parts.push(session.tainted ? `read untrusted content (${session.taint_sources.join(", ")})` : "clean")
-    if (session.tripped) parts.push(`paused (${session.tripped.rule}) until your next message`)
+    if (session.tripped) parts.push(`paused (${session.tripped.rule}) until your next message or answer`)
   }
   if (pending) parts.push(`${pending} awaiting approval`)
   return parts.length ? `Aegis: ${parts.join(" | ")}` : ""

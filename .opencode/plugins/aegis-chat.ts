@@ -13,9 +13,12 @@
  * delegating nor forking sheds taint.
  *
  * The tag also carries the turn: the ID of the user's latest message in the chat, taken when the
- * user sends it (the `prompt` hook) in a chat that isn't a subagent's, so
- * a prompt the model writes for a subagent never counts. When the turn changes, the guard lifts a
- * paused breaker for the chat: your next message resumes it, with no command to run.
+ * user sends it (the `prompt` hook) in a chat that isn't a subagent's, so a prompt the model writes
+ * for a subagent never counts. An answer to one of the agent's questions (OpenCode's `question`
+ * tool) is the user's input too, and counts the same way: its turn is the question's call ID. A
+ * question that was cancelled, as in `opencode run`, or left without an answer doesn't count. When
+ * the turn changes, the guard lifts a paused breaker for the chat: your next message, or your answer,
+ * resumes it, with no command to run.
  *
  * Nothing depends on this plugin for safety. Without it, every call counts against the connection's
  * one shared session, which is stricter. The model never sees the client token, so it can't forge
@@ -75,6 +78,17 @@ async function noteTurn(
   if (chat) turns.set(chat, messageID)
 }
 
+// Whether a finished tool call is the user's answer to one of the agent's questions: the question
+// tool, completed (not cancelled or failed), with at least one answer chosen or typed.
+function answered(event: any): boolean {
+  if (event?.tool !== "question" || event?.status !== "completed") return false
+  const answers = event?.result?.output?.answers
+  return (
+    Array.isArray(answers) &&
+    answers.some((a: unknown) => Array.isArray(a) && a.some((x) => typeof x === "string" && x.trim() !== ""))
+  )
+}
+
 // Tag a guard call's arguments in place (OpenCode keeps its own reference to the object).
 async function tag(tool: unknown, sessionID: string, args: any, rootOf: (id: string) => Promise<string | null>) {
   if (typeof tool !== "string" || !tool.startsWith(GUARD_TOOL_PREFIX)) return
@@ -115,6 +129,9 @@ export default {
     })
     await ctx.tool.hook("execute.before", async (event: any) => {
       await tag(event?.tool, event?.sessionID, event?.input, rootOf)
+    })
+    await ctx.tool.hook("execute.after", async (event: any) => {
+      if (answered(event)) await noteTurn(event?.sessionID, event?.id, typedByUser, rootOf)
     })
   },
 }
