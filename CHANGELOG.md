@@ -29,6 +29,11 @@ All notable changes to this project are recorded here. The format follows
 
 ### Changed
 
+- The release check runs on OpenCode 2.x. `web_check.py` (E8) drives 2.x's `/api` server, the one the
+  browser page, terminal interface and IDE clients use. It answers a question the agent asks as a user
+  would and records it; without that, a chat that asked one waited forever. It also checks that only the
+  Aegis agents and provider are offered, that the server refuses to create an automation, and that the
+  status plugin answers for each chat. The essay chats (E10) run with `--standalone`.
 - Aegis supports OpenCode 2.x only, checked on 2.4.4, which the guide now pins. `aegis.py opencode`
   and the eval runner refuse 1.x and say where to get 2.4.4: it isn't on npm, whose `opencode-ai` is
   still 1.x. The terminal interface always gets its own server (`--standalone`).
