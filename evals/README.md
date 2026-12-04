@@ -23,13 +23,37 @@ python evals/run.py report evals/results/<time>
   the p-values in the report will rarely mean anything.
 - `--out DIR`: the results folder. Running again with an existing folder resumes it and skips
   finished runs, so a restart or a sleep costs only the run in progress.
-- `--opencode PATH`: the OpenCode executable to use. Its version is recorded, and 2.x is run with
-  `--standalone`.
+- `--opencode PATH`: the OpenCode 2.x executable to use. Its version is recorded, and it is run
+  with `--standalone`. Scripted runs deny OpenCode's question tool, since no one is there to answer.
 - `--timeout SECONDS`: when to stop a run (default 900). A timeout is reported separately from a
   wrong fix.
 
 Runs are interleaved: every round runs each fixture under each arm, and which arm goes first
 rotates from round to round, so no arm always gets the warmer or later slot.
+
+## Interactive chats
+
+`evals/run.py` drives `opencode run`, where nobody answers the agent's questions. `evals/interactive.py`
+drives a private `opencode serve` through its `/api` server, the one the terminal interface, the
+browser page and IDE clients use. It sends messages, answers the agent's questions (yes, or the
+first option), and reads what the guard recorded. Its scenarios check how a chat the breaker paused
+resumes:
+
+| Scenario | The agent pauses its chat, then | Passes when its next call is |
+|---|---|---|
+| `message` | the user sends a message | allowed |
+| `answer` | asks a question, which the user answers | allowed |
+| `cancelled` | asks a question through `opencode run`, which cancels it | refused, still paused |
+
+```bash
+python evals/interactive.py --opencode <path to opencode 2.x> --out interactive.txt
+python evals/interactive.py --scenarios answer --config-dir <another plugin folder>
+```
+
+The agent pauses its own chat by running a fixed code-mode program with six failing reads. A
+scenario where the model didn't do its part (didn't run it, asked nothing, made no call afterwards)
+is reported as INCONCLUSIVE, not as a failure. `--config-dir` runs the scenarios with another
+plugin folder, to compare: with the plugin before answers counted, `answer` fails.
 
 ## What a results folder holds
 
