@@ -29,6 +29,9 @@ All notable changes to this project are recorded here. The format follows
 
 ### Changed
 
+- Eval runs deny OpenCode's question tool. A scripted run has no one to answer, so 2.4 cancelled the
+  question and the model spent a turn on it: 13 times in 10 runs. Interactive chats keep it.
+
 - The router corrects a long reply's habits, not only its loops: a phrase that keeps coming back, or
   sentences that keep starting with the same two words, too far apart to be cut. Nothing is cut for a
   habit. The reply is paused at the end of a sentence, and the model is asked to go on from there in

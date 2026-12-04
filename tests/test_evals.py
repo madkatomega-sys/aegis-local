@@ -122,7 +122,10 @@ def test_every_arm_builds_a_config(ev, repo_root, tmp_path):
             assert (tmp_path / name / "agents" / f"{agent}.md").read_bytes() == (
                 repo_root / "config" / "agents" / f"{agent}.md"
             ).read_bytes()
-        # Nothing but the builder's tool switches differs from this checkout's config.
+        # No one answers an eval run's questions.
+        assert config["permission"]["question"] == "deny"
+        # Nothing but the builder's tool switches and the question rule differs from this checkout's config.
+        config["permission"].pop("question")
         for config_ in (config, original):
             config_["agent"]["builder"]["tools"] = {
                 k: v for k, v in config_["agent"]["builder"]["tools"].items() if k not in arm.get("disable_tools", [])

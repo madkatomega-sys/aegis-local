@@ -192,6 +192,9 @@ def build_config(arm: dict[str, Any], dest: Path) -> Path:
     tools = config["agent"]["builder"].setdefault("tools", {})
     for tool in arm.get("disable_tools", []):
         tools[tool] = False
+    # No one is there to answer: `opencode run` cancels a question, and the model spends a turn on
+    # it (13 times in 10 runs on 2.4.4). Denied, the question tool isn't offered.
+    config["permission"]["question"] = "deny"
     path = dest / "opencode.json"
     path.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
     return path
