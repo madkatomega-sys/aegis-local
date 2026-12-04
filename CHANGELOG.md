@@ -72,6 +72,8 @@ All notable changes to this project are recorded here. The format follows
   with both off, code mode offers only the guard's tools.
 - The eval runner reads the release build's version (`opencode v2.4.4`) and runs 2.x with `--standalone`.
   It read that version as not 2.x, so eval runs could attach to the desktop app's background service.
+- The guard and the router hold `opentelemetry-api` below 1.46. FastAPI 0.165.1 calls its `get_logger()`
+  in a way 1.46.0 no longer accepts, so an image built with it failed every request.
 
 ## [0.4.0] - 2026-12-02
 
