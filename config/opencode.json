@@ -19,6 +19,7 @@
   "small_model": "aegis/aegis-fast",
   "default_agent": "planner",
   "compaction": { "auto": true, "prune": true },
+  "automations": false,
   "mcp": {
     "aegis": {
       "type": "remote",
@@ -42,7 +43,8 @@
     "opencode_session_rename": false,
     "opencode_models": false,
     "opencode_list_mcp_resources": false,
-    "opencode_read_mcp_resource": false
+    "opencode_read_mcp_resource": false,
+    "opencode_list_mcp_events": false
   },
   "permission": {
     "edit": "deny",

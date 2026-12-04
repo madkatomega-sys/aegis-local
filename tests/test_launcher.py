@@ -314,6 +314,7 @@ OPENCODE2_CODE_MODE_TOOLS = (
     "models",
     "list_mcp_resources",
     "read_mcp_resource",
+    "list_mcp_events",  # new in 2.4
 )
 
 
@@ -326,6 +327,15 @@ def test_opencode2_code_mode_tools_are_off(repo_root):
     assert "opencode_*" not in config["tools"]
     # `fetch` inside code mode is the webfetch permission, which must stay denied.
     assert config["tools"]["webfetch"] is False and config["permission"]["webfetch"] == "deny"
+
+
+def test_opencode_automations_are_off(repo_root):
+    """OpenCode 2.4 added automations: code mode's `tools.automation.create` schedules a prompt, code
+    or shell action that later runs with no one at the keyboard. A scheduled prompt would also look
+    like the user's next message and resume a chat the breaker paused. Checked on 2.4.4: with
+    `"automations": false` the namespace is gone."""
+    config = json.loads((repo_root / "config" / "opencode.json").read_text(encoding="utf-8"))
+    assert config["automations"] is False
 
 
 def test_planner_cannot_change_the_workspace(repo_root, code_worker_tools):

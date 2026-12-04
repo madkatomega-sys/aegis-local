@@ -66,6 +66,12 @@ All notable changes to this project are recorded here. The format follows
   desktop app's, and that service had no token for the guard: the guard refused it, and the agent had no
   sandbox tools. The launcher also reads the version as the 2.3.0 release build prints it (`opencode v2.3.0`),
   which `--web` refused.
+- OpenCode 2.4's new code-mode tools are turned off. `automations` would let an agent schedule a prompt
+  or code action that runs later with no one present, and a scheduled prompt would look like the user's
+  next message to the breaker. `list_mcp_events` is another of OpenCode's own tools. Checked on 2.4.4:
+  with both off, code mode offers only the guard's tools.
+- The eval runner reads the release build's version (`opencode v2.4.4`) and runs 2.x with `--standalone`.
+  It read that version as not 2.x, so eval runs could attach to the desktop app's background service.
 
 ## [0.4.0] - 2026-12-02
 

@@ -303,9 +303,8 @@ class Stack:
         version = subprocess.run([self.opencode, "--version"], capture_output=True, text=True, check=False)
         self.opencode_version = version.stdout.strip() or "unknown"
         # OpenCode 2.x runs a background server unless told not to; a scripted run wants neither.
-        self.standalone = (
-            self.opencode_version.split(".")[0].isdigit() and int(self.opencode_version.split(".")[0]) >= 2
-        )
+        # The release builds print "opencode v2.4.4", so the launcher's parser reads the version.
+        self.standalone = aegis.opencode_major(self.opencode_version) >= 2
         # Whether the sandbox may hold prepared packages. Unknown at the start, so the first
         # fixture that needs none clears whatever an earlier session left.
         self.prepared = True
