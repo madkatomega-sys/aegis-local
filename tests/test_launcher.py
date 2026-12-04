@@ -47,7 +47,7 @@ def fake_opencode(monkeypatch, tmp_path):
     monkeypatch.setattr(aegis, "RUN", tmp_path / ".aegis" / "run")
     monkeypatch.setattr(aegis, "RUN_PROFILE", tmp_path / ".aegis" / "run" / "profile")
     monkeypatch.setattr(aegis.shutil, "which", lambda name: "opencode")
-    version = {"value": "1.19.5"}
+    version = {"value": "opencode v2.4.4"}
     calls = Calls()
     monkeypatch.setattr(aegis, "opencode_version", lambda binary: version["value"])
 
@@ -66,9 +66,8 @@ def fake_opencode(monkeypatch, tmp_path):
             return 0
 
     class FakeProxy:
-        def __init__(self, public, upstream, status=True):
+        def __init__(self, public, upstream):
             proxies.append((public, upstream))
-            statuses.append(status)
 
         def __enter__(self):
             return self
@@ -77,7 +76,6 @@ def fake_opencode(monkeypatch, tmp_path):
             proxies.append("stopped")
 
     proxies: list = []
-    statuses: list = []
     opened: list = []
     monkeypatch.setattr(aegis.subprocess, "call", fake_call)
     monkeypatch.setattr(aegis.subprocess, "Popen", FakeServer)
@@ -85,7 +83,7 @@ def fake_opencode(monkeypatch, tmp_path):
     monkeypatch.setattr(aegis_web, "free_port", lambda: 51234)
     monkeypatch.setattr(aegis, "port_in_use", lambda host, port: True)
     monkeypatch.setattr(aegis.webbrowser, "open", opened.append)
-    calls.proxies, calls.opened, calls.statuses = proxies, opened, statuses
+    calls.proxies, calls.opened = proxies, opened
     return calls, version
 
 
@@ -125,81 +123,61 @@ def test_web_can_leave_the_browser_closed(fake_opencode, tmp_path):
     assert calls.proxies == [(4096, 51234), "stopped"]
 
 
-def test_web_serves_opencode_2_behind_the_same_check_with_its_own_sign_in(fake_opencode, tmp_path, capsys):
-    calls, current = fake_opencode
-    current["value"] = "2.3.0"
+def test_web_signs_in_with_opencode_2s_own_password_page(fake_opencode, tmp_path, capsys):
+    calls, _ = fake_opencode
     assert aegis.main(["opencode", "--web", str(tmp_path)]) == 0
-    (started,) = calls
-    assert started["command"] == ["opencode", "serve", "--hostname", "127.0.0.1", "--port", "51234"]
-    assert calls.proxies == [(4096, 51234), "stopped"] and calls.opened == ["http://127.0.0.1:4096/"]
-    assert calls.statuses == [False]  # the status script reads 1.x's event stream only
-    password = started["env"]["OPENCODE_SERVER_PASSWORD"]
+    password = calls[0]["env"]["OPENCODE_SERVER_PASSWORD"]
     out = capsys.readouterr().out
     assert '"Use password"' in out and "server address http://127.0.0.1:4096," in out and password in out
 
 
-@pytest.mark.parametrize("version", ["3.0.0", "0.9.1", "", "unknown"])
-def test_web_refuses_opencode_versions_it_has_not_been_checked_on(fake_opencode, tmp_path, version):
+@pytest.mark.parametrize("web", [True, False])
+@pytest.mark.parametrize("version", ["1.19.5", "3.0.0", "0.9.1", "", "unknown"])
+def test_opencode_refuses_anything_but_2x(fake_opencode, tmp_path, capsys, version, web):
+    """1.x is no longer supported: its plugin API, web server and tools differ from 2.x's."""
     calls, current = fake_opencode
     current["value"] = version
     with pytest.raises(SystemExit):
-        aegis.main(["opencode", "--web", str(tmp_path)])
+        aegis.main(["opencode", *(["--web"] if web else []), str(tmp_path)])
     assert calls == []
+    assert "releases/tag/v2.4.4" in capsys.readouterr().err
 
 
-@pytest.mark.parametrize("printed", ["2.3.0", "opencode v2.3.0"])
-def test_opencode_2_terminal_ui_gets_a_private_server(fake_opencode, tmp_path, printed):
+@pytest.mark.parametrize("printed", ["2.3.0", "opencode v2.4.4"])
+def test_the_terminal_ui_gets_a_private_server(fake_opencode, tmp_path, printed):
     # Not the shared background service, which may be the desktop app's, started without the token.
     calls, current = fake_opencode
     current["value"] = printed
     aegis.main(["opencode", str(tmp_path)])
     assert calls[0]["command"] == ["opencode", "--standalone", str(tmp_path)]
     assert calls[0]["env"]["AEGIS_CLIENT_TOKEN"]
-
-
-def test_web_accepts_how_the_opencode_2_release_build_prints_its_version(fake_opencode, tmp_path):
-    calls, current = fake_opencode
-    current["value"] = "opencode v2.3.0"
-    assert aegis.main(["opencode", "--web", "--no-browser", str(tmp_path)]) == 0
-    assert calls[0]["command"][:2] == ["opencode", "serve"]
-
-
-@pytest.mark.parametrize(
-    ("printed", "major"),
-    [("1.19.5", 1), ("2.3.0", 2), ("opencode v2.3.0", 2), ("v3.1.0", 3), ("", 0), ("unknown", 0), ("opencode", 0)],
-)
-def test_opencode_major_reads_both_version_formats(printed, major):
-    assert aegis.opencode_major(printed) == major
-
-
-def test_without_web_the_terminal_ui_starts_as_before(fake_opencode, tmp_path):
-    calls, _ = fake_opencode
-    aegis.main(["opencode", str(tmp_path)])
-    assert calls[0]["command"] == ["opencode", str(tmp_path)]
     assert "OPENCODE_SERVER_PASSWORD" not in calls[0]["env"] or calls[0]["env"]["OPENCODE_SERVER_PASSWORD"] == (
         aegis.os.environ.get("OPENCODE_SERVER_PASSWORD")
     )
 
 
-@pytest.mark.parametrize("plugin", ["aegis-chat.ts", "aegis-hud.ts"])
-def test_plugin_files_serve_both_opencode_plugin_apis(repo_root, plugin):
-    """One default export: 1.x calls its `server`, 2.x needs `id` and calls `setup`.
+@pytest.mark.parametrize(
+    ("printed", "major"),
+    [("1.19.5", 1), ("2.3.0", 2), ("opencode v2.4.4", 2), ("v3.1.0", 3), ("", 0), ("unknown", 0), ("opencode", 0)],
+)
+def test_opencode_major_reads_both_version_formats(printed, major):
+    assert aegis.opencode_major(printed) == major
 
-    OpenCode 1.x calls every export of a plugin file as a plugin, so a helper export would be run as
-    one. OpenCode 2.x refuses a file without a default `{ id, setup }`.
-    """
-    source = (repo_root / ".opencode" / "plugins" / plugin).read_text(encoding="utf-8")
+
+def test_the_chat_plugin_is_a_2x_plugin(repo_root):
+    """OpenCode 2.x refuses a plugin file without a default `{ id, setup }`; nothing else is exported."""
+    plugins = repo_root / ".opencode" / "plugins"
+    assert sorted(p.name for p in plugins.iterdir()) == ["aegis-chat.ts", "aegis-status"]
+    source = (plugins / "aegis-chat.ts").read_text(encoding="utf-8")
     exports = [line for line in source.splitlines() if line.startswith("export ")]
     assert exports == ["export default {"]
     default = source[source.index("export default {") :]
-    assert f'id: "{plugin.removesuffix(".ts")}"' in default
-    assert "server:" in default and "setup:" in default
-    assert "@opencode-ai/plugin" not in source  # its types are 1.x-only; nothing needs them at runtime
+    assert 'id: "aegis-chat"' in default and "setup:" in default and "server:" not in default
+    assert "@opencode-ai/plugin" not in source  # nothing needs the plugin package at runtime
 
 
 def test_the_2x_status_plugin_has_a_server_part_and_a_terminal_part_that_agree(repo_root):
-    """OpenCode 2.x loads a folder in .opencode/plugins by its file names: `server` and `tui`. 1.x
-    loads only the files directly in .opencode/plugins, so it never sees this one."""
+    """OpenCode 2.x loads a folder in .opencode/plugins by its file names: `server` and `tui`."""
     folder = repo_root / ".opencode" / "plugins" / "aegis-status"
     assert sorted(p.name for p in folder.iterdir()) == ["server.ts", "tui.ts"]
 
@@ -221,12 +199,11 @@ def test_the_chat_plugin_signs_what_the_guard_verifies(repo_root):
     assert "const signed = turn ? `aegis-chat:${chat}:${turn}` : `aegis-chat:${chat}`" in source
     assert 'createHmac("sha256", TOKEN).update(signed).digest("hex")' in source
     assert "args[TAG_ARG] = turn ? `${chat}.${turn}.${mac}` : `${chat}.${mac}`" in source
-    # The turn comes from the user's messages in both APIs, and never from a subagent's chat.
-    assert '"chat.message": async' in source and 'ctx.session.hook("prompt"' in source
-    assert source.count("await noteTurn(") == 2
-    assert "!res.data.parentID" in source and "!info.parentID" in source
-    # Both APIs go through the same tagging, and 2.x follows forks as well as parents.
-    assert source.count("await tag(") == 2
+    # The turn comes from the user's messages, and never from a subagent's chat.
+    assert 'ctx.session.hook("prompt"' in source and source.count("await noteTurn(") == 1
+    assert "!info.parentID" in source
+    # Every guard call is tagged, and a chat's root follows forks as well as parents.
+    assert source.count("await tag(") == 1
     assert "info.parentID ?? info.fork?.sessionID ?? null" in source
     assert 'const TAG_ARG = "_aegis_chat"' in source
 

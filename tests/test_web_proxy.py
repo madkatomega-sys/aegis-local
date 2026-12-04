@@ -134,12 +134,8 @@ class FakeOpenCode(BaseHTTPRequestHandler):
             return
         if self.path.startswith("/page"):
             page = b"<!doctype html><html><head><title>OpenCode</title></head><body>hi</body></html>"
-            if self.path == "/page/big":
-                page = b"<html><head></head>" + b"x" * (aegis_web.PAGE_LIMIT + 10)
             self.send_response(200)
             self.send_header("Content-Type", "text/html")
-            if self.path == "/page/zipped":
-                self.send_header("Content-Encoding", "gzip")
             self.send_header("Content-Security-Policy", "script-src 'self'")
             self.send_header("Content-Length", str(len(page)))
             self.end_headers()
@@ -383,52 +379,10 @@ def test_a_refused_client_cannot_hold_the_connection(proxied, monkeypatch):
 DOCUMENT = {"sec_fetch_dest": "document", "sec_fetch_mode": "navigate"}
 
 
-def test_a_page_gets_the_status_script_and_keeps_its_policy(proxied):
+def test_a_page_passes_through_unchanged(proxied):
+    """The proxy only checks where requests come from; pages, their policy and encoding pass as sent."""
     port, _ = proxied
     status, hdrs, body = call(port, path="/page", accept_encoding="gzip, br", **DOCUMENT)
-    assert status == 200 and body.count(aegis_web.STATUS_TAG) == 1
-    assert body.index(aegis_web.STATUS_TAG) < body.index(b"</head>") and body.endswith(b"</html>")
-    assert int(hdrs["Content-Length"]) == len(body) and hdrs["Content-Security-Policy"] == "script-src 'self'"
-    assert FakeOpenCode.seen[-1]["headers"]["Accept-Encoding"] == "identity"
-
-
-@pytest.mark.parametrize(
-    ("path", "extra"),
-    [("/page", {}), ("/session", DOCUMENT), ("/page/zipped", DOCUMENT)],
-)
-def test_other_answers_are_passed_on_as_they_are(proxied, path, extra):
-    port, _ = proxied
-    _, _, body = call(port, path=path, **extra)
-    assert aegis_web.STATUS_TAG not in body
-
-
-def test_a_page_too_big_to_change_arrives_whole(proxied):
-    port, _ = proxied
-    _, hdrs, body = call(port, path="/page/big", **DOCUMENT)
-    assert len(body) == len(b"<html><head></head>") + aegis_web.PAGE_LIMIT + 10 and aegis_web.STATUS_TAG not in body
-
-
-def test_the_status_script_is_served_by_the_proxy(proxied):
-    port, _ = proxied
-    seen = len(FakeOpenCode.seen)
-    status, hdrs, body = call(port, path=aegis_web.STATUS_PATH)
-    assert status == 200 and hdrs["Content-Type"].startswith("text/javascript") and body == aegis_web.STATUS_JS
-    assert hdrs["X-Content-Type-Options"] == "nosniff" and len(FakeOpenCode.seen) == seen
-    assert b"textContent" in body and b"innerHTML" not in body and b"tui.toast.show" in body
-    status, _, _ = call(port, path=aegis_web.STATUS_PATH, origin="http://attacker.example")
-    assert status == 403
-
-
-def test_without_the_status_script_a_page_passes_through_unchanged():
-    """For OpenCode 2.x, whose page signs its own requests in, so the script couldn't read its events."""
-    FakeOpenCode.seen = []
-    upstream = ThreadingHTTPServer(("127.0.0.1", 0), FakeOpenCode)
-    upstream.daemon_threads = True
-    threading.Thread(target=upstream.serve_forever, daemon=True).start()
-    try:
-        with aegis_web.Proxy(0, upstream.server_address[1], status=False) as proxy:
-            status, _, body = call(proxy.port, path="/page", **DOCUMENT)
-            assert status == 200 and aegis_web.STATUS_TAG not in body and body.endswith(b"</html>")
-            assert call(proxy.port, path="/", origin="https://evil.example")[0] == 403  # still checked
-    finally:
-        upstream.shutdown()
+    assert status == 200 and body == b"<!doctype html><html><head><title>OpenCode</title></head><body>hi</body></html>"
+    assert hdrs["Content-Security-Policy"] == "script-src 'self'"
+    assert FakeOpenCode.seen[-1]["headers"]["Accept-Encoding"] == "gzip, br"

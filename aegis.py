@@ -1064,35 +1064,42 @@ def opencode_version(binary: str) -> str:
     return result.stdout.strip().splitlines()[-1].strip() if result.stdout.strip() else ""
 
 
+OPENCODE_CHECKED = "2.4.4"  # the OpenCode version this release was checked with
+OPENCODE_INSTALL = (
+    f"install OpenCode {OPENCODE_CHECKED} from https://github.com/anomalyco/opencode/releases/tag/v{OPENCODE_CHECKED}"
+)
+
+
 def opencode_major(version: str) -> int:
-    """The major version from `opencode --version`: 1.x prints "1.19.5", and the 2.3.0 release
-    build prints "opencode v2.3.0". 0 when it isn't recognized."""
+    """The major version from `opencode --version`: the release builds print "opencode v2.4.4", and
+    1.x printed "1.19.5". 0 when it isn't recognized."""
     found = re.match(r"(?:opencode\s+)?v?(\d+)\.\d+", version.strip())
     return int(found.group(1)) if found else 0
 
 
+def require_opencode_2(binary: str) -> str:
+    """The version `binary` prints, if it is OpenCode 2.x; otherwise stop. 1.x is no longer supported:
+    its plugin API, web server and tools differ, and the config turns off 2.x's tools by name."""
+    version = opencode_version(binary)
+    if opencode_major(version) != 2:
+        die(f"Aegis needs OpenCode 2.x; found {version or 'an unknown version'} at {binary}. {OPENCODE_INSTALL}.")
+    return version
+
+
 def cmd_opencode(args: argparse.Namespace) -> int:
-    binary = shutil.which("opencode") or die("opencode not found; install it with `npm install -g opencode-ai@1.19.5`")
+    binary = shutil.which("opencode") or die(f"opencode not found; {OPENCODE_INSTALL}")
+    version = require_opencode_2(binary)
     name = running_profile() or settings().get("AEGIS_PROFILE")
     env = {**os.environ, **opencode_env(ensure_tokens()["AEGIS_CLIENT_TOKEN"], load_profile(name) if name else None)}
-    version = opencode_version(binary)
-    major = opencode_major(version)
     if not args.web:
-        # 2.x's terminal interface attaches to OpenCode's shared background service when one is
+        # The terminal interface attaches to OpenCode's shared background service when one is
         # running, such as the desktop app's. That service keeps the environment it started with, so
         # it may have no token for the guard and no Aegis config. --standalone gives the terminal a
-        # private server started with this environment. Checked on 2.3.0.
-        private = ["--standalone"] if major == 2 else []
-        return subprocess.call([binary, *private, *([args.project] if args.project else [])], env=env)
+        # private server started with this environment.
+        return subprocess.call([binary, "--standalone", *([args.project] if args.project else [])], env=env)
 
-    # Both 1.x and 2.x serve the browser interface from `opencode serve`, checked on 1.19.5 and 2.3.0.
-    # 2.x is started here as a private server, not through its shared background service.
-    if major not in (1, 2):
-        die(
-            f"--web needs OpenCode 1.x or 2.x (checked on 1.19.5 and 2.3.0); found {version or 'an unknown version'}. "
-            "Install it with `npm install -g opencode-ai@1.19.5`, "
-            "or run `python aegis.py opencode` for the terminal UI."
-        )
+    # The browser interface runs from `opencode serve`, started here as a private server, not
+    # through OpenCode's shared background service.
     project = Path(args.project).resolve() if args.project else Path.cwd()
     if not project.is_dir():
         die(f"{project} is not a folder")
@@ -1111,15 +1118,12 @@ def cmd_opencode(args: argparse.Namespace) -> int:
     internal = aegis_web.free_port()
     url = f"http://127.0.0.1:{args.port}/"
     try:
-        proxy = aegis_web.Proxy(args.port, internal, status=major == 1)
+        proxy = aegis_web.Proxy(args.port, internal)
     except OSError as exc:
         die(f"can't listen on 127.0.0.1:{args.port} ({exc}); pick another with --port")
     print(f"OpenCode {version} browser interface: {url}")
-    if major == 1:
-        print(f"sign in as user `opencode` with password {password}   (also in .aegis/tokens.env)")
-    else:
-        print(f'sign in with "Use password": server address {url.rstrip("/")}, password {password}')
-        print("  (the password is also in .aegis/tokens.env; the page remembers both)")
+    print(f'sign in with "Use password": server address {url.rstrip("/")}, password {password}')
+    print("  (the password is also in .aegis/tokens.env; the page remembers both)")
     print(f"project folder: {project}   stop with Ctrl+C")
     print(f"(OpenCode itself listens on 127.0.0.1:{internal}, behind an origin check on {args.port})")
     sys.stdout.flush()

@@ -29,9 +29,11 @@ All notable changes to this project are recorded here. The format follows
 
 ### Changed
 
+- Aegis supports OpenCode 2.x only, checked on 2.4.4, which the guide now pins. `aegis.py opencode`
+  and the eval runner refuse 1.x and say where to get 2.4.4: it isn't on npm, whose `opencode-ai` is
+  still 1.x. The terminal interface always gets its own server (`--standalone`).
 - Eval runs deny OpenCode's question tool. A scripted run has no one to answer, so 2.4 cancelled the
   question and the model spent a turn on it: 13 times in 10 runs. Interactive chats keep it.
-
 - The router corrects a long reply's habits, not only its loops: a phrase that keeps coming back, or
   sentences that keep starting with the same two words, too far apart to be cut. Nothing is cut for a
   habit. The reply is paused at the end of a sentence, and the model is asked to go on from there in
@@ -60,6 +62,12 @@ All notable changes to this project are recorded here. The format follows
   0 means never). An approval given but not used expires the same way. `aegis.py pending` shows how long
   each call has waited, and `approve` or `deny` on an expired call says why it expired. At the end of 0.4,
   four lookups from a long-finished chat were still waiting.
+
+### Removed
+
+- OpenCode 1.x support: the 1.x status plugin `aegis-hud.ts`, the 1.x half of `aegis-chat.ts`, and the
+  web proxy's status script, which read 1.x's event stream. Under 2.x the browser interface has no
+  status display; the terminal interface has one.
 
 ### Fixed
 

@@ -1,8 +1,8 @@
 """An origin-checking proxy in front of OpenCode's browser server, for `aegis.py opencode --web`.
 
-OpenCode 1.19.5's server checks its password but not where a request comes from. A web page open
+OpenCode's server checks its password but not where a request comes from. A web page open
 in another tab of a signed-in browser could therefore send it a "simple" cross-site POST, and the
-browser would attach the cached password (the 0.3.0 validation saw one create a session). This
+browser would attach the cached password (the 0.3.0 validation saw one create a session on 1.19.5). This
 proxy sits on the port the user opens and refuses, before anything reaches OpenCode:
 
 - a `Host` other than this port on `127.0.0.1`, `localhost` or `[::1]` (DNS rebinding);
@@ -22,11 +22,6 @@ A refused page load gets a small page with a link to the start page. After a can
 Chrome shows its own error page; that page's Reload button sends a cross-site request, and so does
 every refresh after it. Without a way on, the user would be locked out. Nothing is let through:
 following the link is a new request from this origin, checked like any other.
-
-The proxy also shows the Aegis status messages, which OpenCode's page doesn't: the plugin sends them as
-`tui.toast.show` events, which only the terminal interface displays. Into each HTML page it adds one script of its
-own, `/__aegis/status.js`, served from this origin (the page's own policy allows scripts from it). The script reads
-the event stream with the browser's own sign-in and shows each message in a corner of the page.
 
 Standard library only.
 """
@@ -50,50 +45,6 @@ CHUNK = 64 * 1024
 # How long, and how much, to read of a request that was refused before its body was read.
 DRAIN_SECONDS = 2.0
 DRAIN_BYTES = 1024 * 1024
-STATUS_PATH = "/__aegis/status.js"
-STATUS_TAG = f'<script src="{STATUS_PATH}" defer></script>'.encode()
-PAGE_LIMIT = 4 * 1024 * 1024  # a bigger page is passed on without the script
-# Shows the plugin's status messages. Text only (textContent), so a message can't add markup.
-STATUS_JS = rb"""(() => {
-  if (window.__aegisStatus) return;
-  window.__aegisStatus = true;
-  const box = document.createElement("div");
-  box.setAttribute("role", "status");
-  box.setAttribute("aria-live", "polite");
-  box.title = "Aegis status. Click to hide.";
-  box.style.cssText = "position:fixed;right:16px;bottom:16px;z-index:2147483647;" +
-    "max-width:min(420px,calc(100vw - 32px));padding:8px 12px;border-radius:8px;" +
-    "font:13px/1.4 system-ui,sans-serif;" +
-    "box-shadow:0 2px 8px rgba(0,0,0,.25);" +
-    "cursor:pointer;display:none;white-space:pre-wrap;word-break:break-word";
-  let timer = 0;
-  const hide = () => { box.style.display = "none"; };
-  box.addEventListener("click", hide);
-  const show = (p) => {
-    if (!p || typeof p.message !== "string") return;
-    const warning = p.variant === "warning" || p.variant === "error";
-    const dark = matchMedia("(prefers-color-scheme: dark)").matches;
-    box.style.background = warning ? (dark ? "#4a2a00" : "#fff4e0") : (dark ? "#222" : "#fff");
-    box.style.color = dark ? "#eee" : "#111";
-    box.style.border = "1px solid " + (warning ? "#d98a00" : (dark ? "#555" : "#ccc"));
-    box.textContent = p.message;
-    if (!box.isConnected) document.body.appendChild(box);
-    box.style.display = "block";
-    clearTimeout(timer);
-    timer = setTimeout(hide, Math.min(Math.max(Number(p.duration) || 5000, 2000), 60000));
-  };
-  const listen = () => {
-    const events = new EventSource("/global/event");
-    events.onmessage = (e) => {
-      let data;
-      try { data = JSON.parse(e.data); } catch { return; }
-      const event = data && data.payload ? data.payload : data;
-      if (event && event.type === "tui.toast.show") show(event.properties);
-    };
-  };
-  if (document.body) listen(); else addEventListener("DOMContentLoaded", listen);
-})();
-"""
 
 
 def allowed_hosts(port: int) -> set[str]:
@@ -143,12 +94,6 @@ def is_page_load(method: str, headers: dict[str, str], port: int) -> bool:
         and headers.get("sec-fetch-mode", "").strip().lower() == "navigate"
         and headers.get("sec-fetch-dest", "").strip().lower() == "document"
     )
-
-
-def _with_status(body: bytes) -> bytes:
-    """The page with the status script added at the end of its head."""
-    at = body.lower().find(b"</head>")
-    return body[:at] + STATUS_TAG + body[at:] if at >= 0 else body + STATUS_TAG
 
 
 def free_port() -> int:
@@ -217,21 +162,7 @@ class _Handler(BaseHTTPRequestHandler):
         if "upgrade" in headers.get("connection", "").lower() and "upgrade" in headers:
             self._tunnel()
             return
-        if self.command in ("GET", "HEAD") and urlsplit(self.path).path == STATUS_PATH:
-            self._status_script()
-            return
         self._forward()
-
-    def _status_script(self) -> None:
-        self.send_response(200)
-        self.send_header("Content-Type", "text/javascript; charset=utf-8")
-        self.send_header("Content-Length", str(len(STATUS_JS)))
-        self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("Cache-Control", "no-store")
-        self.end_headers()
-        if self.command == "GET":
-            with contextlib.suppress(OSError):
-                self.wfile.write(STATUS_JS)
 
     do_GET = do_POST = do_PUT = do_PATCH = do_DELETE = do_HEAD = do_OPTIONS = _handle  # noqa: N815
 
@@ -245,48 +176,22 @@ class _Handler(BaseHTTPRequestHandler):
         upstream = http.client.HTTPConnection("127.0.0.1", self.server.upstream_port, timeout=None)
         out = {k: v for k, v in self.headers.items() if k.lower() not in HOP_BY_HOP | {"host"}}
         out["Host"] = f"127.0.0.1:{self.server.upstream_port}"
-        page = self.command == "GET" and self.headers.get("Sec-Fetch-Dest", "").lower() == "document"
-        if page:
-            for key in [k for k in out if k.lower() == "accept-encoding"]:
-                del out[key]
-            out["Accept-Encoding"] = "identity"  # so that the script can be added
         try:
             upstream.request(self.command, self.path, body=body, headers=out)
             reply = upstream.getresponse()
         except OSError as exc:
             self.send_error(502, f"OpenCode isn't answering: {exc}")
             return
-        html_page = (
-            page
-            and self.server.status
-            and reply.status == 200
-            and reply.getheader("Content-Type", "").lower().startswith("text/html")
-            and not reply.getheader("Content-Encoding")
-        )
-        added, whole = b"", False
-        if html_page:
-            try:
-                read = reply.read(PAGE_LIMIT + 1)
-                whole = len(read) <= PAGE_LIMIT
-                added = _with_status(read) if whole else read
-            except OSError as exc:
-                self.send_error(502, f"OpenCode isn't answering: {exc}")
-                upstream.close()
-                return
         try:
             self.send_response_only(reply.status, reply.reason)
             for key, value in reply.getheaders():
-                if key.lower() in HOP_BY_HOP or (whole and key.lower() == "content-length"):
+                if key.lower() in HOP_BY_HOP:
                     continue
                 if key.lower() == "location":
                     value = self._public_location(value)
                 self.send_header(key, value)
-            if whole:
-                self.send_header("Content-Length", str(len(added)))
             self.send_header("Connection", "close")
             self.end_headers()
-            if added:
-                self.wfile.write(added)
             while chunk := reply.read1(CHUNK):
                 self.wfile.write(chunk)
                 self.wfile.flush()
@@ -336,9 +241,8 @@ class _Server(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = False
 
-    def __init__(self, public_port: int, upstream_port: int, status: bool = True) -> None:
+    def __init__(self, public_port: int, upstream_port: int) -> None:
         self.upstream_port = upstream_port
-        self.status = status
         super().__init__(("127.0.0.1", public_port), _Handler)
         self.public_port = self.server_address[1]  # the real port, when 0 asked for any free one
 
@@ -346,10 +250,8 @@ class _Server(ThreadingHTTPServer):
 class Proxy:
     """`with Proxy(public, upstream):` serves the origin check on 127.0.0.1:public until the block ends."""
 
-    def __init__(self, public_port: int, upstream_port: int, status: bool = True) -> None:
-        """`status`: add the status script to pages. It reads OpenCode 1.x's event stream; a 2.x page
-        signs its own requests in, so the script has no way to read 2.x's."""
-        self.server = _Server(public_port, upstream_port, status)
+    def __init__(self, public_port: int, upstream_port: int) -> None:
+        self.server = _Server(public_port, upstream_port)
         self.port = self.server.server_address[1]
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
 

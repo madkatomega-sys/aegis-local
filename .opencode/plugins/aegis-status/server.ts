@@ -1,13 +1,11 @@
 /**
  * Aegis status for OpenCode 2.x: the server part.
  *
- * Informational only, like aegis-hud.ts, which does the same for OpenCode 1.x. In 2.x, toasts
+ * Informational only: the guard enforces, whatever this shows. In OpenCode 2.x, toasts
  * belong to the parts of a plugin that run in a client (the terminal UI, the desktop app), but the
  * client token lives in the server, which is what talks to the guard. So this part answers one
  * plugin RPC method, `status`, and the terminal UI part (tui.ts) asks it after each tool call and
  * each turn, and shows what changed.
- *
- * OpenCode 1.x loads only the files directly in .opencode/plugins, so it never loads this folder.
  */
 
 const GUARD_STATUS = process.env.AEGIS_GUARD_STATUS_URL ?? "http://127.0.0.1:4100/status"

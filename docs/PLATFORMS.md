@@ -11,7 +11,7 @@ is identical.
 | Python | 3.11 or newer (python.org installer or `winget install Python.Python.3.12`) | 3.11 or newer (distribution package) |
 | Containers | Docker Desktop (WSL2 backend) or Podman Desktop | Docker Engine or Podman (rootless works) |
 | Inference | `llama-server` from a llama.cpp release build for your GPU | `llama-server` from a release build, your package manager, or a source build |
-| Frontend | OpenCode 1.19.5 or 2.3.0 (`npm install -g opencode-ai` installs 1.19.5; 2.3.0 is on `winget`) | Same |
+| Frontend | OpenCode 2.4.4, the release asset from GitHub (npm's `opencode-ai` is still 1.x, which Aegis no longer supports) | Same |
 | Git | Git for Windows | Distribution package |
 
 ## Install llama.cpp
@@ -66,10 +66,12 @@ its transcript under `docs/validation/`.
 ### OpenCode versions
 
 `config/opencode.json` turns off every OpenCode tool that reaches the host, the web, or other
-agents, so that all actions go through the guard. That was checked on OpenCode 1.19.5 and 2.3.0
-by capturing the tools each agent is offered
-([evidence](validation/opencode-2026-11-14-windows11-rtx4070/README.md)). Other versions may add
-tools the config doesn't know about; check them the same way before relying on them.
+agents, so that all actions go through the guard. Aegis supports OpenCode 2.x and was checked on
+2.4.4, by listing the code-mode catalog each agent gets: only the guard's tools, once 2.4's
+automations and `list_mcp_events` were turned off. It was checked the same way on 1.19.5 and 2.3.0
+([evidence](validation/opencode-2026-11-14-windows11-rtx4070/README.md)); 1.x is no longer
+supported. Other versions may add tools the config doesn't know about; check them the same way
+before relying on them.
 
 ## Windows notes
 

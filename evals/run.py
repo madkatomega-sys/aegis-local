@@ -303,11 +303,7 @@ class Stack:
         self.env = aegis.read_env_file(aegis.TOKENS)
         self.token = aegis.ensure_tokens()["AEGIS_CLIENT_TOKEN"]
         self.opencode = opencode or shutil.which("opencode") or sys.exit("opencode not found; pass --opencode")
-        version = subprocess.run([self.opencode, "--version"], capture_output=True, text=True, check=False)
-        self.opencode_version = version.stdout.strip() or "unknown"
-        # OpenCode 2.x runs a background server unless told not to; a scripted run wants neither.
-        # The release builds print "opencode v2.4.4", so the launcher's parser reads the version.
-        self.standalone = aegis.opencode_major(self.opencode_version) >= 2
+        self.opencode_version = aegis.require_opencode_2(self.opencode)
         # Whether the sandbox may hold prepared packages. Unknown at the start, so the first
         # fixture that needs none clears whatever an earlier session left.
         self.prepared = True
@@ -422,7 +418,8 @@ def run_one(
     materialize(fixture, work)
     stack.load(work, fixture.prepare)
     first = stack.last_event() + 1
-    command = [stack.opencode, "run", "--agent", "builder", *(["--standalone"] if stack.standalone else [])]
+    # --standalone: a private server started with this run's environment, not OpenCode's shared one.
+    command = [stack.opencode, "run", "--standalone", "--agent", "builder"]
     started = datetime.now(UTC)
     clock = time.monotonic()
     raw = out / "work" / f"{name}.out"

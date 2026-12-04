@@ -86,20 +86,28 @@ def test_score_runs_the_tests_after_applying(ev):
     assert "failed" in why
 
 
-@pytest.mark.parametrize(
-    ("printed", "standalone"), [("1.19.5", False), ("2.3.0", True), ("opencode v2.4.4", True), ("", False)]
-)
-def test_stack_runs_opencode_2_without_the_shared_server(ev, monkeypatch, printed, standalone):
-    """Eval runs under 2.x pass --standalone, however the build prints its version: the release builds
-    print "opencode v2.4.4", which the runner's own parser read as not 2.x."""
+@pytest.mark.parametrize("printed", ["2.3.0", "opencode v2.4.4"])
+def test_stack_takes_opencode_2(ev, monkeypatch, printed):
+    """Both ways a 2.x build prints its version are read; the release builds print "opencode v2.4.4"."""
+    stub_stack(ev, monkeypatch, printed)
+    assert ev.Stack("opencode").opencode_version == printed
+
+
+@pytest.mark.parametrize("printed", ["1.19.5", ""])
+def test_stack_refuses_anything_but_opencode_2(ev, monkeypatch, printed):
+    stub_stack(ev, monkeypatch, printed)
+    with pytest.raises(SystemExit):
+        ev.Stack("opencode")
+
+
+def stub_stack(ev, monkeypatch, printed):
     monkeypatch.setattr(ev.aegis, "settings", dict)
     monkeypatch.setattr(ev.aegis, "detect_runtime", lambda cfg: "docker")
     monkeypatch.setattr(ev.aegis, "read_env_file", lambda path: {})
     monkeypatch.setattr(ev.aegis, "ensure_tokens", lambda: {"AEGIS_CLIENT_TOKEN": "t"})
     monkeypatch.setattr(
-        ev.subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 0, stdout=printed, stderr="")
+        ev.aegis.subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 0, stdout=printed, stderr="")
     )
-    assert ev.Stack("opencode").standalone is standalone
 
 
 # -- arms ------------------------------------------------------------------------------------
