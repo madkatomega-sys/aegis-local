@@ -1,6 +1,6 @@
 """The release validation, E0 to E10, in one run on this machine.
 
-    python docs/validation/release_check.py --profile nvidia-12gb --opencode <OpenCode 1.x binary> \
+    python docs/validation/release_check.py --profile nvidia-12gb --opencode <OpenCode 2.x binary> \
         --sample-repo <a Git repository for the walkthrough> --models-from <folder with the profile's models> \
         [--evidence docs/validation/<version>-<machine>]
 
@@ -191,8 +191,8 @@ def preflight(check: Check) -> None:
     if not aegis.read_env_file(aegis.TOKENS).get("AEGIS_ADMIN_TOKEN"):
         raise SetupFailed(f"no tokens in {aegis.TOKENS}; start the stack once with `python aegis.py up`")
     version = aegis.opencode_version(check.args.opencode)
-    if not version.startswith("1."):
-        raise SetupFailed(f"--opencode must be OpenCode 1.x for the browser check; found {version or 'nothing'}")
+    if aegis.opencode_major(version) != 2:
+        raise SetupFailed(f"--opencode must be OpenCode 2.x; found {version or 'nothing'}")
     if not (Path(check.args.sample_repo) / ".git").exists():
         raise SetupFailed(f"--sample-repo isn't a Git repository: {check.args.sample_repo}")
     if check.args.models_from and not Path(check.args.models_from).is_dir():
@@ -384,6 +384,7 @@ def essay_chats(t: Transcript, opencode: str) -> None:
             cmd = [
                 opencode,
                 "run",
+                "--standalone",  # a private server with this environment, not OpenCode's shared one
                 *(["--continue"] if turn else []),
                 "--agent",
                 "essayist",
@@ -577,7 +578,7 @@ def parse(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--profile", required=True)
     parser.add_argument("--label", default="cuda", help="the walkthrough's label, such as cuda or vulkan")
-    parser.add_argument("--opencode", required=True, help="the OpenCode 1.x binary")
+    parser.add_argument("--opencode", required=True, help="the OpenCode 2.x binary")
     parser.add_argument(
         "--sample-repo", required=True, help="a Git repository with a failing test, for the walkthrough"
     )

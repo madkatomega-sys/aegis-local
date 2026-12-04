@@ -87,6 +87,17 @@ def test_a_failed_precondition_leaves_the_maintainers_stack_alone(rc, monkeypatc
     assert "uncommitted changes" in (tmp_path / "out" / "progress.txt").read_text(encoding="utf-8")
 
 
+@pytest.mark.parametrize(("printed", "refused"), [("1.19.5", True), ("", True), ("opencode v2.4.4", False)])
+def test_the_run_needs_opencode_2(rc, monkeypatch, tmp_path, printed, refused):
+    monkeypatch.setattr(rc, "git", lambda *a: "")
+    monkeypatch.setattr(rc.subprocess, "run", lambda cmd, **kw: rc.subprocess.CompletedProcess(cmd, 0, "", ""))
+    monkeypatch.setattr(rc.aegis, "read_env_file", lambda path: {"AEGIS_ADMIN_TOKEN": "x"})
+    monkeypatch.setattr(rc.aegis, "opencode_version", lambda binary: printed)
+    check = rc.Check(args(tmp_path, opencode="opencode", sample_repo=str(tmp_path / "none"), models_from=None))
+    with pytest.raises(rc.SetupFailed, match="2.x" if refused else "Git repository"):
+        rc.preflight(check)
+
+
 def test_a_failed_setup_step_stops_the_run_and_restores_the_stack(rc, monkeypatch, tmp_path):
     ran, restored = [], []
     monkeypatch.setattr(rc, "preflight", lambda check: None)

@@ -244,11 +244,8 @@ The address you open is an origin check in front of OpenCode, which itself liste
 port (the launcher prints which). The check refuses requests that other web pages in your
 browser could send there. Always use the address the launcher prints, not OpenCode's own port.
 
-If you cancel the sign-in prompt, press F5 to get it back. The Reload button on Chrome's error page
-gets a page saying Aegis refused the request; follow its "Go to sign-in" link.
-
-In a fresh browser profile or private window, click **Add project** and pick your folder first. The
-**+** button does nothing until a project is open.
+The **+** button starts a chat in the folder you gave the launcher. The page's **Automations** list
+stays empty: the Aegis config turns automations off, and the server refuses to create one.
 
 **Aegis status in the browser.** The browser interface has no status display: OpenCode shows
 toasts only from the parts of a plugin that run in a client, and its page signs in its own requests.
