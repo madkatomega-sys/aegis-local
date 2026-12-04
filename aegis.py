@@ -32,6 +32,7 @@ import hashlib
 import json
 import os
 import platform
+import re
 import secrets
 import shutil
 import signal
@@ -1063,17 +1064,29 @@ def opencode_version(binary: str) -> str:
     return result.stdout.strip().splitlines()[-1].strip() if result.stdout.strip() else ""
 
 
+def opencode_major(version: str) -> int:
+    """The major version from `opencode --version`: 1.x prints "1.19.5", and the 2.3.0 release
+    build prints "opencode v2.3.0". 0 when it isn't recognized."""
+    found = re.match(r"(?:opencode\s+)?v?(\d+)\.\d+", version.strip())
+    return int(found.group(1)) if found else 0
+
+
 def cmd_opencode(args: argparse.Namespace) -> int:
     binary = shutil.which("opencode") or die("opencode not found; install it with `npm install -g opencode-ai@1.19.5`")
     name = running_profile() or settings().get("AEGIS_PROFILE")
     env = {**os.environ, **opencode_env(ensure_tokens()["AEGIS_CLIENT_TOKEN"], load_profile(name) if name else None)}
+    version = opencode_version(binary)
+    major = opencode_major(version)
     if not args.web:
-        return subprocess.call([binary, *([args.project] if args.project else [])], env=env)
+        # 2.x's terminal interface attaches to OpenCode's shared background service when one is
+        # running, such as the desktop app's. That service keeps the environment it started with, so
+        # it may have no token for the guard and no Aegis config. --standalone gives the terminal a
+        # private server started with this environment. Checked on 2.3.0.
+        private = ["--standalone"] if major == 2 else []
+        return subprocess.call([binary, *private, *([args.project] if args.project else [])], env=env)
 
     # Both 1.x and 2.x serve the browser interface from `opencode serve`, checked on 1.19.5 and 2.3.0.
     # 2.x is started here as a private server, not through its shared background service.
-    version = opencode_version(binary)
-    major = int(version.split(".")[0]) if version.split(".")[0].isdigit() else 0
     if major not in (1, 2):
         die(
             f"--web needs OpenCode 1.x or 2.x (checked on 1.19.5 and 2.3.0); found {version or 'an unknown version'}. "

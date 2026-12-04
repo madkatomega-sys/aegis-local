@@ -61,6 +61,11 @@ All notable changes to this project are recorded here. The format follows
 ### Fixed
 
 - The release notes list every published image. They left out `web-reader`, which 0.4.0 published.
+- `aegis.py opencode` under OpenCode 2.x starts the terminal interface with its own server
+  (`--standalone`). It attached to OpenCode's shared background service when one was running, such as the
+  desktop app's, and that service had no token for the guard: the guard refused it, and the agent had no
+  sandbox tools. The launcher also reads the version as the 2.3.0 release build prints it (`opencode v2.3.0`),
+  which `--web` refused.
 
 ## [0.4.0] - 2026-12-02
 
