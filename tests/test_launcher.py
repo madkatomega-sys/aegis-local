@@ -199,9 +199,14 @@ def test_the_chat_plugin_signs_what_the_guard_verifies(repo_root):
     assert "const signed = turn ? `aegis-chat:${chat}:${turn}` : `aegis-chat:${chat}`" in source
     assert 'createHmac("sha256", TOKEN).update(signed).digest("hex")' in source
     assert "args[TAG_ARG] = turn ? `${chat}.${turn}.${mac}` : `${chat}.${mac}`" in source
-    # The turn comes from the user's messages, and never from a subagent's chat.
-    assert 'ctx.session.hook("prompt"' in source and source.count("await noteTurn(") == 1
+    # The turn comes from the user's messages and answers, and never from a subagent's chat.
+    assert 'ctx.session.hook("prompt"' in source and source.count("await noteTurn(") == 2
     assert "!info.parentID" in source
+    # An answer counts only when the question tool completed with one: not cancelled, not empty.
+    assert 'ctx.tool.hook("execute.after"' in source
+    assert "if (answered(event)) await noteTurn(event?.sessionID, event?.id, typedByUser, rootOf)" in source
+    assert 'event?.tool !== "question" || event?.status !== "completed"' in source
+    assert "event?.result?.output?.answers" in source
     # Every guard call is tagged, and a chat's root follows forks as well as parents.
     assert source.count("await tag(") == 1
     assert "info.parentID ?? info.fork?.sessionID ?? null" in source

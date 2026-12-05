@@ -324,8 +324,8 @@ says why it expired; the agent can ask again.
   first, and every other tool keeps working.
 - **A chat pauses after five failed or refused calls in a row, or 80 calls since your last
   message.** The agent is asked to tell you what it tried. Your next message in the chat resumes
-  it, with a fresh budget. This needs the Aegis chat plugin, which `python aegis.py opencode`
-  loads. A call you approve with `python aegis.py approve` runs even while its chat is paused.
+  it, with a fresh budget, and so does your answer when the agent asks you a question. This needs
+  the Aegis chat plugin, which `python aegis.py opencode` loads. A call you approve with `python aegis.py approve` runs even while its chat is paused.
 - **Other clients have no chat plugin.** Their whole connection shares one breaker, and
   `python aegis.py reset <session>` (the ID is in `python aegis.py status`) resumes it.
 

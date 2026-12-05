@@ -176,10 +176,13 @@ triggers. (The sandbox limits the damage such weights could do, but detecting th
   (a new patch or edit), the guard no longer counts earlier results against identical calls, so
   the agent can rerun the tests. An agent that keeps producing new changes is stopped by the
   failure streak (five failed runs in a row) or the call budget, not by the repeat rules.
-- **The user's next message resumes a paused chat.** The budget and the failure streak count
-  from the user's latest message, which the OpenCode chat plugin signs into its chat tag. The
-  plugin takes it from OpenCode when the user sends it, and ignores subagents' chats, whose
-  prompts the model writes. A plugin that OpenCode loads could still send a prompt of its own
+- **The user's next message resumes a paused chat, and so does their answer to the agent's
+  question.** The budget and the failure streak count from the user's latest message or answer,
+  which the OpenCode chat plugin signs into its chat tag. The plugin takes a message from OpenCode
+  when the user sends it, and an answer when OpenCode's question tool completes with one; a question
+  that was cancelled or left unanswered doesn't count. It ignores subagents' chats, whose prompts the
+  model writes. The model writes the question and its options, so a user who answers "Yes" to "Go
+  on?" resumes the chat as they would by typing "go on". A plugin that OpenCode loads could still send a prompt of its own
   and resume a chat; the guard can't tell that from the user. A loop rule refuses one call and
   doesn't pause the chat, so a model can keep trying new calls until five fail or are refused in
   a row.
