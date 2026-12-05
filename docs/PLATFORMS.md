@@ -71,7 +71,8 @@ agents, so that all actions go through the guard. Aegis supports OpenCode 2.x an
 automations and `list_mcp_events` were turned off. It was checked the same way on 1.19.5 and 2.3.0
 ([evidence](validation/opencode-2026-11-14-windows11-rtx4070/README.md)); 1.x is no longer
 supported. Other versions may add tools the config doesn't know about; check them the same way
-before relying on them.
+before relying on them. On 2.4.4, the Agent Client Protocol server that IDEs use (`aegis.py acp`) was
+checked with `evals/acp.py`, including that an IDE's own MCP servers are never connected.
 
 ## Windows notes
 

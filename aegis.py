@@ -19,6 +19,7 @@ Standard library only, so a fresh machine needs nothing but Python 3.11+ to run 
     python aegis.py workspace export            write the sandbox's changes to exports/*.patch
     python aegis.py opencode [PROJECT]          start OpenCode wired to the harness
     python aegis.py opencode --web [PROJECT]    the same in OpenCode's browser interface
+    python aegis.py acp                         OpenCode's Agent Client Protocol server, for IDEs
     python aegis.py env                         print shell lines that export the client token
     python aegis.py models suggest              detect the GPU and RAM; suggest a profile and its models
     python aegis.py models get [--profile NAME] download the profile's models, check SHA-256, set .env
@@ -1049,8 +1050,9 @@ def context_limits(profile: dict[str, Any]) -> dict[str, Any]:
 def opencode_env(token: str, profile: dict[str, Any] | None = None) -> dict[str, str]:
     """What OpenCode needs to use the harness: the config, the plugin folder, and the client token.
 
-    OPENCODE_CONFIG_DIR loads the plugins in .opencode/plugins, including aegis-chat.ts, which tags
-    each guard call with its chat so chats in one OpenCode server don't share guard state."""
+    OPENCODE_CONFIG_DIR loads the plugins in .opencode/plugins: aegis-chat.ts, which tags each guard
+    call with its chat so chats in one OpenCode server don't share guard state, and aegis-mcp.ts,
+    which keeps OpenCode from connecting to any MCP server but the guard."""
     return {
         "OPENCODE_CONFIG": str(ROOT / "config" / "opencode.json"),
         "OPENCODE_CONFIG_DIR": str(ROOT / ".opencode"),
@@ -1084,6 +1086,20 @@ def require_opencode_2(binary: str) -> str:
     if opencode_major(version) != 2:
         die(f"Aegis needs OpenCode 2.x; found {version or 'an unknown version'} at {binary}. {OPENCODE_INSTALL}.")
     return version
+
+
+def cmd_acp(args: argparse.Namespace) -> int:
+    """OpenCode's Agent Client Protocol server, for IDEs: the IDE starts this command and talks to it
+    over stdin and stdout, so this prints nothing there; errors go to stderr.
+
+    `opencode acp` runs its own server in this process, with this environment, rather than attaching
+    to OpenCode's shared background service. The IDE sends its own MCP servers with each session;
+    the aegis-mcp.ts plugin keeps OpenCode from connecting to any of them."""
+    binary = shutil.which("opencode") or die(f"opencode not found; {OPENCODE_INSTALL}")
+    require_opencode_2(binary)
+    name = running_profile() or settings().get("AEGIS_PROFILE")
+    env = {**os.environ, **opencode_env(ensure_tokens()["AEGIS_CLIENT_TOKEN"], load_profile(name) if name else None)}
+    return subprocess.call([binary, "acp"], env=env)
 
 
 def cmd_opencode(args: argparse.Namespace) -> int:
@@ -1218,6 +1234,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--port", type=int, default=4096, help="port for --web (default 4096)")
     p.add_argument("--no-browser", action="store_true", help="with --web, don't open a browser")
     p.set_defaults(func=cmd_opencode)
+
+    p = sub.add_parser("acp", help="OpenCode's Agent Client Protocol server, for IDEs (set this as the IDE's agent)")
+    p.set_defaults(func=cmd_acp)
 
     sub.add_parser("env", help="print shell lines exporting the client token").set_defaults(func=cmd_env)
 

@@ -47,7 +47,8 @@ triggers. (The sandbox limits the damage such weights could do, but detecting th
 | Untrusted text that forges chat control tokens | Quarantine breaks such text apart before and after the extractor | Guard |
 | Trusted text (files, test output, tool descriptions) that forges chat control tokens | Broken apart in everything a tier is sent | Router |
 | Invented citations | Quotes checked byte for byte against hashed source chunks | `writing-auditor` |
-| Bypass through the IDE | Enforcement never depends on OpenCode, its plugins, or agent prompts. Every OpenCode tool that reaches the host, the web, or another agent is turned off (edit, shell, web, file reading and search, skills, delegation to OpenCode's built-in agents), and only the local models are listed; checked on OpenCode 1.19.5 and 2.3.0 by capturing the tools each agent is offered, and on 2.4.4 by listing each agent's code-mode catalog. OpenCode 2.x's code-mode `execute` tool can call OpenCode's own tools, which the permission rules don't cover; one of them, `worktree_create`, ran `git` on the host. Those tools are turned off by name. `fetch` inside code mode is the `webfetch` permission, which stays denied. Both were checked on 2.3.0 by asking the agents to reach around them ([W8](validation/opencode2-plugins-2026-11-27-windows11/README.md#what-code-mode-can-reach)) | Design rule, `config/opencode.json` |
+| Bypass through the IDE | The guard's enforcement never depends on OpenCode, its plugins, or agent prompts. Keeping the other routes closed depends on OpenCode's config, and for MCP servers a client adds, on a plugin (next row). Every OpenCode tool that reaches the host, the web, or another agent is turned off (edit, shell, web, file reading and search, skills, delegation to OpenCode's built-in agents), and only the local models are listed; checked on OpenCode 1.19.5 and 2.3.0 by capturing the tools each agent is offered, and on 2.4.4 by listing each agent's code-mode catalog. OpenCode 2.x's code-mode `execute` tool can call OpenCode's own tools, which the permission rules don't cover; one of them, `worktree_create`, ran `git` on the host. Those tools are turned off by name. `fetch` inside code mode is the `webfetch` permission, which stays denied. Both were checked on 2.3.0 by asking the agents to reach around them ([W8](validation/opencode2-plugins-2026-11-27-windows11/README.md#what-code-mode-can-reach)) | Design rule, `config/opencode.json` |
+| MCP servers the client adds | Over ACP an IDE sends its own MCP servers with each session, local commands included, and OpenCode 2.4.4 connects them as given; a project's or user's OpenCode config can add them too. Their tools would bypass the guard. `.opencode/plugins/aegis-mcp.ts` removes every MCP server but the guard before OpenCode connects, and refuses a call to another server's tool if one gets through. This depends on the plugin (see Known limitations). Checked on 2.4.4 by `evals/acp.py`: without the plugin, OpenCode started the IDE's command and the agent called the IDE's HTTP server's tool | `aegis-mcp.ts`, loaded by `aegis.py opencode` and `aegis.py acp` |
 | Sandboxed code calling the guard | `/mcp` requires a client token and `/admin` a separate admin token; sandboxes hold neither | Guard, `aegis.py` |
 | Workers reaching each other | One internal network per worker | Compose networks |
 | Runaway computation (a pathological integral) | Each math computation runs in its own process and is killed at a wall-clock limit; container CPU, memory, and PID limits as backstop | `math-physics-mcp` |
@@ -101,6 +102,10 @@ triggers. (The sandbox limits the damage such weights could do, but detecting th
     shows messages as text.
 - `docs/validation/web_check.py` checks the same refusals against the real OpenCode, and that
   OpenCode's own port answers 401 without the password.
+- `evals/acp.py` drives `aegis.py acp` as an IDE would, against the real OpenCode and stack. It checks
+  that an IDE's HTTP MCP server and local command are never contacted, and that a paused chat
+  resumes on the user's message or answer, but not on a question the user declined or the IDE couldn't
+  show. `evals/interactive.py` checks the same resumes through OpenCode's `/api` server.
 - `tests/test_control.py` and `tests/test_router_app.py` check that text shaped like a control token is broken
   apart in every message and tool description a tier is sent, and that code such as `x <| y` is left alone.
 - `tests/test_loops.py` checks that loops of each kind are cut where they began, that a cut reply is gone on with
@@ -154,6 +159,10 @@ triggers. (The sandbox limits the damage such weights could do, but detecting th
     mode calls tools from JavaScript, but each of those calls still goes through the plugin's hook,
     and is tagged
     ([W8](validation/opencode2-plugins-2026-11-27-windows11/README.md#chat-tags)).
+- **Keeping out the client's MCP servers depends on a plugin.** OpenCode 2.4.4 has no setting that
+  refuses the MCP servers an IDE sends over ACP, so `aegis-mcp.ts` removes them. An IDE pointed at
+  `opencode acp` directly, rather than at `aegis.py acp`, loads neither the plugin nor the Aegis
+  config, and has no guard tools either; its tools are then the IDE's and OpenCode's own.
 - **A pinned model file is trusted as it was when it was pinned.** The hash stops a file from
   changing under its name; it says nothing about whether the file was safe to begin with. Each
   catalog entry was taken from the model maker's repository or a well-known repackager, and
