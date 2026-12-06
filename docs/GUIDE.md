@@ -325,7 +325,7 @@ says why it expired; the agent can ask again.
 - **A chat pauses after five failed or refused calls in a row, or 80 calls since your last
   message.** The agent is asked to tell you what it tried. Your next message in the chat resumes
   it, with a fresh budget, and so does your answer when the agent asks you a question. This needs
-  the Aegis chat plugin, which `python aegis.py opencode` loads. A call you approve with `python aegis.py approve` runs even while its chat is paused.
+  the Aegis chat plugin, which `python aegis.py opencode` and `python aegis.py acp` load. A call you approve with `python aegis.py approve` runs even while its chat is paused.
 - **Other clients have no chat plugin.** Their whole connection shares one breaker, and
   `python aegis.py reset <session>` (the ID is in `python aegis.py status`) resumes it.
 
@@ -374,6 +374,30 @@ What you get in the app ([evidence](validation/opencode2-plugins-2026-11-27-wind
 
 The token in a user environment variable can be read by any program you run, as
 `.aegis/tokens.env` can.
+
+**IDEs that speak the Agent Client Protocol (ACP)** start their agent as a command and talk to it
+over its input and output. In the IDE's settings for an external agent, set the command to `python`
+and its arguments to the full path of `aegis.py` in this checkout, then `acp`:
+
+```text
+python C:\path\to\aegis-local\aegis.py acp
+```
+
+That runs `opencode acp` with the Aegis config, plugins and token, in your project's folder as the
+IDE gives it. What you get:
+
+- **The agent's questions as forms in the IDE**, if the IDE supports ACP form elicitation. Your
+  answer resumes a paused chat, as your next message does. Declining a question stops the turn. An
+  IDE without forms never shows the question; the agent is told to go on without an answer.
+- **None of the IDE's own MCP servers.** An IDE sends the MCP servers configured in it with each
+  session, and OpenCode would connect them, local commands included. Their tools wouldn't go
+  through the guard, so the Aegis plugin `aegis-mcp.ts` removes every MCP server but the guard
+  before OpenCode connects. MCP servers in your own OpenCode config are removed the same way, in
+  every client.
+- **No status display.** Use `python aegis.py status` and `python aegis.py pending`.
+
+`evals/acp.py` checks this on OpenCode 2.4.4 by driving `aegis.py acp` as an IDE would; it hasn't
+been tried in a particular IDE yet.
 
 **Adding Aegis as "just a provider" gives you the models without the protection.** Any client that
 takes an OpenAI-compatible endpoint can use the router, including the desktop app's

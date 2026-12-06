@@ -164,16 +164,60 @@ def test_opencode_major_reads_both_version_formats(printed, major):
     assert aegis.opencode_major(printed) == major
 
 
-def test_the_chat_plugin_is_a_2x_plugin(repo_root):
+@pytest.mark.parametrize("name", ["aegis-chat", "aegis-mcp"])
+def test_the_plugins_are_2x_plugins(repo_root, name):
     """OpenCode 2.x refuses a plugin file without a default `{ id, setup }`; nothing else is exported."""
     plugins = repo_root / ".opencode" / "plugins"
-    assert sorted(p.name for p in plugins.iterdir()) == ["aegis-chat.ts", "aegis-status"]
-    source = (plugins / "aegis-chat.ts").read_text(encoding="utf-8")
+    assert sorted(p.name for p in plugins.iterdir()) == ["aegis-chat.ts", "aegis-mcp.ts", "aegis-status"]
+    source = (plugins / f"{name}.ts").read_text(encoding="utf-8")
     exports = [line for line in source.splitlines() if line.startswith("export ")]
     assert exports == ["export default {"]
     default = source[source.index("export default {") :]
-    assert 'id: "aegis-chat"' in default and "setup:" in default and "server:" not in default
+    assert f'id: "{name}"' in default and "setup:" in default and "server:" not in default
     assert "@opencode-ai/plugin" not in source  # nothing needs the plugin package at runtime
+    # Over ACP, stdout carries the protocol: a plugin that printed there would break the IDE's session.
+    assert "console.log" not in source
+
+
+def test_the_mcp_plugin_keeps_only_the_guards_server(repo_root):
+    """An IDE sends its own MCP servers over ACP, and OpenCode connects them as given; their tools
+    would bypass the guard. The plugin removes every server but the guard's, before connecting."""
+    source = (repo_root / ".opencode" / "plugins" / "aegis-mcp.ts").read_text(encoding="utf-8")
+    config = json.loads((repo_root / "config" / "opencode.json").read_text(encoding="utf-8"))
+    assert list(config["mcp"]) == ["aegis"] and 'const GUARD_SERVER = "aegis"' in source
+    assert "await ctx.mcp.transform(" in source
+    transform = source[source.index("await ctx.mcp.transform(") : source.index('ctx.tool.hook("execute.before"')]
+    assert "if (name !== GUARD_SERVER) {" in transform and "servers.remove(name)" in transform
+    # The backstop: a call to another server's tool is refused, and so is one it can't place.
+    hook = source[source.index('ctx.tool.hook("execute.before"') :]
+    assert "namespace === GUARD_SERVER) return" in hook and "throw new Error(" in hook
+    assert "servers = undefined // can't tell: refuse" in hook
+
+
+def test_opencode_loads_the_mcp_plugin():
+    plugins = aegis.Path(aegis.opencode_env("token")["OPENCODE_CONFIG_DIR"]) / "plugins"
+    assert (plugins / "aegis-mcp.ts").is_file()
+
+
+def test_acp_starts_opencode_acp_wired_to_the_harness_and_prints_nothing(fake_opencode, capsys):
+    """The IDE starts `aegis.py acp` and talks to it over stdin and stdout: nothing else goes there."""
+    calls, _ = fake_opencode
+    assert aegis.main(["acp"]) == 0
+    assert calls[0]["command"] == ["opencode", "acp"]
+    env = calls[0]["env"]
+    assert env["AEGIS_CLIENT_TOKEN"] and env["OPENCODE_CONFIG"].endswith("opencode.json")
+    assert (aegis.Path(env["OPENCODE_CONFIG_DIR"]) / "plugins" / "aegis-mcp.ts").is_file()
+    assert capsys.readouterr().out == ""
+
+
+@pytest.mark.parametrize("version", ["1.19.5", "3.0.0", ""])
+def test_acp_refuses_anything_but_2x_on_stderr(fake_opencode, capsys, version):
+    calls, current = fake_opencode
+    current["value"] = version
+    with pytest.raises(SystemExit):
+        aegis.main(["acp"])
+    out = capsys.readouterr()
+    assert calls == [] and out.out == "" and "releases/tag/v2.4.4" in out.err
 
 
 def test_the_2x_status_plugin_has_a_server_part_and_a_terminal_part_that_agree(repo_root):

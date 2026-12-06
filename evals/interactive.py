@@ -1,9 +1,10 @@
-"""Interactive chats, driven the way the terminal interface and IDE clients drive OpenCode 2.x.
+"""Interactive chats, driven the way the terminal interface and the browser page drive OpenCode 2.x.
 
 `evals/run.py` runs scripted chats (`opencode run`), where no one answers the agent's questions. This
 driver starts a private `opencode serve` with the Aegis config and plugins, and talks to its `/api`
-server, which the terminal interface, the browser page and IDE clients all use: it sends messages,
-answers the agent's questions (open forms), and reads what the guard recorded.
+server, which the terminal interface and the browser page both use: it sends messages, answers the
+agent's questions (open forms), and reads what the guard recorded. IDEs use OpenCode over the Agent
+Client Protocol instead; `evals/acp.py` drives the same scenarios that way.
 
 Each scenario checks how a paused chat resumes. The agent pauses its own chat: it runs a fixed
 code-mode program that reads six files that don't exist, and the guard's failure streak (five
@@ -145,6 +146,20 @@ def pick(field_: dict) -> object:
     if yes or options:
         return (yes or options)[0]
     return {"boolean": True}.get(field_.get("type"), "Yes")
+
+
+def sample_project(run_dir: Path) -> Path:
+    """The calc fixture as a one-commit Git repo under `run_dir`, also loaded into the sandbox."""
+    work = evals().materialize(evals().load_fixtures()["calc"], run_dir / "work")
+    if aegis.workspace_load(aegis.detect_runtime(aegis.settings()), aegis.read_env_file(aegis.TOKENS), work) != 0:
+        sys.exit("could not load the sample project into the sandbox")
+    return work
+
+
+def commit() -> str:
+    return subprocess.run(
+        ["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, capture_output=True, text=True, check=False
+    ).stdout.strip()
 
 
 @dataclass
@@ -303,11 +318,8 @@ def main(argv: list[str] | None = None) -> int:
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
     run_dir = aegis.STATE / "interactive" / time.strftime("%Y%m%d-%H%M%S")
-    work = evals().materialize(evals().load_fixtures()["calc"], run_dir / "work")  # a one-commit Git repo
-    if aegis.workspace_load(aegis.detect_runtime(aegis.settings()), aegis.read_env_file(aegis.TOKENS), work) != 0:
-        sys.exit("could not load the sample project into the sandbox")
-    commit = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, capture_output=True, text=True).stdout
-    log(f"# Interactive chats, OpenCode {version}, commit {commit.strip()}")
+    work = sample_project(run_dir)
+    log(f"# Interactive chats, OpenCode {version}, commit {commit()}")
 
     results = []
     log(f"plugins from {args.config_dir.resolve()}")

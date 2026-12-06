@@ -8,7 +8,12 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
-- `evals/interactive.py` drives interactive chats the way the terminal interface and IDE clients do:
+- `aegis.py acp` runs OpenCode's Agent Client Protocol server with the Aegis config, plugins and token,
+  for IDEs that start their agent as a command. The guide says how to set it up. `evals/acp.py` drives
+  it as an IDE would and checks, on 2.4.4, that a paused chat resumes on the user's message or answer
+  and not on a declined question or one the IDE can't show, and that the IDE's own MCP servers are
+  never contacted.
+- `evals/interactive.py` drives interactive chats the way the terminal interface and the browser page do:
   a private `opencode serve` and its `/api` server. It sends messages, answers the agent's questions,
   and reads the guard's ledger. Its scenarios check how a paused chat resumes: by the user's next
   message, by their answer to the agent's question, and not by a question that was cancelled.
@@ -33,6 +38,12 @@ All notable changes to this project are recorded here. The format follows
 
 ### Changed
 
+- OpenCode connects to no MCP server but the guard. Over ACP an IDE sends its own MCP servers with
+  each session, local commands included, and OpenCode 2.4.4 started and connected them as given:
+  their tools bypassed the guard. A project's or user's OpenCode config could add them too. The new
+  plugin `.opencode/plugins/aegis-mcp.ts` removes every other server before OpenCode connects, and
+  refuses a call to another server's tool if one gets through. MCP servers you configured in OpenCode
+  yourself aren't available in Aegis sessions.
 - Your answer to one of the agent's questions resumes a chat the breaker paused, as your next message
   does. Under OpenCode 2.x an answer isn't a message, so a paused chat stayed paused after you
   answered. The chat plugin now counts a question that completed with an answer, in a chat that isn't
@@ -40,7 +51,7 @@ All notable changes to this project are recorded here. The format follows
   `evals/interactive.py`: with the plugin before this change, the agent's calls after an answer were
   still refused as paused.
 - The release check runs on OpenCode 2.x. `web_check.py` (E8) drives 2.x's `/api` server, the one the
-  browser page, terminal interface and IDE clients use. It answers a question the agent asks as a user
+  browser page and terminal interface use. It answers a question the agent asks as a user
   would and records it; without that, a chat that asked one waited forever. It also checks that only the
   Aegis agents and provider are offered, that the server refuses to create an automation, and that the
   status plugin answers for each chat. The essay chats (E10) run with `--standalone`.
