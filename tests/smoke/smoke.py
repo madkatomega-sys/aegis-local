@@ -170,6 +170,17 @@ def check_reasoner_schema(base: str, runs: int) -> None:
     check(f"aegis-reasoner (tier1) JSON valid {valid}/{runs} ({elapsed:.0f}s)", valid == runs)
 
 
+def json_values(text: str) -> list[Any]:
+    """Every JSON value in a tool's text, which the guard joins from its content blocks, one per line or more.
+
+    A list result can come back as one block per item: one hit with BM25 alone, several with search by meaning."""
+    decoder, values, at = json.JSONDecoder(), [], 0
+    while (at := len(text) - len(text[at:].lstrip())) < len(text):
+        value, at = decoder.raw_decode(text, at)
+        values.append(value)
+    return values
+
+
 def check_guard(guard: Guard) -> None:
     print("guard")
     status, _, _ = http(f"{guard.base}/mcp", {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
@@ -213,8 +224,8 @@ def check_guard(guard: Guard) -> None:
     ok, text = guard.call(s, "writing__index_vault")
     check("indexes the vault", ok and '"chunks"' in text, text)
     ok, text = guard.call(s, "writing__search", query="tape instructions data")
-    hits = json.loads(text) if ok else []
-    hits = hits if isinstance(hits, list) else [hits]
+    hits = json_values(text) if ok else []
+    hits = [h for v in hits for h in (v if isinstance(v, list) else [v])]
     check("finds a passage", bool(hits), text)
     if hits:
         chunk = hits[0]["chunk_id"]
