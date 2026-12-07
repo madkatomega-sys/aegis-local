@@ -8,6 +8,10 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- `docs/validation/desktop_check.py`: a check of the OpenCode desktop app's bundled CLI, run the way
+  the app's background service runs it, with the live stack. It isn't part of the release run, since
+  it needs the app installed. A passing run with 2.3.0 is in
+  `docs/validation/desktop-client-2026-12-03-windows11/`.
 - Tier 1 on vLLM (L5), optional, for NVIDIA GPUs: `backend = "vllm"` in a profile's tier 1, and the
   `nvidia-12gb-vllm` profile. `up` runs it in the `vllm-tier1` container (vLLM 0.34.0, pinned by
   digest; no route out, no host port, not root), stops it before llama-server takes the GPU, and

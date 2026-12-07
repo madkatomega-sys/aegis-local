@@ -426,6 +426,11 @@ What you get in the app ([evidence](validation/opencode2-plugins-2026-11-27-wind
   approval. The app has none; use `python aegis.py status` and
   `python aegis.py pending`.
 
+A separate check drives the app's bundled CLI the way its background service does:
+`docs/validation/desktop_check.py`. It isn't part of the release run. The
+[evidence](validation/desktop-client-2026-12-03-windows11/README.md) records a passing run on
+Windows 11.
+
 The token in a user environment variable can be read by any program you run, as
 `.aegis/tokens.env` can.
 
