@@ -54,6 +54,10 @@ tools:
   - match: "math__*"
     mutating: false
 
+  # Lean 4: checks proofs in a sandbox with no network; nothing outside it changes.
+  - match: "lean__*"
+    mutating: false
+
   # Code worker.
   # progress: a successful call changes what later calls see, so the circuit breaker stops
   # counting earlier results against them (run the tests, fix, run the same tests again).

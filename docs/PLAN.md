@@ -529,6 +529,14 @@ Sizes: S is up to half a day, M one to two days, L more than two days.
   its three-sentence windows, below 0.5). On `evals/citations` (72 labelled citations) it flags 37 of
   37 unsupported and passes 31 of 35 supported, at about a tenth of a second a citation. Checked live
   through the guard.
+- **L2 is done:** a Lean 4.36.0 worker (`services/sandboxes/lean-worker`), optional because its image is
+  4.5 GB: `python aegis.py lean enable`. `check_theorem` writes the statement itself and reads the
+  axioms from Lean's own answer, so `sorry`, a new axiom, or printed text that mimics the answer don't
+  count; errors come back at their line and column in the proof. `python aegis.py lean mathlib` fetches
+  Mathlib v4.36.0 (7.3 GB) in a separate container with its own network; the worker mounts it
+  read-only. Checked live through the guard: core proofs in 0.2 s, Mathlib proofs in about 4 s (16 s
+  for the first, while its files are read in). The CI smoke test runs the worker and checks its
+  isolation; the release check's E12 runs its proofs offline.
 - **L1's design doc is written:** [per-value taint](design/per-value-taint.md), an opt-in `when_carrying`
   approval mode, with what it misses.
 

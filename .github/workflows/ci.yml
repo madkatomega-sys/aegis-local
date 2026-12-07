@@ -39,9 +39,9 @@ jobs:
   smoke:
     name: Stack smoke test
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30  # the Lean worker's image is large to build
     env:
-      COMPOSE: docker compose --profile web -f docker-compose.yml -f tests/smoke/compose.stub-llm.yml -f tests/smoke/compose.fixtures.yml
+      COMPOSE: docker compose --profile web --profile lean -f docker-compose.yml -f tests/smoke/compose.stub-llm.yml -f tests/smoke/compose.fixtures.yml
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7

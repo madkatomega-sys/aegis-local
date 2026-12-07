@@ -14,6 +14,10 @@ servers:
     url: http://writing-auditor:8000/mcp
     trust: trusted
     enabled: true
+  lean:
+    url: http://lean-worker:8000/mcp
+    trust: trusted
+    enabled: true
   github:
     url: http://fixture-github:8000/mcp
     trust: untrusted

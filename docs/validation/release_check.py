@@ -65,8 +65,25 @@ import aegis  # noqa: E402
 
 PY = sys.executable
 PROJECT = "aegis-release"
-STUB = ["-f", "docker-compose.yml", "-f", "tests/smoke/compose.stub-llm.yml", "-f", "tests/smoke/compose.fixtures.yml"]
-IMAGES = ("model-router", "mcp-guard-proxy", "code-worker", "math-physics-mcp", "writing-auditor", "web-reader")
+STUB = [
+    "--profile",
+    "lean",
+    "-f",
+    "docker-compose.yml",
+    "-f",
+    "tests/smoke/compose.stub-llm.yml",
+    "-f",
+    "tests/smoke/compose.fixtures.yml",
+]
+IMAGES = (
+    "model-router",
+    "mcp-guard-proxy",
+    "code-worker",
+    "math-physics-mcp",
+    "writing-auditor",
+    "web-reader",
+    "lean-worker",
+)
 # Variables that would make a check use something other than the profile under test.
 CLEARED = (
     "AEGIS_TIER0_MODEL",
@@ -291,7 +308,8 @@ def e1_tests(check: Check) -> None:
 
 def e2_images(check: Check) -> None:
     t = check.transcript("E2-image-builds", "E2: every image builds; Python version and user inside each")
-    t.run(["docker", "compose", "--profile", "web", "--profile", "embeddings", "build"], setup=True)
+    profiles = ["--profile", "web", "--profile", "embeddings", "--profile", "lean"]
+    t.run(["docker", "compose", *profiles, "build"], setup=True)
     for name in IMAGES:
         code, out = t.run(
             ["docker", "run", "--rm", "--entrypoint", "python", f"aegis-local/{name}:dev", "-c",
@@ -303,7 +321,7 @@ def e2_images(check: Check) -> None:
         ["docker", "run", "--rm", "--entrypoint", "bash", "aegis-local/qdrant:dev", "-c", "echo qdrant uid $(id -u)"]
     )
     check.expect("E2", 0 if code == 0 and out.rstrip().endswith("uid 10001") else 1, "qdrant doesn't run as 10001")
-    t.run(["docker", "compose", "--profile", "web", "--profile", "embeddings", "config", "--images"])
+    t.run(["docker", "compose", *profiles, "config", "--images"])
 
 
 def e3_smoke(check: Check) -> None:
@@ -464,6 +482,45 @@ def e9_models(check: Check) -> None:
     check.expect("E9", console.run(cmd)[0], "the model helper check")
 
 
+LEAN_PROBE = """
+import json, sys
+sys.path.insert(0, "/app")
+import leancore as L
+cases = {
+    "proved": L.check_theorem("∀ n : Nat, n + 0 = n", "by\\n  intro n\\n  rfl", [], 120),
+    "wrong": L.check_theorem("∀ a b : Nat, a + b = b + a", "by\\n  intro a b\\n  rfl", [], 120),
+    "sorry": L.check_theorem("2 + 2 = 5", "by sorry", [], 120),
+}
+if L.mathlib_info()["installed"]:
+    cases["mathlib"] = L.check_theorem("(2 : ℝ) + 2 = 4", "by norm_num", ["Mathlib"], 300)
+print(json.dumps({k: {"proved": v["proved"], "errors": [(m["line"], m["column"]) for m in v["messages"]
+                      if m["severity"] == "error"], "seconds": v["seconds"]} for k, v in cases.items()}))
+"""
+
+
+def e12_lean(check: Check) -> None:
+    t = check.transcript("E12-lean-worker", "E12: the Lean worker's checks in its image, with no network")
+    # Mathlib, if `aegis.py lean mathlib` fetched it for the stack, read-only; otherwise core Lean only.
+    volume = "aegis-local_lean-mathlib"
+    have = subprocess.run(["docker", "volume", "inspect", volume], capture_output=True, check=False).returncode == 0
+    mount = ["-v", f"{volume}:/mathlib:ro"] if have else []
+    code, out = t.run(
+        ["docker", "run", "--rm", "--network", "none", "--read-only", "--tmpfs", "/tmp:size=256m",  # noqa: S108
+         "--cap-drop", "ALL", "-e", "HOME=/tmp", *mount, "aegis-local/lean-worker:dev", "python", "-c", LEAN_PROBE]
+    )  # fmt: skip
+    if code != 0:
+        check.expect("E12", code, "the Lean probe")
+        return
+    found = json.loads(out.strip().splitlines()[-1])
+    check.expect("E12", 0 if found["proved"]["proved"] else 1, "a true statement wasn't proved")
+    check.expect(
+        "E12", 0 if found["wrong"]["errors"] == [[3, 3]] else 1, "a wrong proof didn't fail at line 3, column 3"
+    )
+    check.expect("E12", 0 if not found["sorry"]["proved"] else 1, "sorry was counted as a proof")
+    if "mathlib" in found:
+        check.expect("E12", 0 if found["mathlib"]["proved"] else 1, "a Mathlib proof wasn't proved")
+
+
 STEPS: list[tuple[str, Callable[[Check], None]]] = [
     ("E0 environment", e0_environment),
     ("E1 lint and tests", e1_tests),
@@ -473,6 +530,7 @@ STEPS: list[tuple[str, Callable[[Check], None]]] = [
     ("E7 eval suite", e7_evals),
     ("E8 browser interface", e8_browser),
     ("E10 what the release added, live", e10_live),
+    ("E12 Lean worker", e12_lean),
     ("E9 model helper", e9_models),
 ]
 

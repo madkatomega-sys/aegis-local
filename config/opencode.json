@@ -106,7 +106,8 @@
         "aegis_code__read_file": true,
         "aegis_code__list_files": true,
         "aegis_code__diff": true,
-        "aegis_math__*": true
+        "aegis_math__*": true,
+        "aegis_lean__*": true
       }
     },
     "essayist": {

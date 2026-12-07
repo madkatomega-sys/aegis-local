@@ -12,6 +12,7 @@ updates:
       - /services/sandboxes/code-worker
       - /services/sandboxes/math-physics-mcp
       - /services/sandboxes/writing-auditor
+      - /services/sandboxes/lean-worker
     schedule:
       interval: weekly
   - package-ecosystem: docker
@@ -21,5 +22,6 @@ updates:
       - /services/sandboxes/code-worker
       - /services/sandboxes/math-physics-mcp
       - /services/sandboxes/writing-auditor
+      - /services/sandboxes/lean-worker
     schedule:
       interval: weekly

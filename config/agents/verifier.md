@@ -17,7 +17,9 @@ For each claim you are given:
 
 1. Decide what evidence would prove it false.
 2. Gather that evidence with the tools: run the tests, run the type checker, re-derive the
-   expression with `math__` tools, check units with `math__check_dimensions`.
+   expression with `math__` tools, check units with `math__check_dimensions`. For a mathematical
+   statement, when the `lean__` tools are there, state it in Lean and check the proof with
+   `lean__check_theorem`: only `"proved": true` verifies it.
 3. Report one of: **verified** (with the tool output that shows it), **refuted** (with the output
    that shows it), or **unverifiable** (with what is missing).
 

@@ -31,6 +31,13 @@ servers:
     trust: trusted
     enabled: true
 
+  lean:
+    # Lean 4 proof checking. Optional, because its image is large: `python aegis.py lean enable`.
+    url: http://lean-worker:8000/mcp
+    trust: trusted
+    enabled: false
+    enabled_env: AEGIS_LEAN_ENABLED
+
   github:
     # GitHub's hosted MCP endpoint, authenticated with a fine-grained personal access token.
     # Issue and PR text is written by other people, so it's always untrusted.

@@ -401,7 +401,7 @@ def test_compose_images_follow_registry_and_version(repo_root):
     compose = yaml.safe_load((repo_root / "docker-compose.yml").read_text(encoding="utf-8"))
     # workspace-prepare runs the code worker's image (its prepare.py), so the installed environment
     # matches the worker's Python exactly; it has no image or build of its own.
-    shares = {"workspace-prepare": "code-worker", "web-egress": "web-reader"}
+    shares = {"workspace-prepare": "code-worker", "web-egress": "web-reader", "lean-prepare": "lean-worker"}
     for name, service in compose["services"].items():
         image = shares.get(name, name)
         assert service["image"] == f"${{AEGIS_REGISTRY:-aegis-local}}/{image}:${{AEGIS_VERSION:-dev}}"
@@ -729,3 +729,80 @@ def test_down_stops_qdrant_too(fake_up, monkeypatch):
     assert aegis.main(["down"]) == 0
     down = [args for args, _ in fake_up if "down" in args]
     assert down and "embeddings" in down[0]
+
+
+# -- the Lean worker ---------------------------------------------------------------------------
+
+
+def test_the_lean_worker_is_isolated_like_a_sandbox(repo_root):
+    import yaml
+
+    compose = yaml.safe_load((repo_root / "docker-compose.yml").read_text(encoding="utf-8"))
+    worker, prepare = compose["services"]["lean-worker"], compose["services"]["lean-prepare"]
+    assert worker["profiles"] == ["lean"]  # off unless enabled
+    assert worker["networks"] == ["sandbox-lean"] and "ports" not in worker
+    assert compose["networks"]["sandbox-lean"]["internal"] is True
+    assert worker["read_only"] is True and worker["cap_drop"] == ["ALL"]
+    assert worker["volumes"] == ["lean-mathlib:/mathlib:ro"]  # Mathlib, read-only, and nothing else
+    assert "sandbox-lean" in compose["services"]["mcp-guard-proxy"]["networks"]
+    # The fetcher has a network and the volume, but no tokens and no other network.
+    assert prepare["profiles"] == ["lean-prepare"] and prepare["networks"] == ["lean-egress"]
+    assert prepare["volumes"] == ["lean-mathlib:/mathlib"]
+    assert all(
+        "lean-egress" not in s.get("networks", []) for n, s in compose["services"].items() if n != "lean-prepare"
+    )
+    assert not any("TOKEN" in k or "KEY" in k or "PAT" in k for k in prepare.get("environment", {}))
+    dockerfile = (repo_root / "services" / "sandboxes" / "lean-worker" / "Dockerfile").read_text(encoding="utf-8")
+    assert len(re.findall(r"ADD --checksum=sha256:[0-9a-f]{64}", dockerfile)) == 2  # both architectures pinned
+    assert "\nUSER 10001\n" in dockerfile
+
+
+def test_the_guard_turns_lean_on_with_the_same_setting(repo_root):
+    import yaml
+
+    servers = yaml.safe_load((repo_root / "config" / "mcp-servers.yaml").read_text(encoding="utf-8"))["servers"]
+    assert servers["lean"]["enabled"] is False and servers["lean"]["enabled_env"] == "AEGIS_LEAN_ENABLED"
+    guard = yaml.safe_load((repo_root / "docker-compose.yml").read_text(encoding="utf-8"))["services"][
+        "mcp-guard-proxy"
+    ]
+    assert guard["environment"]["AEGIS_LEAN_ENABLED"] == "${AEGIS_LEAN_ENABLED:-false}"
+
+
+def test_up_leaves_lean_off_unless_enabled(fake_up):
+    assert aegis.main(["up", "--no-inference", "--no-build"]) == 0
+    up = next(env for args, env in fake_up if args[0] == "up")
+    assert "lean" not in up.get("COMPOSE_PROFILES", "").split(",") and "AEGIS_LEAN_ENABLED" not in up
+    assert any(args[:4] == ("--profile", "lean", "rm", "--stop") for args, _ in fake_up)  # stopped if running
+
+
+def test_up_starts_lean_when_enabled(fake_up, monkeypatch):
+    monkeypatch.setattr(aegis, "settings", lambda: {"AEGIS_LEAN_ENABLED": "true"})
+    assert aegis.main(["up", "--no-inference", "--no-build"]) == 0
+    up = next(env for args, env in fake_up if args[0] == "up")
+    assert "lean" in up["COMPOSE_PROFILES"].split(",") and up["AEGIS_LEAN_ENABLED"] == "true"
+
+
+def test_lean_enable_and_disable_write_env(monkeypatch, tmp_path):
+    monkeypatch.setattr(aegis, "ROOT", tmp_path)
+    (tmp_path / ".env").write_bytes(b"AEGIS_PROFILE=cpu-only\n")
+    assert aegis.main(["lean", "enable"]) == 0
+    assert aegis.read_env_file(tmp_path / ".env") == {"AEGIS_PROFILE": "cpu-only", "AEGIS_LEAN_ENABLED": "true"}
+    assert aegis.main(["lean", "disable"]) == 0
+    assert aegis.read_env_file(tmp_path / ".env")["AEGIS_LEAN_ENABLED"] == "false"
+
+
+def test_lean_mathlib_asks_first_and_fetches_in_the_prepare_container(fake_up, monkeypatch):
+    monkeypatch.setattr("builtins.input", lambda prompt: "n")
+    assert aegis.main(["lean", "mathlib"]) == 1
+    assert fake_up == []
+    assert aegis.main(["lean", "mathlib", "--yes", "--no-build"]) == 0
+    assert [args for args, _ in fake_up] == [
+        ("--profile", "lean-prepare", "run", "--rm", "--no-deps", "-T", "lean-prepare")
+    ]
+
+
+def test_down_stops_lean_too(fake_up, monkeypatch):
+    monkeypatch.setattr(aegis, "stop_tiers", lambda: None)
+    assert aegis.main(["down"]) == 0
+    down = next(args for args, _ in fake_up if "down" in args)
+    assert "lean" in down
