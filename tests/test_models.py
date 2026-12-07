@@ -377,6 +377,7 @@ def test_models_auditor_fetches_the_pinned_revision_and_writes_the_manifest(audi
     assert info == {
         "id": "tiny",
         "name": "Tiny embedder",
+        "use": "embeddings",
         "dimensions": 8,
         "query_prefix": "query: ",
         "files": ["model.onnx", "tokenizer.json"],
@@ -385,6 +386,23 @@ def test_models_auditor_fetches_the_pinned_revision_and_writes_the_manifest(audi
     before = len(FakeHub.requests)
     assert aegis.main(["models", "auditor", "--yes"]) == 0
     assert len(FakeHub.requests) == before
+
+
+def test_models_auditor_puts_an_nli_model_in_its_own_folder(auditor_catalog, monkeypatch, tmp_path):
+    tiny = aegis.load_auditor_catalog()["tiny"]
+    nli = {**tiny, "name": "Tiny NLI", "use": "nli", "labels": ["contradiction", "entailment", "neutral"]}
+    del nli["dimensions"], nli["query_prefix"]
+    monkeypatch.setattr(aegis, "load_auditor_catalog", lambda: {"tiny": tiny, "tiny-nli": nli})
+    monkeypatch.setattr(aegis, "NLI", tmp_path / "models" / "auditor" / "nli")
+    assert aegis.main(["models", "auditor", "--use", "nli", "--yes"]) == 0
+    assert aegis.auditor_installed("nli") == {
+        "id": "tiny-nli",
+        "name": "Tiny NLI",
+        "use": "nli",
+        "labels": ["contradiction", "entailment", "neutral"],
+        "files": ["model.onnx", "tokenizer.json"],
+    }
+    assert aegis.embeddings_installed() is None  # the embedding model wasn't asked for
 
 
 def test_models_auditor_keeps_nothing_usable_when_a_file_is_wrong(auditor_catalog):

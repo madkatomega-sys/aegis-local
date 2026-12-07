@@ -27,12 +27,18 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from embed import Embedder
+    from nli import Judge
     from vectors import VectorStore
 
 TEXT_SUFFIXES = {".md", ".markdown", ".txt"}
 MAX_CHUNK_CHARS = 1500
 CITE = re.compile(r"\[@([a-z0-9]{8,64})\]")
 AUDIT_LISTED = 12
+# With the NLI model: a citation passes when the best window of its chunk entails the sentence with at
+# least this probability. Set from evals/citations: at 0.5 every unsupported citation in the set is
+# flagged and 89% of supported ones pass.
+SUPPORT_THRESHOLD = 0.5
+SUPPORT_CHECKED = 120  # cited sentences checked per draft, at about a tenth of a second each
 SENTENCE = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9\"'(\[])")
 CANDIDATES = 40  # each ranking's top results that go into the fusion
 RRF_K = 60  # reciprocal rank fusion's usual constant
@@ -123,8 +129,15 @@ def embedding_text(heading: str, text: str) -> str:
 
 
 class VaultIndex:
-    def __init__(self, db_path: str | Path, embedder: Embedder | None = None, store: VectorStore | None = None) -> None:
+    def __init__(
+        self,
+        db_path: str | Path,
+        embedder: Embedder | None = None,
+        store: VectorStore | None = None,
+        judge: Judge | None = None,
+    ) -> None:
         self.db = sqlite3.connect(str(db_path), check_same_thread=False)
+        self.judge = judge
         self.db.executescript(SCHEMA)
         self.lock = threading.RLock()  # the startup sync runs in its own thread
         self.embedder = embedder
@@ -260,9 +273,11 @@ class VaultIndex:
         }
 
     def audit_draft(self, draft: str) -> dict[str, object]:
-        """Report sentences without a citation and citations that point nowhere."""
+        """Report sentences without a citation and citations that point nowhere, and, with the NLI
+        model, citations whose chunks don't support their sentence."""
         uncited: list[str] = []
         unknown: list[str] = []
+        to_check: list[tuple[str, list[Chunk]]] = []
         cited = 0
         for paragraph in draft.split("\n\n"):
             if paragraph.lstrip().startswith(("#", "```", ">")):
@@ -276,11 +291,38 @@ class VaultIndex:
                         uncited.append(sentence.strip()[:200])
                     continue
                 cited += 1
-                unknown.extend(i for i in ids if self.get(i) is None)
-        return {
+                chunks = [self.get(i) for i in dict.fromkeys(ids)]
+                unknown.extend(i for i, c in zip(dict.fromkeys(ids), chunks, strict=True) if c is None)
+                if all(c is not None for c in chunks):
+                    to_check.append((sentence.strip(), [c for c in chunks if c is not None]))
+        report: dict[str, object] = {
             "cited_sentences": cited,
             "uncited_sentences": uncited[:AUDIT_LISTED],  # not the whole draft over again
             "uncited_count": len(uncited),
             "unknown_citations": sorted(set(unknown)),
-            "clean": not uncited and not unknown,
+        }
+        clean = not uncited and not unknown
+        if self.judge is not None:
+            unsupported = [u for u in (self._support(s, c) for s, c in to_check[:SUPPORT_CHECKED]) if u]
+            report |= {
+                "support_checked": min(len(to_check), SUPPORT_CHECKED),
+                "unsupported_citations": unsupported[:AUDIT_LISTED],
+                "unsupported_count": len(unsupported),
+            }
+            clean = clean and not unsupported
+        report["clean"] = clean
+        return report
+
+    def _support(self, sentence: str, chunks: list[Chunk]) -> dict[str, object] | None:
+        """None if one of the cited chunks supports the sentence; otherwise what to tell the writer."""
+        claim = " ".join(CITE.sub("", sentence).split())
+        assert self.judge is not None
+        best = max((self.judge.support(c.text, claim) for c in chunks), key=lambda s: s.entailment)
+        if best.entailment >= SUPPORT_THRESHOLD:
+            return None
+        return {
+            "sentence": sentence[:200],
+            "chunk_ids": [c.chunk_id for c in chunks],
+            "verdict": "contradicted" if best.contradiction >= SUPPORT_THRESHOLD else "not supported",
+            "entailment": round(best.entailment, 3),
         }

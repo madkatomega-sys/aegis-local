@@ -148,9 +148,16 @@ With it there, `python aegis.py up` also starts Qdrant on the writing sandbox's 
 auditor's `search` finds notes that say the same thing in other words. Without it, search is by
 keywords only, as before. Delete `models/auditor/embeddings` to turn it off again.
 
+**Optional: check that citations say what they cite.** `python aegis.py models auditor --use nli`
+downloads a small NLI model (293 MB) into `models/auditor/nli`. With it there, after the next
+`python aegis.py up`, the auditor's `audit_draft` also flags cited sentences their chunk doesn't
+support. It is a score, so read what it flags rather than trusting it blindly; delete the folder to
+turn it off.
+
 `config/models.toml` pins every file by repository, name, size and SHA-256, so a file that changes
 upstream is refused rather than run. Read each model's license before you use it; all the files
-in the catalog today are Apache-2.0, except the auditor's embedding model, which is MIT.
+in the catalog today are Apache-2.0, except the auditor's embedding
+model, which is MIT.
 
 ### By hand
 

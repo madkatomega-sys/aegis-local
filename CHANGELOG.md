@@ -8,6 +8,11 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- Citation support in the writing auditor (L4), optional. `python aegis.py models auditor --use nli`
+  downloads a pinned NLI model (nli-deberta-v3-xsmall, 293 MB); with it, `audit_draft` flags cited
+  sentences their chunk doesn't entail, saying whether the chunk contradicts them. On
+  `evals/citations` (72 labelled citations) it flags every unsupported one and passes 31 of 35
+  supported ones. Without the model, `audit_draft` reports what it did before.
 - Search by meaning in the writing auditor (L3), optional. `python aegis.py models auditor` downloads
   a pinned embedding model (bge-small-en-v1.5, 133 MB); with it, `aegis.py up` starts Qdrant on the
   writing network (API key, telemetry off, no route out), and `search` fuses BM25 with vector search,

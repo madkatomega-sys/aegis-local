@@ -13,10 +13,10 @@ changes.
 | `search` | BM25 full-text search, fused with search by meaning when it is on; returns chunk IDs |
 | `get_chunk` | Full chunk text, URI, and hash |
 | `verify_quote` | Exact quote check after whitespace and quote-mark normalization |
-| `audit_draft` | Sentences with no `[@chunk_id]` citation, and citations to chunks that don't exist |
+| `audit_draft` | Sentences with no `[@chunk_id]` citation, citations to chunks that don't exist, and, with the NLI model, citations whose chunk doesn't support the sentence |
 
-No model is involved in any check: a model only helps find chunks. Planned (a later milestone): an
-optional NLI model that scores whether a cited chunk actually supports the sentence citing it.
+Quotes and citations to missing chunks are checked exactly, with no model. Two optional models
+help: one finds chunks by meaning, the other scores whether a cited chunk supports its sentence.
 
 ## Search by meaning (optional)
 
@@ -40,3 +40,20 @@ the model, nothing changes: no Qdrant, keyword search only, and hits carry no `m
 Common words (`the`, `my`, `how`...) don't count in the keyword ranking unless the query has
 nothing else; otherwise a note matching only "my" would outvote the search by meaning.
 `evals/retrieval/run.py` measures recall on a fixed vault, by keywords alone and hybrid.
+
+## Citation support (optional)
+
+`python aegis.py models auditor --use nli` downloads an NLI cross-encoder (nli-deberta-v3-xsmall,
+293 MB with its tokenizer, Apache-2.0), pinned the same way, into `models/auditor/nli`. With it
+there, `audit_draft` also asks, for each cited sentence (up to 120 a draft), whether a cited chunk
+entails it (`nli.py`). The model reads the whole chunk and each run of up to three of its sentences,
+and the best of them counts, since it was trained on short premises. A citation is flagged below an
+entailment of 0.5, with a `verdict`: `contradicted` when some part of the chunk contradicts the
+sentence, otherwise `not supported`. The report then has `support_checked`, `unsupported_citations`
+(the first 12) and `unsupported_count`, and a flagged citation makes the draft not `clean`. Without
+the model, the report is as before.
+
+It is a score, not a proof. On `evals/citations` (72 labelled citations over the retrieval notes)
+it flags all 37 unsupported ones and passes 31 of 35 supported ones. The four it gets wrong need
+arithmetic (a ratio said the other way round) or a subject from the sentence before ("a cold one").
+`contradicted` is a hint: it also fires on some citations of an unrelated chunk.
