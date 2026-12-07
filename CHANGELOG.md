@@ -8,6 +8,13 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- Search by meaning in the writing auditor (L3), optional. `python aegis.py models auditor` downloads
+  a pinned embedding model (bge-small-en-v1.5, 133 MB); with it, `aegis.py up` starts Qdrant on the
+  writing network (API key, telemetry off, no route out), and `search` fuses BM25 with vector search,
+  each hit saying how it was found. On `evals/retrieval` the right note is in the top five for 97% of
+  questions, against 50% by keywords alone. Without the model nothing changes. The writing auditor's
+  image moves to Python 3.14, the newest onnxruntime supports, and the release publishes a `qdrant`
+  image. The breaker's embedding similarity is built and tested, not wired in.
 - `aegis.py acp` runs OpenCode's Agent Client Protocol server with the Aegis config, plugins and token,
   for IDEs that start their agent as a command. The guide says how to set it up. `evals/acp.py` drives
   it as an IDE would and checks, on 2.4.4, that a paused chat resumes on the user's message or answer

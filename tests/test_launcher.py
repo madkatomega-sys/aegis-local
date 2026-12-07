@@ -1,4 +1,5 @@
 import json
+import re
 import subprocess
 import sys
 import time
@@ -648,3 +649,83 @@ def test_deciding_on_an_expired_call_says_why(monkeypatch, capsys):
     with pytest.raises(SystemExit):
         aegis._admin("/admin/approvals/abc12345/approve", method="POST")
     assert "abc12345 expired: the chat's connection closed" in capsys.readouterr().err
+
+
+# -- the writing auditor's vector store ------------------------------------------------------
+
+
+def test_qdrant_is_isolated_like_a_sandbox(repo_root):
+    import yaml
+
+    compose = yaml.safe_load((repo_root / "docker-compose.yml").read_text(encoding="utf-8"))
+    qdrant = compose["services"]["qdrant"]
+    assert qdrant["profiles"] == ["embeddings"]  # off unless aegis.py turns it on
+    assert qdrant["networks"] == ["sandbox-writing"] and "ports" not in qdrant
+    assert compose["networks"]["sandbox-writing"]["internal"] is True
+    assert qdrant["read_only"] is True and qdrant["cap_drop"] == ["ALL"]
+    env = qdrant["environment"]
+    assert env["QDRANT__SERVICE__API_KEY"] == "${AEGIS_QDRANT_KEY:-}"
+    assert env["QDRANT__TELEMETRY_DISABLED"] == "true" and env["QDRANT__SERVICE__ENABLE_STATIC_CONTENT"] == "false"
+    dockerfile = (repo_root / "services" / "qdrant" / "Dockerfile").read_text(encoding="utf-8")
+    base = next(line for line in dockerfile.splitlines() if line.startswith("FROM "))
+    assert re.fullmatch(r"FROM qdrant/qdrant:v[\d.]+@sha256:[0-9a-f]{64}", base)  # pinned by digest
+    assert "\nUSER 10001\n" in dockerfile  # not the upstream image's root
+
+
+def test_the_auditor_reads_its_models_and_nothing_else_new(repo_root):
+    import yaml
+
+    auditor = yaml.safe_load((repo_root / "docker-compose.yml").read_text(encoding="utf-8"))["services"][
+        "writing-auditor"
+    ]
+    assert "./models/auditor:/models:ro" in auditor["volumes"]
+    assert auditor["networks"] == ["sandbox-writing"]
+    assert auditor["environment"]["AEGIS_QDRANT_URL"] == "http://qdrant:6333"
+
+
+@pytest.fixture
+def fake_up(monkeypatch, tmp_path):
+    """`up --no-inference` with compose recorded instead of run, and state in tmp_path."""
+    calls = []
+    monkeypatch.setattr(aegis, "STATE", tmp_path / ".aegis")
+    monkeypatch.setattr(aegis, "TOKENS", tmp_path / ".aegis" / "tokens.env")
+    monkeypatch.setattr(aegis, "IMAGES", tmp_path / ".aegis" / "images.env")
+    monkeypatch.setattr(aegis, "AUDITOR_MODELS", tmp_path / "models" / "auditor")
+    monkeypatch.setattr(aegis, "EMBEDDINGS", tmp_path / "models" / "auditor" / "embeddings")
+    monkeypatch.setattr(aegis, "settings", lambda: {})
+    monkeypatch.setattr(aegis, "detect_runtime", lambda cfg: "docker")
+
+    def fake_compose(runtime, *args, env, capture=False, **kwargs):
+        calls.append((args, dict(env)))
+        return subprocess.CompletedProcess(args, 0, "", "")
+
+    monkeypatch.setattr(aegis, "compose", fake_compose)
+    return calls
+
+
+def test_up_leaves_qdrant_off_without_the_model(fake_up, tmp_path):
+    assert aegis.main(["up", "--no-inference", "--no-build"]) == 0
+    up = next(env for args, env in fake_up if args[0] == "up")
+    assert "embeddings" not in up.get("COMPOSE_PROFILES", "") and "AEGIS_QDRANT_KEY" not in up
+    assert any(args[:4] == ("--profile", "embeddings", "rm", "--stop") for args, _ in fake_up)  # stopped if running
+    assert (tmp_path / "models" / "auditor").is_dir()  # the mount's source exists
+
+
+def test_up_starts_qdrant_with_a_kept_key_when_the_model_is_there(fake_up, tmp_path):
+    folder = tmp_path / "models" / "auditor" / "embeddings"
+    folder.mkdir(parents=True)
+    (folder / "model.onnx").write_bytes(b"x")
+    (folder / "model.json").write_text('{"id": "m", "files": ["model.onnx"]}', encoding="utf-8")
+    assert aegis.main(["up", "--no-inference", "--no-build"]) == 0
+    assert aegis.main(["up", "--no-inference", "--no-build"]) == 0
+    ups = [env for args, env in fake_up if args[0] == "up"]
+    assert all("embeddings" in env["COMPOSE_PROFILES"].split(",") for env in ups)
+    assert ups[0]["AEGIS_QDRANT_KEY"] and ups[0]["AEGIS_QDRANT_KEY"] == ups[1]["AEGIS_QDRANT_KEY"]
+    assert aegis.read_env_file(aegis.TOKENS)["AEGIS_QDRANT_KEY"] == ups[0]["AEGIS_QDRANT_KEY"]
+
+
+def test_down_stops_qdrant_too(fake_up, monkeypatch):
+    monkeypatch.setattr(aegis, "stop_tiers", lambda: None)
+    assert aegis.main(["down"]) == 0
+    down = [args for args, _ in fake_up if "down" in args]
+    assert down and "embeddings" in down[0]

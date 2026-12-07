@@ -1,4 +1,5 @@
-FROM python:3.15-slim
+# onnxruntime has no wheels for Python 3.15 yet (1.32.0 stops at 3.14); the other images use 3.15.
+FROM python:3.14-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 
@@ -7,7 +8,7 @@ RUN useradd --uid 10001 --create-home --shell /usr/sbin/nologin aegis \
 WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
-COPY vault.py server.py ./
+COPY vault.py embed.py vectors.py server.py ./
 
 USER 10001
 VOLUME ["/data"]

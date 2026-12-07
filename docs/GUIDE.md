@@ -139,11 +139,18 @@ Files already there are hash-checked, not downloaded again. `--tier0` and `--tie
 model from the catalog (`python aegis.py models list` shows them all, and which were measured).
 `--only tier0` (or `tier1`) fetches and sets just that tier's file. `--max-gb N` refuses, before
 downloading anything, if the files still missing add up to more than `N` GB.
-`python aegis.py models verify` re-checks the files `.env` points at.
+`python aegis.py models verify` re-checks the files `.env` points at, and the auditor's model if
+there is one.
+
+**Optional: search your notes by meaning.** `python aegis.py models auditor` downloads a small
+embedding model (133 MB) for the writing auditor, checked the same way, into `models/auditor/`.
+With it there, `python aegis.py up` also starts Qdrant on the writing sandbox's network, and the
+auditor's `search` finds notes that say the same thing in other words. Without it, search is by
+keywords only, as before. Delete `models/auditor/embeddings` to turn it off again.
 
 `config/models.toml` pins every file by repository, name, size and SHA-256, so a file that changes
 upstream is refused rather than run. Read each model's license before you use it; all the files
-in the catalog today are Apache-2.0.
+in the catalog today are Apache-2.0, except the auditor's embedding model, which is MIT.
 
 ### By hand
 

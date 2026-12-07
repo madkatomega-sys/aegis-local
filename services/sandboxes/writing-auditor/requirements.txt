@@ -1,1 +1,5 @@
 mcp>=2.3.0,<3
+# Search by meaning: used only when an embedding model is mounted at /models/embeddings.
+onnxruntime>=1.32.0,<2
+tokenizers>=0.23.3,<1
+numpy>=2.5.5,<3

@@ -149,17 +149,50 @@ services:
     environment:
       AEGIS_VAULT: /vault
       AEGIS_INDEX: /data/index.sqlite
+      # Search by meaning, when `aegis.py models auditor` has put an embedding model in /models.
+      AEGIS_EMBEDDINGS: /models/embeddings
+      AEGIS_QDRANT_URL: http://qdrant:6333
+      AEGIS_QDRANT_KEY: ${AEGIS_QDRANT_KEY:-}
       HOME: /tmp
     volumes:
       - ${AEGIS_VAULT_PATH:-./vault-example}:/vault:ro
       - writing-index:/data
+      - ./models/auditor:/models:ro
     tmpfs:
       - /tmp:size=128m
     networks: [sandbox-writing]
-    mem_limit: 1g
+    mem_limit: 2g
     cpus: 1
     pids_limit: 64
     healthcheck: *healthcheck
+
+  # The writing auditor's vector store. Off unless the embedding model is installed (aegis.py then
+  # turns the profile on). It is on the writing network only, which has no route out, and answers
+  # only requests that carry its API key.
+  qdrant:
+    <<: *hardening
+    profiles: [embeddings]
+    build: ./services/qdrant
+    image: ${AEGIS_REGISTRY:-aegis-local}/qdrant:${AEGIS_VERSION:-dev}
+    environment:
+      QDRANT__SERVICE__API_KEY: ${AEGIS_QDRANT_KEY:-}
+      QDRANT__SERVICE__ENABLE_STATIC_CONTENT: "false"
+      QDRANT__TELEMETRY_DISABLED: "true"
+      QDRANT_INIT_FILE_PATH: /qdrant/storage/.qdrant-initialized
+    volumes:
+      - qdrant-data:/qdrant/storage
+    tmpfs:
+      - /qdrant/snapshots:size=64m,uid=10001,gid=10001,mode=0700
+      - /tmp:size=64m
+    networks: [sandbox-writing]
+    mem_limit: 1g
+    cpus: 1
+    pids_limit: 128
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/6333 && printf 'GET /readyz HTTP/1.0\r\n\r\n' >&3 && grep -q ' 200 ' <&3"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
 
   # Off unless AEGIS_WEB_ENABLED=true (aegis.py then turns the profile on). The reader parses pages
   # and has no route out; its gateway has one, connects only to the listed hosts on public
@@ -230,3 +263,4 @@ volumes:
   pip-cache: {}
   guard-data: {}
   writing-index: {}
+  qdrant-data: {}

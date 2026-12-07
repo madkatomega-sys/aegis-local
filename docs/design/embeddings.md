@@ -1,7 +1,7 @@
 # Where embeddings run
 
 Status: **decided** by the maintainer: the models run in the writing auditor with ONNX Runtime
-(option A), and vectors go in Qdrant.
+(option A), and vectors go in Qdrant. **Built** in L3; what it measured is below.
 
 Two items in the 0.5 plan need a model that turns text into numbers
 ([PLAN §9](../PLAN.md#the-plan-for-05-grounded-answers-and-a-second-backend)):
@@ -122,6 +122,37 @@ tests it on reworded repeats; it stays off by default. Whether to turn it on is 
 the ledger: if trips show loops that difflib missed, the guard gets the function, called through
 the connection it already has to the auditor, with that tool hidden from the model's list.
 
+**Measured in L3** (bge-small-en-v1.5 on the canonical arguments of three-call chains,
+`tests/test_breaker.py`): reworded repeats of the same request score 0.92 to 0.98 by embeddings and
+0.64 to 0.93 by difflib; calls for different things score 0.67 to 0.73 by embeddings. One reworded
+step scored 0.919, so an embedding threshold must sit at about 0.90, not difflib's 0.92. At 0.90,
+embeddings catch every reworded chain in the tests that difflib misses, and leave the different
+requests alone.
+
+## Search, as measured in L3
+
+Speed: 151 chunks a second on one CPU thread, so a 2,000-chunk vault embeds in about 13 seconds
+on first start, and after that only new or changed chunks are embedded.
+
+Recall, on `evals/retrieval` (20 short notes, 40 questions; half use the note's words, half ask
+in other words), run in the auditor's image with no network:
+
+| Search | Questions | Right note first | In the top five | MRR |
+|---|---|---|---|---|
+| Keywords | note's words | 1.00 | 1.00 | 1.00 |
+| Keywords | other words | 0.00 | 0.00 | 0.00 |
+| Hybrid | note's words | 1.00 | 1.00 | 1.00 |
+| Hybrid | other words | 0.50 | 0.95 | 0.68 |
+
+Two things came out of measuring. First, common words in the query (`my`, `the`, `won't`) made the
+keyword ranking noise, and fusion gave the noise an equal vote: hybrid first-place was 0.30 for
+questions in other words until those words stopped counting. Second, the search by meaning alone
+puts the right note first for 0.90 of those questions; fusion lowers that to 0.50, because a
+single shared word (a note that says "monthly" for a question about monthly finances) ties with
+the meaning ranking's first place. Weighting the meaning ranking higher would fix these 40
+questions, but they were written for this eval; it stays at plain RRF until real use says
+otherwise.
+
 ## Decision
 
 **A, with Qdrant.** ONNX Runtime in the writing auditor keeps the sandbox exactly as isolated as
@@ -131,8 +162,8 @@ network, with the sync and isolation tests above.
 
 ## What this does not decide
 
-- Measured speed. L3 times search at 20,000, 100,000 and 500,000 chunks, so the numbers in
-  this file are measured, not assumed.
-- The chunk size for embeddings (the auditor's chunks are up to 1,500 characters; bge-small
-  reads 512 tokens, so long chunks are cut or split). L3 measures this on its test notes.
+- Search speed at 20,000 to 500,000 chunks. L3 measured embedding speed (above), not search over
+  large collections.
+- The chunk size for embeddings. The auditor's chunks are up to 1,500 characters, and bge-small
+  reads 512 tokens, so the end of a very long chunk is cut off; the test notes didn't reach that.
 - The NLI threshold for "unsupported". L4 sets it from its labelled set.

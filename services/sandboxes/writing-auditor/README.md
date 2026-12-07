@@ -9,11 +9,34 @@ changes.
 
 | Tool | What it does |
 |---|---|
-| `index_vault` | Rebuild the SQLite FTS5 index |
-| `search` | BM25 full-text search; returns chunk IDs |
+| `index_vault` | Rebuild the SQLite FTS5 index, and bring the vectors up to date when search by meaning is on |
+| `search` | BM25 full-text search, fused with search by meaning when it is on; returns chunk IDs |
 | `get_chunk` | Full chunk text, URI, and hash |
 | `verify_quote` | Exact quote check after whitespace and quote-mark normalization |
 | `audit_draft` | Sentences with no `[@chunk_id]` citation, and citations to chunks that don't exist |
 
-No model is involved in any check. Planned (later milestones): Qdrant hybrid search and an
+No model is involved in any check: a model only helps find chunks. Planned (a later milestone): an
 optional NLI model that scores whether a cited chunk actually supports the sentence citing it.
+
+## Search by meaning (optional)
+
+`python aegis.py models auditor` downloads an embedding model (bge-small-en-v1.5, 133 MB, MIT),
+pinned by revision, size and SHA-256 in `config/models.toml`, into `models/auditor/embeddings`.
+With it there, `aegis.py up` also starts Qdrant, and `search` ranks chunks two ways, by keywords
+(BM25) and by meaning (cosine similarity of embeddings), and fuses the two rankings (reciprocal
+rank fusion, k = 60). Each hit says how it was found: `keyword`, `meaning` or `both`. Without
+the model, nothing changes: no Qdrant, keyword search only, and hits carry no `match` field.
+
+- **The model** runs here with ONNX Runtime on the CPU (`embed.py`), from the downloaded files
+  only; ONNX Runtime's telemetry is turned off. That is why this image is on Python 3.14:
+  onnxruntime has no wheels for 3.15 yet.
+- **The vectors** go in Qdrant (`vectors.py`, over its REST API with the standard library). It is
+  on the writing network only, needs an API key that the launcher generates and keeps in
+  `.aegis/tokens.env`, and has telemetry off. SQLite stays the source of truth: each vector carries
+  its chunk's ID and hash, so the auditor embeds what is new or changed, deletes what is gone, and
+  rebuilds a lost store rather than restoring it. Each model gets its own collection.
+- **If Qdrant fails**, search falls back to keywords and `/healthz` says why in `vectors`.
+
+Common words (`the`, `my`, `how`...) don't count in the keyword ranking unless the query has
+nothing else; otherwise a note matching only "my" would outvote the search by meaning.
+`evals/retrieval/run.py` measures recall on a fixed vault, by keywords alone and hybrid.
