@@ -1,5 +1,5 @@
 # onnxruntime has no wheels for Python 3.15 yet (1.32.0 stops at 3.14); the other images use 3.15.
-FROM python:3.14-slim
+FROM python:3.15-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 
