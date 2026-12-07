@@ -17,13 +17,16 @@ What this can't catch: text the model reworded, split into short pieces, encoded
 influence without copying ("delete the backups" becoming `delete(path="backups")`). The design doc
 lists these; they are why the rule that uses this is opt-in.
 
-Only hashes and identifiers are kept, in memory, with the session; nothing here is written to disk.
+Only hashes are kept, identifiers too, so no untrusted text is held here. A tagged chat's fingerprints
+are saved with its state (chatstore.py), as those hashes.
 """
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import re
+import struct
 import unicodedata
 from collections.abc import Iterator
 from dataclasses import dataclass, field
@@ -57,6 +60,28 @@ def words(text: str) -> list[str]:
 
 def _hash(run: tuple[str, ...]) -> int:
     return int.from_bytes(hashlib.blake2b(" ".join(run).encode(), digest_size=8).digest(), "big")
+
+
+def _identifier_hash(identifier: str) -> int:
+    return int.from_bytes(hashlib.blake2b(identifier.encode(), digest_size=8, person=b"aegis-id").digest(), "big")
+
+
+def _pack(table: dict[int, str]) -> dict[str, str]:
+    """source -> its hashes, packed as base64 of big-endian 64-bit integers."""
+    grouped: dict[str, list[int]] = {}
+    for value, source in table.items():
+        grouped.setdefault(source, []).append(value)
+    return {s: base64.b64encode(struct.pack(f">{len(v)}Q", *v)).decode() for s, v in grouped.items()}
+
+
+def _unpack(packed: dict[str, str]) -> dict[int, str]:
+    table: dict[int, str] = {}
+    for source, data in packed.items():
+        raw = base64.b64decode(data, validate=True)
+        if len(raw) % 8:
+            raise ValueError("a packed hash list isn't a whole number of hashes")
+        table.update(dict.fromkeys(struct.unpack(f">{len(raw) // 8}Q", raw), source))
+    return table
 
 
 def shingles(text: str) -> Iterator[int]:
@@ -112,7 +137,7 @@ class Fingerprints:
 
     max_shingles: int = MAX_SHINGLES
     shingle_sources: dict[int, str] = field(default_factory=dict)
-    identifier_sources: dict[str, str] = field(default_factory=dict)
+    identifier_sources: dict[int, str] = field(default_factory=dict)  # keyed by the identifier's hash
     incomplete: bool = False  # past the limit, or a result that couldn't be read as text
 
     def add(self, text: str, source: str) -> None:
@@ -124,7 +149,29 @@ class Fingerprints:
                 break
             self.shingle_sources[shingle] = source
         for ident in identifiers(text):
-            self.identifier_sources.setdefault(ident, source)
+            self.identifier_sources.setdefault(_identifier_hash(ident), source)
+
+    def size(self) -> tuple[int, int, bool]:
+        """Changes whenever something is added: what the chat store checks before writing them again."""
+        return len(self.shingle_sources), len(self.identifier_sources), self.incomplete
+
+    def dump(self) -> dict[str, Any]:
+        return {
+            "shingles": _pack(self.shingle_sources),
+            "identifiers": _pack(self.identifier_sources),
+            "incomplete": self.incomplete,
+        }
+
+    @classmethod
+    def load(cls, data: dict[str, Any]) -> Fingerprints:
+        """From dump(). Raises ValueError (or TypeError, KeyError) on anything malformed."""
+        if not isinstance(data.get("incomplete"), bool):
+            raise ValueError("fingerprints: 'incomplete' must be true or false")
+        return cls(
+            shingle_sources=_unpack(data["shingles"]),
+            identifier_sources=_unpack(data["identifiers"]),
+            incomplete=data["incomplete"],
+        )
 
     def add_values(self, value: Any, source: str) -> None:
         """Every string inside a structure (an extraction the model was shown), each on its own."""
@@ -133,7 +180,8 @@ class Fingerprints:
 
     def sources_in(self, text: str) -> set[str]:
         found = {self.shingle_sources[s] for s in shingles(text) if s in self.shingle_sources}
-        found |= {self.identifier_sources[i] for i in identifiers(text) if i in self.identifier_sources}
+        hashed = (_identifier_hash(i) for i in identifiers(text))
+        found |= {self.identifier_sources[h] for h in hashed if h in self.identifier_sources}
         return found
 
     def carried_by(self, arguments: dict[str, Any]) -> dict[str, list[str]]:

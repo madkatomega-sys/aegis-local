@@ -114,6 +114,7 @@ services:
       AEGIS_SERVERS: /config/mcp-servers.yaml
       AEGIS_ROUTER_URL: http://model-router:8000/v1
       AEGIS_LEDGER: /data/ledger.sqlite
+      AEGIS_CHATS: /data/chats.sqlite  # each chat's taint and breaker, kept across restarts
       # The guard refuses to start without both tokens. aegis.py generates them.
       AEGIS_CLIENT_TOKEN: ${AEGIS_CLIENT_TOKEN:-}
       AEGIS_ADMIN_TOKEN: ${AEGIS_ADMIN_TOKEN:-}

@@ -377,6 +377,11 @@ without copying it.
   the Aegis chat plugin, which `python aegis.py opencode` and `python aegis.py acp` load. A call you approve with `python aegis.py approve` runs even while its chat is paused.
 - **Other clients have no chat plugin.** Their whole connection shares one breaker, and
   `python aegis.py reset <session>` (the ID is in `python aegis.py status`) resumes it.
+- **A chat keeps its state across restarts.** `python aegis.py down` and `up`, or restarting
+  OpenCode, leave a chat as it was: still marked as having read untrusted content, still paused
+  if it was. The guard keeps this in its data volume, for chats changed in the last 30 days
+  (`sessions.keep_days` in `config/policy.yaml`; 0 keeps nothing). It needs the chat plugin;
+  a connection without it starts afresh.
 
 The terminal interface works the same way: `python aegis.py opencode ../my-project`. The launcher
 gives it a server of its own (`--standalone`), so it doesn't attach to a background service started

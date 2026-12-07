@@ -131,6 +131,13 @@ All notable changes to this project are recorded here. The format follows
 
 ### Fixed
 
+- A chat's guard state survives a restart (V6). `down` and `up`, or a restart of OpenCode, used to
+  start every chat untainted, with a fresh breaker. The guard now saves each tagged chat's taint, its
+  fingerprints (as hashes; identifiers are now hashed in memory too) and its breaker in its data
+  volume (`/data/chats.sqlite`), and a chat that reconnects, or is open on two connections, gets the
+  same state. A record that can't be read fails closed, with every taint mark set. Chats unchanged
+  for `sessions.keep_days` (30, in `config/policy.yaml`; 0 saves nothing) are forgotten at start.
+  Held calls still expire on a restart.
 - Control text from Gemma 3, Gemma 4 and Qwen3.5 is broken apart, by the router in everything a tier
   is sent and by the guard in untrusted content (V5). Gemma 4 marks turns and tool calls as `<|turn>`
   and `<turn|>`, open on one side: the router matched neither, and the guard missed `<turn|>`. Gemma 3's `<image_soft_token>`, Qwen3.5's

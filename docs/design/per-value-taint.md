@@ -79,8 +79,9 @@ Arguments are checked one by one, and also all string arguments joined in order,
 split across two arguments is still found.
 
 Limits: at most 200,000 shingles per session. Past that the record is marked incomplete and the
-rule falls back to holding (see above). Fingerprints live in memory with the session and go when
-it ends; the ledger records only which source matched, not the text.
+rule falls back to holding (see above). Fingerprints are hashes, identifiers too. A tagged
+chat's are saved with its state, so they survive a restart; a connection's go when it ends. The
+ledger records only which source matched, not the text.
 
 ## Tests the rule must pass
 
