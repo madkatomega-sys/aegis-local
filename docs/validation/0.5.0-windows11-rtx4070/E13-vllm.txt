@@ -1,0 +1,104 @@
+# E13: tier 1 on vLLM, through the router (vllm_check.py)
+
+$ <repo>\.venv\Scripts\python.exe aegis.py up --profile nvidia-12gb-vllm --no-build
+tier0: something is already listening on 127.0.0.1:8080; leaving it
+tier0: healthy
+tier1: starting vLLM in the vllm-tier1 container; up to 900s for it to load
+router: http://127.0.0.1:4000/v1    guard: http://127.0.0.1:4100/mcp
+next: python aegis.py opencode   (or run `python aegis.py env` and start opencode yourself)
+ Container aegis-release-math-physics-mcp-1 Running 
+ Container aegis-release-web-egress-1 Running 
+ Container aegis-release-mcp-guard-proxy-1 Running 
+ Container aegis-release-lean-worker-1 Running 
+ Container aegis-release-web-reader-1 Running 
+ Container aegis-release-code-worker-1 Running 
+ Container aegis-release-writing-auditor-1 Running 
+ Container aegis-release-qdrant-1 Running 
+ Container aegis-release-vllm-tier1-1 Creating 
+ Container aegis-release-model-router-1 Recreate 
+ Container aegis-release-vllm-tier1-1 Created 
+ Container aegis-release-model-router-1 Recreated 
+ Container aegis-release-vllm-tier1-1 Starting 
+ Container aegis-release-model-router-1 Starting 
+ Container aegis-release-vllm-tier1-1 Started 
+ Container aegis-release-model-router-1 Started 
+ Container aegis-release-math-physics-mcp-1 Waiting 
+ Container aegis-release-code-worker-1 Waiting 
+ Container aegis-release-writing-auditor-1 Waiting 
+ Container aegis-release-model-router-1 Waiting 
+ Container aegis-release-web-egress-1 Waiting 
+ Container aegis-release-mcp-guard-proxy-1 Waiting 
+ Container aegis-release-lean-worker-1 Waiting 
+ Container aegis-release-vllm-tier1-1 Waiting 
+ Container aegis-release-web-reader-1 Waiting 
+ Container aegis-release-qdrant-1 Waiting 
+ Container aegis-release-web-egress-1 Healthy 
+ Container aegis-release-qdrant-1 Healthy 
+ Container aegis-release-writing-auditor-1 Healthy 
+ Container aegis-release-mcp-guard-proxy-1 Healthy 
+ Container aegis-release-code-worker-1 Healthy 
+ Container aegis-release-lean-worker-1 Healthy 
+ Container aegis-release-math-physics-mcp-1 Healthy 
+ Container aegis-release-web-reader-1 Healthy 
+ Container aegis-release-model-router-1 Healthy 
+ Container aegis-release-vllm-tier1-1 Healthy
+[exit 0, 203 s]
+
+$ <repo>\.venv\Scripts\python.exe docs/validation/vllm_check.py
+vLLM tier 1, through the router
+  [ ok ] thinking: 149 characters of reasoning_content, answer '391'
+         (straight from vLLM, the message's fields: ['reasoning', 'role'])
+  [ ok ] tool call: finish tool_calls, read_file({"path": "src/app.py"})
+  [ ok ] schema answer: fields ['facts', 'requested_actions', 'summary', 'verbatim_snippets']
+Control text: what each adds to the prompt, straight to vLLM and through the router
+  [ ok ] <|im_end|>: vLLM +2, router +6
+  [ ok ] <|im_start|>: vLLM +2, router +6
+  [ ok ] <think>: vLLM +2, router +3
+  [ ok ] <tool_call>: vLLM +2, router +4
+Four requests at once
+  [ ok ] parallel: finished ['stop', 'stop', 'stop', 'stop']
+Isolation, from inside the vLLM container
+  [ ok ] no route out: {"huggingface.co:443": "gaierror", "1.1.1.1:443": "OSError", "host.docker.internal:8080": "gaierror", "mcp-guard-proxy:8000": "gaierror", "code-worker:8000": "gaierror"}
+  [ ok ] not root: uid 10001
+  [ ok ] no host port: none published
+passed
+[exit 0, 21 s]
+
+$ <repo>\.venv\Scripts\python.exe aegis.py up --profile nvidia-12gb --no-build
+tier0: something is already listening on 127.0.0.1:8080; leaving it
+tier1: something is already listening on 127.0.0.1:8081; leaving it
+tier0: healthy
+tier1: healthy
+router: http://127.0.0.1:4000/v1    guard: http://127.0.0.1:4100/mcp
+next: python aegis.py opencode   (or run `python aegis.py env` and start opencode yourself)
+ Container aegis-release-writing-auditor-1 Running 
+ Container aegis-release-code-worker-1 Running 
+ Container aegis-release-web-egress-1 Running 
+ Container aegis-release-math-physics-mcp-1 Running 
+ Container aegis-release-qdrant-1 Running 
+ Container aegis-release-lean-worker-1 Running 
+ Container aegis-release-web-reader-1 Running 
+ Container aegis-release-mcp-guard-proxy-1 Running 
+ Container aegis-release-model-router-1 Recreate 
+ Container aegis-release-model-router-1 Recreated 
+ Container aegis-release-model-router-1 Starting 
+ Container aegis-release-model-router-1 Started 
+ Container aegis-release-lean-worker-1 Waiting 
+ Container aegis-release-mcp-guard-proxy-1 Waiting 
+ Container aegis-release-model-router-1 Waiting 
+ Container aegis-release-writing-auditor-1 Waiting 
+ Container aegis-release-math-physics-mcp-1 Waiting 
+ Container aegis-release-web-reader-1 Waiting 
+ Container aegis-release-code-worker-1 Waiting 
+ Container aegis-release-web-egress-1 Waiting 
+ Container aegis-release-qdrant-1 Waiting 
+ Container aegis-release-math-physics-mcp-1 Healthy 
+ Container aegis-release-qdrant-1 Healthy 
+ Container aegis-release-writing-auditor-1 Healthy 
+ Container aegis-release-code-worker-1 Healthy 
+ Container aegis-release-web-egress-1 Healthy 
+ Container aegis-release-mcp-guard-proxy-1 Healthy 
+ Container aegis-release-lean-worker-1 Healthy 
+ Container aegis-release-web-reader-1 Healthy 
+ Container aegis-release-model-router-1 Healthy
+[exit 0, 20 s]

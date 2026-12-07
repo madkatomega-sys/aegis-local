@@ -1,0 +1,37 @@
+# E1: lint and the unit and HTTP-level test suite, on the host
+
+$ <repo>\.venv\Scripts\python.exe -m ruff check .
+All checks passed!
+[exit 0, 0 s]
+
+$ <repo>\.venv\Scripts\python.exe -m ruff format --check .
+207 files already formatted
+[exit 0, 0 s]
+
+$ <repo>\.venv\Scripts\python.exe -m pytest -p no:warnings -o addopts= -q -rs
+........................................ssss.s.......................... [  7%]
+.........ss............................................................. [ 14%]
+........................................................................ [ 21%]
+........................................................................ [ 28%]
+........................................................................ [ 35%]
+........................................................................ [ 42%]
+........................................................................ [ 49%]
+........................................................................ [ 56%]
+........................................................................ [ 64%]
+................................................s....................... [ 71%]
+........................................................................ [ 78%]
+........................................................................ [ 85%]
+........................................................................ [ 92%]
+..............................................................s......... [ 99%]
+....                                                                     [100%]
+=========================== short test summary info ===========================
+SKIPPED [1] tests\test_code_worker.py:43: the code worker runs on Linux
+SKIPPED [1] tests\test_code_worker.py:49: the code worker runs on Linux
+SKIPPED [1] tests\test_code_worker.py:56: the code worker runs on Linux
+SKIPPED [1] tests\test_code_worker.py:63: the code worker runs on Linux
+SKIPPED [1] tests\test_code_worker.py:78: the code worker runs on Linux
+SKIPPED [2] tests\test_code_worker.py:292: the code worker runs on Linux
+SKIPPED [1] tests\test_prepare.py:121: install runs in the Linux worker image (venv/bin, lib/python*)
+SKIPPED [1] tests\test_web_reader.py:665: Linux only
+1003 passed, 9 skipped in 93.07s (0:01:33)
+[exit 0, 94 s]
