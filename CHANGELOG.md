@@ -6,6 +6,8 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-07
+
 ### Added
 
 - `docs/validation/desktop_check.py`: a check of the OpenCode desktop app's bundled CLI, run the way
@@ -530,7 +532,8 @@ Found by the hardware validation on Windows 11 with an RTX 4070 (see
   container bridge (Linux).
 - The guard and its admin API require separate tokens that sandboxes never receive.
 
-[Unreleased]: https://github.com/madkatomega-sys/aegis-local/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/madkatomega-sys/aegis-local/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/madkatomega-sys/aegis-local/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/madkatomega-sys/aegis-local/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/madkatomega-sys/aegis-local/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/madkatomega-sys/aegis-local/compare/v0.1.0...v0.2.0
