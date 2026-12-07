@@ -537,8 +537,13 @@ Sizes: S is up to half a day, M one to two days, L more than two days.
   read-only. Checked live through the guard: core proofs in 0.2 s, Mathlib proofs in about 4 s (16 s
   for the first, while its files are read in). The CI smoke test runs the worker and checks its
   isolation; the release check's E12 runs its proofs offline.
-- **L1's design doc is written:** [per-value taint](design/per-value-taint.md), an opt-in `when_carrying`
-  approval mode, with what it misses.
+- **L1 is done:** [per-value taint](design/per-value-taint.md), an opt-in `when_carrying` approval
+  mode. The guard fingerprints every untrusted result and error, and what the extractor reported
+  (8-word runs and exact identifiers), and holds a call on such a tool only when an argument carries
+  them, or the record is incomplete. Every hold now says which arguments carry untrusted text
+  (`aegis.py pending`, the ledger). The design's cases are tests, misses included; the scripted
+  injection's own patch copies nothing and goes through under `when_carrying`, which is why it stays
+  opt-in. Checked live through the guard.
 
 If 0.5 runs long, L1 and L5 move to 0.6. They are the largest and most open-ended, and nothing
 else depends on them.

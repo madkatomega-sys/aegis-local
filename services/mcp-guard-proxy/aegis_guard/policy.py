@@ -12,6 +12,8 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
 
+from aegis_guard.fingerprint import JOINED, Fingerprints
+
 
 class Action(StrEnum):
     ALLOW = "allow"
@@ -22,12 +24,15 @@ class Action(StrEnum):
 class Approval(StrEnum):
     ALWAYS = "always"
     WHEN_TAINTED = "when_tainted"
+    # Mutating tools, opt-in: in a tainted session, only when the arguments carry untrusted text
+    # (fingerprint.py). It misses influence without copying; see docs/design/per-value-taint.md.
+    WHEN_CARRYING = "when_carrying"
     NEVER = "never"
     WHEN_PRIVATE = "when_private"  # outbound tools: after the session read the user's data
     WHEN_EXPOSED = "when_exposed"  # outbound tools: after it read both the user's data and untrusted content
 
 
-MUTATING_APPROVALS = {Approval.ALWAYS, Approval.WHEN_TAINTED, Approval.NEVER}
+MUTATING_APPROVALS = {Approval.ALWAYS, Approval.WHEN_TAINTED, Approval.WHEN_CARRYING, Approval.NEVER}
 OUTBOUND_APPROVALS = {Approval.ALWAYS, Approval.WHEN_PRIVATE, Approval.WHEN_EXPOSED, Approval.NEVER}
 
 
@@ -56,6 +61,7 @@ class Decision:
     action: Action
     reason: str
     rule: str | None = None
+    carrying: dict[str, list[str]] = field(default_factory=dict)  # argument -> untrusted sources it carries
 
 
 @dataclass
@@ -66,10 +72,21 @@ class SessionTaint:
     sources: set[str] = field(default_factory=set)
     private: bool = False  # the session has read the user's own data
     isolated: bool = False  # the session has used a tool that keeps private data out
+    fingerprints: Fingerprints = field(default_factory=Fingerprints)  # of the untrusted text it received
 
     def mark(self, source: str) -> None:
         self.tainted = True
         self.sources.add(source)
+
+    def record(self, source: str, text: str) -> None:
+        """Untrusted text this session received (or was shown in its place): mark, and fingerprint it."""
+        self.mark(source)
+        self.fingerprints.add(text, source)
+
+    def unreadable(self, source: str) -> None:
+        """An untrusted result that couldn't be read as text: what it carried is unknown."""
+        self.mark(source)
+        self.fingerprints.incomplete = True
 
 
 @dataclass(frozen=True)
@@ -115,9 +132,12 @@ class Policy:
         on_failure = str(taint.get("on_extractor_failure", "deny"))
         if on_failure not in {"deny", "raw_with_warning"}:
             raise ValueError(f"unknown on_extractor_failure: {on_failure}")
+        default = Approval(approvals.get("default_for_mutating", "when_tainted"))
+        if default not in {Approval.ALWAYS, Approval.WHEN_TAINTED, Approval.NEVER}:
+            raise ValueError(f"default_for_mutating can't be {default}: set when_carrying on a tool rule instead")
         return cls(
             rules=tuple(rules),
-            default_for_mutating=Approval(approvals.get("default_for_mutating", "when_tainted")),
+            default_for_mutating=default,
             taint=TaintConfig(
                 quarantine=bool(taint.get("quarantine", True)),
                 extractor_alias=str(taint.get("extractor_alias", "aegis-extractor")),
@@ -138,7 +158,16 @@ class Policy:
         rule = self.rule_for(tool)
         return rule is not None and not rule.deny
 
-    def decide(self, tool: str, session: SessionTaint) -> Decision:
+    def decide(self, tool: str, session: SessionTaint, arguments: dict[str, Any] | None = None) -> Decision:
+        decision = self._decide(tool, session, arguments or {})
+        if decision.action is Action.HOLD and not decision.carrying and session.tainted:
+            # Whatever the mode, a held call says which of its arguments carry untrusted text.
+            carrying = session.fingerprints.carried_by(arguments or {})
+            if carrying:
+                return Decision(decision.action, decision.reason, decision.rule, carrying)
+        return decision
+
+    def _decide(self, tool: str, session: SessionTaint, arguments: dict[str, Any]) -> Decision:
         rule = self.rule_for(tool)
         if rule is None:
             return Decision(Action.DENY, f"no policy rule matches {tool}")
@@ -160,6 +189,25 @@ class Policy:
                 Action.HOLD,
                 f"{tool} changes state and this session has read untrusted content from: {sources}",
                 rule.match,
+            )
+        if approval is Approval.WHEN_CARRYING and session.tainted:
+            sources = ", ".join(sorted(session.sources)) or "unknown"
+            if session.fingerprints.incomplete:
+                return Decision(
+                    Action.HOLD,
+                    f"{tool} changes state, and this session's record of the untrusted content it read "
+                    f"(from: {sources}) is incomplete, so its arguments can't be cleared",
+                    rule.match,
+                )
+            carrying = session.fingerprints.carried_by(arguments)
+            if carrying:
+                where = "; ".join(
+                    f"{'its arguments together' if arg == JOINED else arg} carry text from {', '.join(found)}"
+                    for arg, found in carrying.items()
+                )
+                return Decision(Action.HOLD, f"{tool} changes state and {where}", rule.match, carrying)
+            return Decision(
+                Action.ALLOW, "mutating tool whose arguments carry no untrusted text (when_carrying)", rule.match
             )
         return Decision(Action.ALLOW, "mutating tool allowed in an untainted session", rule.match)
 

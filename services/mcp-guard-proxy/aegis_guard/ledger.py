@@ -19,7 +19,7 @@ import threading
 import time
 import uuid
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -48,7 +48,8 @@ CREATE TABLE IF NOT EXISTS approvals (
     reason TEXT NOT NULL,
     taint_sources TEXT NOT NULL,
     status TEXT NOT NULL CHECK (status IN ('pending', 'approved', 'denied', 'consumed', 'expired')),
-    note TEXT
+    note TEXT,
+    carrying TEXT  -- JSON: argument -> the untrusted sources whose text it carries (never the text)
 );
 CREATE INDEX IF NOT EXISTS approvals_lookup ON approvals (session, digest, status);
 """
@@ -65,6 +66,7 @@ class PendingApproval:
     status: str
     created: float
     waiting_seconds: float
+    carrying: dict[str, list[str]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -103,6 +105,9 @@ class Ledger:
             approvals = SCHEMA[SCHEMA.index("CREATE TABLE IF NOT EXISTS approvals") :]
             self._db.executescript("BEGIN;" + MIGRATE_APPROVALS.format(schema=approvals) + "COMMIT;")
         self._db.executescript(SCHEMA)
+        columns = {r[1] for r in self._db.execute("PRAGMA table_info(approvals)")}
+        if "carrying" not in columns:  # ledgers from before per-value taint
+            self._db.execute("ALTER TABLE approvals ADD COLUMN carrying TEXT")
 
     def close(self) -> None:
         self._db.close()
@@ -139,7 +144,15 @@ class Ledger:
             )
 
     def request_approval(
-        self, *, session: str, tool: str, digest: str, arguments: dict[str, Any], reason: str, taint_sources: list[str]
+        self,
+        *,
+        session: str,
+        tool: str,
+        digest: str,
+        arguments: dict[str, Any],
+        reason: str,
+        taint_sources: list[str],
+        carrying: dict[str, list[str]] | None = None,
     ) -> str:
         """Return the id of a pending approval for this call, creating one if needed."""
         with self._lock:
@@ -150,8 +163,9 @@ class Ledger:
                 return row[0]
             approval_id = uuid.uuid4().hex[:8]
             self._db.execute(
-                "INSERT INTO approvals (id, created, session, tool, digest, arguments, reason, taint_sources, status) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending')",
+                "INSERT INTO approvals "
+                "(id, created, session, tool, digest, arguments, reason, taint_sources, status, carrying) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)",
                 (
                     approval_id,
                     time.time(),
@@ -161,6 +175,7 @@ class Ledger:
                     json.dumps(arguments, sort_keys=True),
                     reason,
                     json.dumps(sorted(taint_sources)),
+                    json.dumps(carrying or {}, sort_keys=True),
                 ),
             )
             return approval_id
@@ -224,7 +239,7 @@ class Ledger:
         self.expire_stale()
         with self._lock:
             rows = self._db.execute(
-                "SELECT id, session, tool, arguments, reason, taint_sources, status, created "
+                "SELECT id, session, tool, arguments, reason, taint_sources, status, created, carrying "
                 "FROM approvals WHERE status = 'pending' ORDER BY created"
             ).fetchall()
         now = time.time()
@@ -239,6 +254,7 @@ class Ledger:
                 status=r[6],
                 created=r[7],
                 waiting_seconds=round(max(0.0, now - r[7]), 1),
+                carrying=json.loads(r[8]) if r[8] else {},
             )
             for r in rows
         ]

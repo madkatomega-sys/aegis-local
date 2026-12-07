@@ -31,6 +31,7 @@ triggers. (The sandbox limits the damage such weights could do, but detecting th
 |---|---|---|
 | Malformed or invented tool calls | Grammar/JSON-schema constrained decoding; strict argument validation | `llama-server`, router, guard |
 | Prompt injection leading to an action | Session taint high-water mark; quarantine through the Tier 0 extractor; approvals for mutating tools in tainted sessions | Guard |
+| A change that copies untrusted text, in a chat where changes are otherwise allowed | Opt-in `approval: when_carrying` on a mutating tool: in a tainted chat, the call is held only if an argument shares an 8-word run or an identifier (URL, host, e-mail, path, long number, token) with what untrusted servers returned or the extractor reported, or if that record is incomplete. Every hold, in any mode, says which arguments carry such text. It misses influence without copying, so it is never the default (Known limitations) | Guard (`fingerprint.py`) |
 | A reply that repeats itself without end | The router watches each streamed reply, cuts a loop where it began and asks the model to go on or end; a tool call is passed on only once whole, so one whose arguments loop never reaches a tool | Router (`loops.py`, `streams.py`) |
 | Infinite loops and retry spirals | Canonical call hashing, oscillation detection, near-duplicate failure streaks, a failure-streak limit that workspace edits don't reset, a call budget; a stuck chat pauses until the user's next message | Guard |
 | Destructive commands | Allowlisted commands, no shell, read-only root, `tmpfs` scratch, dropped capabilities, resource limits | Sandbox workers |
@@ -127,6 +128,17 @@ triggers. (The sandbox limits the damage such weights could do, but detecting th
 - **Session-level taint is coarse.** Once a session reads untrusted content, every later mutating
   call in it needs approval, even calls unrelated to that content. This is intentional: it fails
   closed.
+- **`when_carrying` sees copied text, not influence.** On a tool where it is set, a change in a
+  tainted chat goes through unless its arguments carry untrusted text. It misses:
+  1. influence without copying: a page says "delete the tests" and the model writes its own
+     patch that does it (the scripted injection test's own patch goes through this way);
+  2. rewording;
+  3. short fragments, under 8 words and with no identifier, one per call;
+  4. encoding and translation (base64 of an address is not decoded);
+  5. text that left the chat and came back: untrusted text written to a file and read in a new
+     chat reads as trusted.
+  So it suits changes the user often asks for in tainted chats and can undo cheaply (workspace
+  edits, under git); not deleting, pushing or anything outbound. It can't be the default.
 - **The extractor is a model.** Quarantine reduces injection risk; it doesn't remove it. A
   crafted payload could still shape the extracted fields. Approvals are the backstop.
 - **A page can shape its own summary.** In the [injection tests](validation/web-sources-2026-11-30-windows11/README.md), 1 of 8 new

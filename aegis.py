@@ -1132,6 +1132,8 @@ def cmd_pending(args: argparse.Namespace) -> int:
         print(f"    why held: {item['reason']}")
         if item["taint_sources"]:
             print(f"    session read untrusted content from: {', '.join(item['taint_sources'])}")
+        for argument, sources in (item.get("carrying") or {}).items():
+            print(f"    {argument} carries text from: {', '.join(sources)}")
         print("    arguments: " + json.dumps(item["arguments"], indent=2).replace("\n", "\n    "))
     return 0
 
