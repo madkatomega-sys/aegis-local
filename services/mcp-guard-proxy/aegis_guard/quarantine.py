@@ -37,9 +37,12 @@ REMINDER = (
 # Text that a chat template's model reads as control tokens, such as <|im_start|>, which begins a
 # message. llama-server turns it into the real token wherever it appears in a message, so untrusted
 # text could end its own message and start one that claims to be the system's.
+# Gemma 4 also closes its tokens on the right, as in <turn|>. tests/data/control-tokens.json lists each family's.
 _CONTROL = re.compile(
     r"<(?=[|\uff5c])"
-    r"|<(?=/?(?:think|tool_call|tool_response|tools|start_of_turn|end_of_turn|bos|eos|pad|unk|s|assistant|system|user)\s*>)"
+    r"|<(?=[^\s|<>]{1,40}\|>)"
+    r"|<(?=/?(?:think|tool_call|tool_response|tools|start_of_turn|end_of_turn|image_soft_token|bos|eos|pad|unk|mask"
+    r"|s|assistant|system|user|tts_[a-z_]{1,30})\s*>)"
     r"|\[(?=/?(?:INST|SYS|AVAILABLE_TOOLS|TOOL_CALLS|TOOL_RESULTS)\])",
     re.IGNORECASE,
 )

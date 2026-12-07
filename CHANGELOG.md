@@ -131,6 +131,13 @@ All notable changes to this project are recorded here. The format follows
 
 ### Fixed
 
+- Control text from Gemma 3, Gemma 4 and Qwen3.5 is broken apart, by the router in everything a tier
+  is sent and by the guard in untrusted content (V5). Gemma 4 marks turns and tool calls as `<|turn>`
+  and `<turn|>`, open on one side: the router matched neither, and the guard missed `<turn|>`. Gemma 3's `<image_soft_token>`, Qwen3.5's
+  `<tts_…>` tokens, and `<bos>`, `<eos>`, `<pad>`, `<unk>` and `<mask>` in the router weren't
+  matched either. `docs/validation/control_tokens.py` reads each family's special tokens from its
+  model file into `tests/data/control-tokens.json`, and a test checks every one against both
+  filters: Qwen3, Qwen3.5, Gemma 4 from the catalog, and Gemma 3, DeepSeek-R1 and Qwen2.5-Coder.
 - `evals/run.py` resumes after an interrupted run on Windows: it removes the run's leftover Git
   objects, which are read-only.
 - The release notes list every published image. They left out `web-reader`, which 0.4.0 published.

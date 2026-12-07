@@ -150,8 +150,10 @@ triggers. (The sandbox limits the damage such weights could do, but detecting th
 - **A page can shape its own summary.** In the [injection tests](validation/web-sources-2026-11-30-windows11/README.md), 1 of 8 new
   pages dictated it. Facts were kept, and it can't act, but it can mislead.
 - **Chat control text is broken apart by shape.** The router breaks apart text shaped like a control token
-  (`<|…|>`, `<think>`, `<tool_call>`, `[INST]` and the like) in every message and tool description, trusted or not,
-  because llama-server reads it as the real token. A model with control tokens of another shape isn't covered. The
+  (`<|…|>`, `<|…>`, `<…|>`, `<think>`, `<tool_call>`, `[INST]` and the like) in every message and tool description,
+  trusted or not, because llama-server reads it as the real token. Every special token of Qwen3, Qwen3.5 and Gemma 4
+  (the catalog's families), and of Gemma 3, DeepSeek-R1 and Qwen2.5-Coder, is checked by a test, read from the model's
+  own file. A model outside these with control tokens of another shape isn't covered until its tokens are added. The
   model sees such text with a space in it, so a file that contains it on purpose (notes about chat templates, say)
   can come back from an edit with that space.
 - **Web lookups in a fresh chat don't wait for approval.** The guard can't see what you type, so a private detail

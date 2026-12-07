@@ -513,6 +513,11 @@ Sizes: S is up to half a day, M one to two days, L more than two days.
   day, and `pending` shows how long each has waited.
 - **V4 is done:** `docs/validation/release_check.py` runs E0 to E10 and stops on a failed setup step, and
   `.github/scripts/prepare_release.py` won't commit while a check fails. GOVERNANCE.md lists the release steps.
+- **V5 is done:** each family's special tokens are read from its model file
+  (`docs/validation/control_tokens.py`), and a test checks every one against the router's and the guard's
+  filters. Gemma 4's `<|turn>` and `<turn|>`, open on one side, got through the router, and `<turn|>` through
+  the guard too, as did a few named tokens of Gemma 3 and Qwen3.5; they are now broken apart. Qwen3, Qwen3.5 and Gemma 4 from the catalog are covered, and
+  Gemma 3, DeepSeek-R1 and Qwen2.5-Coder besides. The threat model says so.
 - **V1 is built, not yet measured live:** the router pauses a long reply at a sentence end when a phrase
   or a sentence opening has become a habit, and asks the model to go on in other words. Whether essays
   repeat less than in 0.4 is measured by E10 at release.
