@@ -17,8 +17,8 @@ import logging
 import os
 import time
 import uuid
+from collections.abc import Callable
 from contextlib import asynccontextmanager
-from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -30,6 +30,7 @@ from fastapi.responses import JSONResponse
 from aegis_guard import __version__, chat
 from aegis_guard.breaker import BreakerConfig, CycleBreaker
 from aegis_guard.canonical import call_digest, content_digest
+from aegis_guard.chatstore import ChatStore, SessionState
 from aegis_guard.ledger import Ledger
 from aegis_guard.policy import Action, Policy, SessionTaint, Trust
 from aegis_guard.quarantine import (
@@ -48,13 +49,6 @@ log = logging.getLogger("aegis.guard")
 SUPPORTED_PROTOCOLS = ("2025-11-25", "2025-06-18", "2025-03-26")
 
 
-@dataclass
-class SessionState:
-    breaker: CycleBreaker
-    taint: SessionTaint = field(default_factory=SessionTaint)
-    turn: str | None = None  # the user's latest message in a tagged chat, as its tag last said
-
-
 def _read_yaml(path: str) -> dict[str, Any]:
     with Path(path).open("r", encoding="utf-8") as fh:
         return yaml.safe_load(fh) or {}
@@ -66,6 +60,14 @@ def _max_age(raw_policy: dict[str, Any]) -> float | None:
     if isinstance(minutes, bool) or not isinstance(minutes, int | float) or minutes < 0:
         raise ValueError(f"approvals.expire_after_minutes must be a number of minutes, 0 or more, not {minutes!r}")
     return minutes * 60 if minutes else None
+
+
+def _keep_days(raw_policy: dict[str, Any]) -> float:
+    """Days a chat's saved state is kept after its last change, from `sessions.keep_days` (0: not saved)."""
+    days = (raw_policy.get("sessions") or {}).get("keep_days", 30)
+    if isinstance(days, bool) or not isinstance(days, int | float) or days < 0:
+        raise ValueError(f"sessions.keep_days must be a number of days, 0 or more, not {days!r}")
+    return days
 
 
 def _require_token(name: str) -> str:
@@ -85,15 +87,20 @@ async def lifespan(app: FastAPI):
     app.state.breaker_config = BreakerConfig.from_policy(raw_policy)
     app.state.router_url = os.environ.get("AEGIS_ROUTER_URL", "http://model-router:8000/v1").rstrip("/")
     app.state.ledger = Ledger(os.environ.get("AEGIS_LEDGER", "/data/ledger.sqlite"), max_age=_max_age(raw_policy))
-    # Sessions live in memory, so no chat from before this start can make its held call again.
+    # Held calls belong to connections, which don't outlive the guard: none from before this start can be made.
     app.state.ledger.expire(note="the guard restarted, and the chat that asked is gone", before=time.time())
     app.state.http = httpx.AsyncClient(timeout=httpx.Timeout(connect=5.0, read=300.0, write=30.0, pool=5.0))
     app.state.upstreams = {spec.name: UpstreamClient(spec, app.state.http) for spec in ServerSpec.load_all(raw_servers)}
     app.state.sessions: dict[str, SessionState] = {}
+    keep_days = _keep_days(raw_policy)
+    chats_path = os.environ.get("AEGIS_CHATS", "/data/chats.sqlite")
+    app.state.chats = ChatStore(chats_path, keep_days) if keep_days else None
     app.state.tool_cache: list[dict[str, Any]] | None = None
     yield
     await app.state.http.aclose()
     app.state.ledger.close()
+    if app.state.chats is not None:
+        app.state.chats.close()
 
 
 app = FastAPI(title="aegis-mcp-guard-proxy", version=__version__, lifespan=lifespan)
@@ -193,7 +200,14 @@ async def _quarantine(
     return {"content": shown, "isError": bool(result.get("isError"))}
 
 
-async def _call_tool(app: FastAPI, session_id: str, state: SessionState, params: dict[str, Any]) -> dict[str, Any]:
+async def _call_tool(
+    app: FastAPI,
+    session_id: str,
+    state: SessionState,
+    params: dict[str, Any],
+    save: Callable[[], None] = lambda: None,
+) -> dict[str, Any]:
+    """`save` keeps the chat's state; it is called before the call reaches its server, too."""
     policy: Policy = app.state.policy
     ledger: Ledger = app.state.ledger
     name = str(params.get("name", ""))
@@ -262,6 +276,7 @@ async def _call_tool(app: FastAPI, session_id: str, state: SessionState, params:
     rule = policy.rule_for(name)
     state.taint.private |= rule is not None and rule.private
     state.taint.isolated |= rule is not None and rule.isolates
+    save()  # so the marks hold even if the guard stops while the call runs
     try:
         result = await upstream.call_tool(tool, arguments)
     except UpstreamError as exc:
@@ -285,6 +300,25 @@ async def _call_tool(app: FastAPI, session_id: str, state: SessionState, params:
             result = await _quarantine(app, name, upstream.spec, result, state.taint)
     record("allow", rule=verdict.rule, ok=ok, result_digest=content_digest(result.get("content", [])))
     return result
+
+
+# -- chats ----------------------------------------------------------------------------------
+
+
+def _chat_state(app: FastAPI, chat_id: str) -> SessionState:
+    """A tagged chat's state when a connection first uses it: the one another live connection shares, or
+    what was saved, or a fresh one."""
+    sessions: dict[str, SessionState] = app.state.sessions
+    live = next((s for key, s in sessions.items() if key.endswith(f":{chat_id}")), None)
+    if live is not None:
+        return live
+    saved = app.state.chats.load(chat_id, app.state.breaker_config) if app.state.chats is not None else None
+    return saved or SessionState(breaker=CycleBreaker(config=app.state.breaker_config))
+
+
+def _save_chat(app: FastAPI, chat_id: str, state: SessionState) -> None:
+    if app.state.chats is not None:
+        app.state.chats.save(chat_id, state)
 
 
 # -- MCP endpoint ----------------------------------------------------------------------------
@@ -356,16 +390,21 @@ async def mcp_post(request: Request) -> Response:
                 tainted=state.taint.tainted,
             )
             return _rpc_result(request_id, _tool_error(f"[AEGIS] Denied: {problem}."))
-        if chat_id is not None:
-            session_id = f"{session_id}:{chat_id}"
-            state = sessions.setdefault(
-                session_id, SessionState(breaker=CycleBreaker(config=request.app.state.breaker_config))
-            )
-            if turn is not None and turn != state.turn:
-                # The user wrote to this chat since its last call: a paused chat resumes (taint stays).
-                state.turn = turn
-                state.breaker.new_turn()
-        return _rpc_result(request_id, await _call_tool(request.app, session_id, state, params))
+        if chat_id is None:
+            return _rpc_result(request_id, await _call_tool(request.app, session_id, state, params))
+        session_id = f"{session_id}:{chat_id}"
+        state = sessions[session_id] = sessions.get(session_id) or _chat_state(request.app, chat_id)
+        if turn is not None and turn != state.turn:
+            # The user wrote to this chat since its last call: a paused chat resumes (taint stays).
+            state.turn = turn
+            state.breaker.new_turn()
+
+        def save() -> None:
+            _save_chat(request.app, chat_id, state)
+
+        result = await _call_tool(request.app, session_id, state, params, save)
+        save()
+        return _rpc_result(request_id, result)
     return _rpc_error(request_id, -32601, f"method not found: {method}")
 
 
@@ -454,4 +493,7 @@ async def reset_session(request: Request, session_id: str) -> Response:
     if state is None:
         return JSONResponse({"error": "unknown session"}, status_code=404)
     state.breaker.reset()  # taint is deliberately kept: it never clears within a session
+    _, _, chat_id = session_id.partition(":")
+    if chat_id:
+        _save_chat(request.app, chat_id, state)
     return JSONResponse({"id": session_id, "reset": True})

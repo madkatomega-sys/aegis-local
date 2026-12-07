@@ -6,9 +6,9 @@ held for approval wait here until the user approves or denies them out of band
 call that was held.
 
 A held call that can no longer be used expires: when its chat's connection closes, when the guard
-restarts (sessions don't survive a restart, so no chat can make the call again), and, if a maximum
-age is set, when nobody has decided on it in time. An approval that was given but not used expires
-the same way. Expired calls stay in the table, with a note saying why.
+restarts (an approval matches only the connection that asked, and connections don't survive a
+restart), and, if a maximum age is set, when nobody has decided on it in time. An approval that was
+given but not used expires the same way. Expired calls stay in the table, with a note saying why.
 """
 
 from __future__ import annotations

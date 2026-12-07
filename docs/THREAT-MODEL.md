@@ -78,7 +78,8 @@ triggers. (The sandbox limits the damage such weights could do, but detecting th
 - `tests/test_guard_app.py` drives the guard over HTTP with a fixture GitHub issue that contains
   a prompt injection, and checks that the raw text never reaches the caller, the session is
   tainted, the mutating call it asks for is held, and an approval works exactly once. It also checks
-  that held calls expire when their connection closes or the guard restarts.
+  that held calls expire when their connection closes or the guard restarts, and that a chat's
+  taint, fingerprints and breaker survive a restart, an unreadable record failing closed.
 - `tests/smoke/smoke.py` runs on every CI build against the real containers. Besides the
   injection and breaker checks, it confirms from inside each sandbox that the internet, the
   router, other sandboxes, and the container's own root filesystem are all unreachable or
@@ -165,12 +166,19 @@ triggers. (The sandbox limits the damage such weights could do, but detecting th
   taint sources. Approving blindly defeats the gate.
 - **Prose can be wrong without a citation.** The writing auditor flags unsupported claims; it
   can't make a draft true.
-- **Guard sessions live in memory.** Restarting the guard ends every session, including its
-  taint and breaker state; clients must start a new session, which begins untainted. Approvals
-  persist in the ledger, but an approval only matches the session that asked for it, so at start
-  the guard marks every held or approved-but-unused call from before it as expired. A held call
-  also expires when its chat's connection closes, and after `approvals.expire_after_minutes`
-  (a day by default).
+- **A chat's state survives a restart only with the chat plugin.** The guard saves each tagged chat's
+  taint, fingerprints (as hashes) and breaker in its data volume, by the chat's signed ID, so `down`
+  and `up`, or a restart of OpenCode, leave a chat as tainted or as paused as it was. A record that
+  can't be read fails closed: the chat comes back with every taint mark set. What isn't kept:
+  - a connection without the plugin, which starts untainted after a restart, as before;
+  - the arguments of recent calls, so the near-miss rule starts afresh (the repeat, retry and
+    oscillation rules don't: they see the calls' digests);
+  - held calls. An approval only matches the connection that asked for it, so at start the guard
+    marks every held or approved-but-unused call from before it as expired. A held call also expires
+    when its chat's connection closes, and after `approvals.expire_after_minutes` (a day by default).
+
+  Chats unchanged for `sessions.keep_days` (30) are forgotten when the guard starts; deleting the
+  `guard-data` volume forgets them all.
 - **A session is a chat, not a whole OpenCode server, when the chat plugin is loaded.**
   - **How it works:** OpenCode keeps one MCP connection for as long as its server runs.
     `.opencode/plugins/aegis-chat.ts` (loaded by `aegis.py opencode`) tags each call with its

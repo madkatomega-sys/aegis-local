@@ -518,6 +518,11 @@ Sizes: S is up to half a day, M one to two days, L more than two days.
   filters. Gemma 4's `<|turn>` and `<turn|>`, open on one side, got through the router, and `<turn|>` through
   the guard too, as did a few named tokens of Gemma 3 and Qwen3.5; they are now broken apart. Qwen3, Qwen3.5 and Gemma 4 from the catalog are covered, and
   Gemma 3, DeepSeek-R1 and Qwen2.5-Coder besides. The threat model says so.
+- **V6 is done:** each tagged chat's taint, fingerprints (hashes only) and breaker are saved in the
+  guard's data volume and read back when the chat next makes a call, after a restart of the guard or of
+  OpenCode, or from a second connection. An unreadable record fails closed. Checked live: a chat paused
+  by failed patches was still paused after `down` and `up`, and the user's next message resumed it.
+  Untagged connections, call arguments and held calls aren't kept.
 - **V1 is built, not yet measured live:** the router pauses a long reply at a sentence end when a phrase
   or a sentence opening has become a habit, and asks the model to go on in other words. Whether essays
   repeat less than in 0.4 is measured by E10 at release.
