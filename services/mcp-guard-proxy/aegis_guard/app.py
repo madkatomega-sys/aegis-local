@@ -147,7 +147,23 @@ async def _all_tools(app: FastAPI) -> list[dict[str, Any]]:
     return tools
 
 
-async def _quarantine(app: FastAPI, tool: str, spec: ServerSpec, result: dict[str, Any]) -> dict[str, Any]:
+def _readable(content: list[dict[str, Any]]) -> bool:
+    """Whether every block is text the guard can fingerprint (an image or a blob is not)."""
+    return all(
+        b.get("type") == "text" or (b.get("type") == "resource" and "text" in b.get("resource", {})) for b in content
+    )
+
+
+def _record_untrusted(taint: SessionTaint, source: str, result: dict[str, Any]) -> None:
+    content = result.get("content", [])
+    taint.record(source, content_to_text(content))
+    if not _readable(content):
+        taint.unreadable(source)
+
+
+async def _quarantine(
+    app: FastAPI, tool: str, spec: ServerSpec, result: dict[str, Any], taint: SessionTaint
+) -> dict[str, Any]:
     policy: Policy = app.state.policy
     source = spec.name
     content, origins = result.get("content", []), []
@@ -171,6 +187,8 @@ async def _quarantine(app: FastAPI, tool: str, spec: ServerSpec, result: dict[st
         return _tool_error(
             f"[AEGIS] Output of {tool} came from an untrusted source and could not be quarantined: {exc}"
         )
+    # The extraction is new text written by a model that read the untrusted input: it counts as untrusted.
+    taint.fingerprints.add_values(extraction, source)
     shown = render_quarantined(tool, source, extraction) + ([render_origins(origins)] if origins else [])
     return {"content": shown, "isError": bool(result.get("isError"))}
 
@@ -194,7 +212,7 @@ async def _call_tool(app: FastAPI, session_id: str, state: SessionState, params:
         record("deny", reason="unknown tool")
         return _tool_error(f"[AEGIS] Unknown tool: {name}")
 
-    verdict = policy.decide(name, state.taint)
+    verdict = policy.decide(name, state.taint, arguments)
     if verdict.action is Action.DENY:
         state.breaker.note_attempt()
         record("deny", rule=verdict.rule, reason=verdict.reason)
@@ -208,10 +226,18 @@ async def _call_tool(app: FastAPI, session_id: str, state: SessionState, params:
             arguments=arguments,
             reason=verdict.reason,
             taint_sources=sorted(state.taint.sources),
+            carrying=verdict.carrying,
         )
         record("hold", rule=verdict.rule, reason=verdict.reason)
+        carried = ""
+        if verdict.carrying and "carry text from" not in verdict.reason:
+            carried = (
+                " Text from untrusted content is in: "
+                + "; ".join(f"{arg} ({', '.join(found)})" for arg, found in verdict.carrying.items())
+                + "."
+            )
         return _tool_error(
-            f"[AEGIS] Held for approval (id {approval_id}): {verdict.reason}. "
+            f"[AEGIS] Held for approval (id {approval_id}): {verdict.reason}.{carried} "
             f"Tell the user what you want to do and why. They can run `python aegis.py approve {approval_id}`; "
             "after that, repeat this exact call once."
         )
@@ -242,7 +268,7 @@ async def _call_tool(app: FastAPI, session_id: str, state: SessionState, params:
         state.breaker.record_result(digest, ok=False)
         if upstream.spec.trust is Trust.UNTRUSTED:
             # The error's text can come from the server, so it gets no closer to the model than its output.
-            state.taint.mark(server)
+            state.taint.record(server, str(exc))
             record("error", reason=str(exc), ok=False)
             return _tool_error(
                 f"[AEGIS] {name} failed. Its error text came from an untrusted source and is withheld; "
@@ -254,9 +280,9 @@ async def _call_tool(app: FastAPI, session_id: str, state: SessionState, params:
     ok = not result.get("isError", False)
     state.breaker.record_result(digest, ok=ok, progress=rule is not None and rule.progress)
     if upstream.spec.trust is Trust.UNTRUSTED:
-        state.taint.mark(server)
+        _record_untrusted(state.taint, server, result)
         if policy.taint.quarantine:
-            result = await _quarantine(app, name, upstream.spec, result)
+            result = await _quarantine(app, name, upstream.spec, result, state.taint)
     record("allow", rule=verdict.rule, ok=ok, result_digest=content_digest(result.get("content", [])))
     return result
 

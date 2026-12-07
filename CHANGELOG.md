@@ -8,6 +8,13 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- Per-value taint, a first step (L1), opt-in: `approval: when_carrying` on a mutating tool rule.
+  In a chat that read untrusted content, such a call is held only if an argument carries text from
+  it (an 8-word run, or an identifier such as a URL, path or long number), or the guard's record of
+  that text is incomplete. Every hold, whatever the mode, now says which arguments carry untrusted
+  text and from where, in the hold message, `aegis.py pending` and the ledger (a new `carrying`
+  column, added on start). It misses changes the content caused without copying it, so it can't be
+  the default; the threat model lists the misses.
 - A Lean 4 proof checker (L2), optional: `python aegis.py lean enable`, then `up`. The `lean-worker`
   sandbox (Lean 4.36.0, pinned by SHA-256; no network, read-only root) has `check_theorem`, which
   proves a given statement and says `proved` only with no errors, no `sorry` and no axiom beyond

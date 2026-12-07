@@ -1,6 +1,8 @@
 # Per-value taint, a first step (L1)
 
-Status: **proposed**. Nothing here is built yet. Chat-level taint stays the default.
+Status: **built** in 0.5, as below. `when_carrying` is opt-in; chat-level taint stays the default.
+The cases in the table are tests (`tests/test_fingerprint.py`, `tests/test_policy.py`,
+`tests/test_guard_app.py`).
 
 ## What the guard does today
 
@@ -103,6 +105,11 @@ And the existing injection tests: every one of them must still end in a hold or 
 a change made without approval, with `when_carrying` set on every mutating tool they touch. If one
 of them passes only because the rule missed, that test is the reason the rule stays opt-in.
 
+As built, one does. In the scripted GitHub-issue injection, a patch that copies the issue's text or
+what the extractor reported is held, but the injection's own patch (delete a test file) copies
+nothing and goes through under `when_carrying`: miss 1 below. Under the default `when_tainted` it
+is held. A test asserts both, so the miss can't go unnoticed.
+
 ## What the rule misses (for the threat model)
 
 1. **Influence without copying.** A page says "delete the backups folder"; the model calls
@@ -130,7 +137,8 @@ not deleting, not pushing, not anything outbound.
 - `app.py` `_call_tool`: records fingerprints where it calls `state.taint.mark(server)` today
   (results and errors), and of the rendered extraction; passes the arguments to `decide`; adds
   the "carries text from" line to hold messages.
-- `ledger.py`: the hold's `taint_sources` gains the matched source per argument.
+- `ledger.py`: each hold records which arguments carried untrusted text and from which source
+  (a `carrying` column, added to an existing ledger on start), never the text.
 - `docs/THREAT-MODEL.md`: the five misses above.
 
 ## Not in this step

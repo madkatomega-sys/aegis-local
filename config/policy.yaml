@@ -35,6 +35,9 @@ approvals:
   # always       : hold every call until the user approves it
   # when_tainted : hold only after the session has read untrusted content
   # never        : don't hold (use for read-only tools)
+  # when_carrying: on a mutating tool rule only, opt-in: after untrusted content, hold only calls
+  #                whose arguments carry its text. It misses changes the content caused without
+  #                copying it; see docs/design/per-value-taint.md before using it.
   # For outbound tools (see below) only:
   # when_private : hold once the session has read your own data (the default for them)
   # when_exposed : hold once it has read both your own data and untrusted content

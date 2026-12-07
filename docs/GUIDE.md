@@ -338,6 +338,12 @@ its chat's connection closes, when the guard restarts, or after a day with no de
 (`approvals.expire_after_minutes` in `config/policy.yaml`; 0 means never). Approving an expired call
 says why it expired; the agent can ask again.
 
+`pending` also says which of a held call's arguments carry text from untrusted content, and from
+where. If the agent copied a page into a change, you'll see it there. A tool rule can use
+`approval: when_carrying` to hold only such calls; read
+[per-value taint](design/per-value-taint.md) first, since it misses changes the content caused
+without copying it.
+
 **When the circuit breaker steps in.** You never have to unlock it.
 
 - **A loop is refused one call at a time.** If the agent repeats a call that failed, or cycles

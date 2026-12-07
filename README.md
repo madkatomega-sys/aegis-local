@@ -91,7 +91,8 @@ python aegis.py workspace export      # writes exports/aegis-<time>.patch for yo
 ```
 
 When the guard holds a call, `python aegis.py pending` shows it with the reason and the
-untrusted sources the session has read; `python aegis.py approve <id>` lets it through once.
+untrusted sources the session has read, and which arguments carry their text;
+`python aegis.py approve <id>` lets it through once.
 
 ## Hardware profiles
 
