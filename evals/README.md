@@ -79,6 +79,21 @@ python evals/acp.py --scenarios ide-servers
 The `opencode` you pass goes first on the launcher's `PATH`. Without the `aegis-mcp.ts` plugin,
 `ide-servers` fails: OpenCode starts the IDE's command and calls the IDE's server.
 
+## Search recall
+
+`evals/retrieval/run.py` measures the writing auditor's search, not a model's answers. It indexes a
+fixed vault (`evals/retrieval/notes`, 20 short notes) by keywords alone and, given the embedding
+model, by keywords and meaning together, then asks 40 questions (`questions.toml`) of each. Half the
+questions use their note's words and half ask in other words; it reports, for each half, how often
+the right note comes first, how often it is in the top five, and the mean reciprocal rank. It runs in
+the auditor's image, with no network:
+
+```bash
+docker run --rm --network none -v "$PWD/evals/retrieval:/eval:ro"     -v "$PWD/models/auditor/embeddings:/models/embeddings:ro"     aegis-local/writing-auditor:dev python /eval/run.py --model /models/embeddings
+```
+
+[design/embeddings.md](../docs/design/embeddings.md#search-as-measured-in-l3) has the results.
+
 ## What a results folder holds
 
 `evals/results/` is ignored by Git. Copy a run you want to keep into `docs/validation/`.

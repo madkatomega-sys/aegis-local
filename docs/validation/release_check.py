@@ -291,14 +291,19 @@ def e1_tests(check: Check) -> None:
 
 def e2_images(check: Check) -> None:
     t = check.transcript("E2-image-builds", "E2: every image builds; Python version and user inside each")
-    t.run(["docker", "compose", "--profile", "web", "build"], setup=True)
+    t.run(["docker", "compose", "--profile", "web", "--profile", "embeddings", "build"], setup=True)
     for name in IMAGES:
         code, out = t.run(
             ["docker", "run", "--rm", "--entrypoint", "python", f"aegis-local/{name}:dev", "-c",
              f"import os, sys; print('{name}', sys.version.split()[0], 'uid', os.getuid())"]
         )  # fmt: skip
         check.expect("E2", 0 if code == 0 and out.rstrip().endswith("uid 10001") else 1, f"{name} doesn't run as 10001")
-    t.run(["docker", "compose", "--profile", "web", "config", "--images"])
+    # Qdrant's image has no Python; its user is checked with the shell it does have.
+    code, out = t.run(
+        ["docker", "run", "--rm", "--entrypoint", "bash", "aegis-local/qdrant:dev", "-c", "echo qdrant uid $(id -u)"]
+    )
+    check.expect("E2", 0 if code == 0 and out.rstrip().endswith("uid 10001") else 1, "qdrant doesn't run as 10001")
+    t.run(["docker", "compose", "--profile", "web", "--profile", "embeddings", "config", "--images"])
 
 
 def e3_smoke(check: Check) -> None:

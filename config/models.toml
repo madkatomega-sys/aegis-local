@@ -95,3 +95,22 @@ path = "gemma-4-26B-A4B-it-UD-IQ4_XS.gguf"
 size = 13597177568
 sha256 = "babd1e389d386352f71600765d37390f7dc993fbfad6725caccf996ffe34aecf"
 license = "apache-2.0"
+
+# Models for the writing auditor (`python aegis.py models auditor`), run on the CPU with ONNX
+# Runtime inside its sandbox. Each is a few files at a pinned revision, each pinned by size and
+# SHA-256. The auditor works without them (keyword search only); with an embedding model it adds
+# search by meaning. Checked on Hugging Face on 2026-12-06: not gated, licensed as shown.
+# `query_prefix` is the model maker's instruction for search queries; passages get none.
+
+[auditor."bge-small-en-v1.5"]
+name = "BGE small English v1.5 (ONNX)"
+use = "embeddings"
+repo = "BAAI/bge-small-en-v1.5"
+revision = "5c38ec7c405ec4b44b94cc5a9bb96e735b38267a"
+license = "mit"
+dimensions = 384
+query_prefix = "Represent this sentence for searching relevant passages: "
+files = [
+  { path = "onnx/model.onnx", size = 133093490, sha256 = "828e1496d7fabb79cfa4dcd84fa38625c0d3d21da474a00f08db0f559940cf35" },
+  { path = "tokenizer.json", size = 711396, sha256 = "d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66" },
+]

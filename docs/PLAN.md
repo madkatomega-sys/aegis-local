@@ -190,8 +190,8 @@ Each stage closes one failure mode. Stages are listed in dependency order.
 - **How:**
   - **Canonical call hashing.** Every `tools/call` is reduced to `(tool, canonical JSON args)` and
     hashed. Repeats, A→B→A→B oscillation, and runs of near-identical *failing* calls trip the
-    breaker. Near-identical is measured with deterministic text similarity by default; an
-    embedding model can be plugged in later.
+    breaker. Near-identical is measured with deterministic text similarity; an embedding
+    similarity is built and tested but not wired in ([design/embeddings.md](design/embeddings.md#the-breaker)).
   - **Budgets.** Hard caps on tool calls per session and on consecutive failures.
   - **Taint labels.** Each upstream server has a trust level in `config/mcp-servers.yaml`. Output
     from `untrusted` sources marks the session tainted (a high-water mark that never goes back
@@ -517,7 +517,13 @@ Sizes: S is up to half a day, M one to two days, L more than two days.
   or a sentence opening has become a habit, and asks the model to go on in other words. Whether essays
   repeat less than in 0.4 is measured by E10 at release.
 - **Embeddings are decided:** [the models run in the writing auditor with ONNX Runtime, and vectors go in
-  Qdrant](design/embeddings.md). L3 can start once the model downloads are approved.
+  Qdrant](design/embeddings.md).
+- **L3 is done:** `python aegis.py models auditor` fetches bge-small-en-v1.5, and with it the auditor's
+  search fuses BM25 with search by meaning, Qdrant on the writing network holding the vectors. On
+  `evals/retrieval` (20 notes, 40 questions) the right note is in the top five for 97% of questions,
+  against 50% by keywords alone; for questions in other words than the note's, 95% against 0%. Qdrant
+  was checked live: no route out, no reach to other networks, 401 without its key. The breaker's
+  embedding similarity catches reworded repeats in tests and stays unwired, as decided.
 - **L1's design doc is written:** [per-value taint](design/per-value-taint.md), an opt-in `when_carrying`
   approval mode, with what it misses.
 

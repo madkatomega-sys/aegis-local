@@ -322,3 +322,88 @@ def test_max_gb_counts_only_what_is_missing(small_catalog, tmp_path, monkeypatch
 def test_get_refuses_an_unknown_model(small_catalog, tmp_path):
     with pytest.raises(SystemExit):
         aegis.main(["models", "get", "--dir", str(tmp_path / "m"), "--tier1", "not-in-the-catalog", "--yes"])
+
+
+# -- the writing auditor's models ------------------------------------------------------------
+
+
+def test_every_auditor_model_is_pinned_at_a_revision():
+    catalog = aegis.load_auditor_catalog()
+    assert catalog
+    for model_id, entry in catalog.items():
+        assert re.fullmatch(r"[a-z0-9._-]+", model_id), model_id
+        assert entry["use"] in {"embeddings", "nli"}, model_id
+        assert re.fullmatch(r"[0-9a-f]{40}", entry["revision"]), model_id  # a commit, not a branch
+        assert re.fullmatch(r"[A-Za-z0-9._-]+/[A-Za-z0-9._-]+", entry["repo"]), model_id
+        assert entry["license"] and entry["files"], model_id
+        names = [f["path"].rsplit("/", 1)[-1] for f in entry["files"]]
+        assert len(set(names)) == len(names) and "model.json" not in names, model_id  # one folder, no clash
+        for f in entry["files"]:
+            assert re.fullmatch(r"[0-9a-f]{64}", f["sha256"]) and isinstance(f["size"], int), (model_id, f)
+        if entry["use"] == "embeddings":
+            assert {"model.onnx", "tokenizer.json"} <= set(names) and entry["dimensions"] > 0, model_id
+
+
+@pytest.fixture
+def auditor_catalog(monkeypatch, tmp_path, hub):
+    """One embedding model of two files, served by the fake hub at a pinned revision."""
+    revision = "a" * 40
+    files = {"onnx/model.onnx": b"onnx " * 4000, "tokenizer.json": b'{"tok": 1}' * 300}
+    entry = {
+        "name": "Tiny embedder",
+        "use": "embeddings",
+        "repo": "org/embedder",
+        "revision": revision,
+        "license": "mit",
+        "dimensions": 8,
+        "query_prefix": "query: ",
+        "files": [{"path": p, "size": len(d), "sha256": hashlib.sha256(d).hexdigest()} for p, d in files.items()],
+    }
+    for path, data in files.items():
+        FakeHub.files[f"/org/embedder/resolve/{revision}/{path}"] = data
+    monkeypatch.setattr(aegis, "load_auditor_catalog", lambda: {"tiny": entry})
+    monkeypatch.setattr(aegis, "EMBEDDINGS", tmp_path / "models" / "auditor" / "embeddings")
+    monkeypatch.setattr(aegis, "download_model", partial(aegis.download_model, base_url=hub))
+    return files
+
+
+def test_models_auditor_fetches_the_pinned_revision_and_writes_the_manifest(auditor_catalog, capsys):
+    assert aegis.main(["models", "auditor", "--yes"]) == 0
+    folder = aegis.EMBEDDINGS
+    assert (folder / "model.onnx").read_bytes() == auditor_catalog["onnx/model.onnx"]
+    assert (folder / "tokenizer.json").read_bytes() == auditor_catalog["tokenizer.json"]
+    assert all("/resolve/" + "a" * 40 + "/" in r["path"] for r in FakeHub.requests)  # never `main`
+    info = aegis.embeddings_installed()
+    assert info == {
+        "id": "tiny",
+        "name": "Tiny embedder",
+        "dimensions": 8,
+        "query_prefix": "query: ",
+        "files": ["model.onnx", "tokenizer.json"],
+    }
+    # Again: both files are there and check out, so nothing is downloaded.
+    before = len(FakeHub.requests)
+    assert aegis.main(["models", "auditor", "--yes"]) == 0
+    assert len(FakeHub.requests) == before
+
+
+def test_models_auditor_keeps_nothing_usable_when_a_file_is_wrong(auditor_catalog):
+    FakeHub.files["/org/embedder/resolve/" + "a" * 40 + "/tokenizer.json"] = b"tampered"
+    with pytest.raises(SystemExit):
+        aegis.main(["models", "auditor", "--yes"])
+    assert not (aegis.EMBEDDINGS / "tokenizer.json").exists()
+    assert aegis.embeddings_installed() is None  # no manifest, so `up` doesn't start Qdrant
+
+
+def test_models_auditor_asks_first(auditor_catalog, monkeypatch):
+    monkeypatch.setattr("builtins.input", lambda prompt: "n")
+    assert aegis.main(["models", "auditor"]) == 1
+    assert FakeHub.requests == []
+
+
+def test_a_manifest_without_its_files_is_not_installed(tmp_path, monkeypatch):
+    monkeypatch.setattr(aegis, "EMBEDDINGS", tmp_path)
+    (tmp_path / "model.json").write_text('{"id": "x", "files": ["model.onnx"]}', encoding="utf-8")
+    assert aegis.embeddings_installed() is None
+    (tmp_path / "model.onnx").write_bytes(b"x")
+    assert aegis.embeddings_installed()["id"] == "x"

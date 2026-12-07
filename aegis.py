@@ -24,6 +24,7 @@ Standard library only, so a fresh machine needs nothing but Python 3.11+ to run 
     python aegis.py models suggest              detect the GPU and RAM; suggest a profile and its models
     python aegis.py models get [--profile NAME] download the profile's models, check SHA-256, set .env
     python aegis.py models list | verify        list the pinned model files; check the ones in .env
+    python aegis.py models auditor              download the writing auditor's embedding model
 """
 
 from __future__ import annotations
@@ -60,6 +61,9 @@ IMAGES = STATE / "images.env"
 PROFILES = ROOT / "config" / "profiles"
 MODELS_FILE = ROOT / "config" / "models.toml"
 MODELS_DIR = ROOT / "models"  # ignored by Git
+# The writing auditor's models: mounted read-only into its sandbox at /models.
+AUDITOR_MODELS = MODELS_DIR / "auditor"
+EMBEDDINGS = AUDITOR_MODELS / "embeddings"
 HUGGING_FACE = "https://huggingface.co"
 COMPOSE_FILE = ROOT / "docker-compose.yml"
 ROUTER = "http://127.0.0.1:4000"
@@ -122,6 +126,17 @@ def ensure_tokens() -> dict[str, str]:
     if not IS_WINDOWS:
         TOKENS.chmod(0o600)
     return tokens
+
+
+def ensure_secret(name: str) -> str:
+    """A random secret kept in .aegis/tokens.env under `name`, made the first time it's needed."""
+    tokens = ensure_tokens()
+    if tokens.get(name):
+        return tokens[name]
+    value = secrets.token_urlsafe(32)
+    with TOKENS.open("a", encoding="utf-8") as sink:
+        sink.write(f"{name}={value}\n")
+    return value
 
 
 def ensure_web_password() -> str:
@@ -208,6 +223,26 @@ def model_path(cfg: dict[str, str], profile: dict[str, Any], tier: str) -> str:
 def load_catalog() -> dict[str, dict[str, Any]]:
     """config/models.toml: model files pinned by size and SHA-256."""
     return tomllib.loads(MODELS_FILE.read_text(encoding="utf-8"))["models"]
+
+
+def load_auditor_catalog() -> dict[str, dict[str, Any]]:
+    """config/models.toml's [auditor] models: a few files each, at a pinned revision."""
+    return tomllib.loads(MODELS_FILE.read_text(encoding="utf-8")).get("auditor", {})
+
+
+def embeddings_installed() -> dict[str, Any] | None:
+    """The embedding model in models/auditor/embeddings, if `models auditor` put a whole one there."""
+    manifest = EMBEDDINGS / "model.json"
+    if not manifest.is_file():
+        return None
+    try:
+        info = json.loads(manifest.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    files = info.get("files") if isinstance(info, dict) else None
+    if not files or not all((EMBEDDINGS / name).is_file() for name in files):
+        return None
+    return info
 
 
 def gpu_vendor(name: str) -> str | None:
@@ -355,7 +390,7 @@ def download_model(entry: dict[str, Any], dest: Path, base_url: str = HUGGING_FA
             for chunk in iter(lambda: source.read(1 << 22), b""):
                 digest.update(chunk)
                 have += len(chunk)
-    url = f"{base_url}/{entry['repo']}/resolve/main/{entry['path']}"
+    url = f"{base_url}/{entry['repo']}/resolve/{entry.get('revision', 'main')}/{entry['path']}"
     headers = {"User-Agent": f"aegis-local/{VERSION}"}
     if have:
         headers["Range"] = f"bytes={have}-"
@@ -385,6 +420,53 @@ def download_model(entry: dict[str, Any], dest: Path, base_url: str = HUGGING_FA
     part.replace(dest)
 
 
+def models_auditor(args: argparse.Namespace) -> int:
+    """Download the writing auditor's embedding model into models/auditor/embeddings and check it."""
+    catalog = load_auditor_catalog()
+    model_id = args.model or next((k for k, v in catalog.items() if v.get("use") == "embeddings"), None)
+    if model_id not in catalog:
+        die(f"{model_id!r} is not an auditor model in config/models.toml; there: {', '.join(catalog) or 'none'}")
+    entry = catalog[model_id]
+    if entry.get("use") != "embeddings":
+        die(f"{model_id} is a {entry.get('use')} model; only embedding models are supported so far")
+    EMBEDDINGS.mkdir(parents=True, exist_ok=True)
+    plan = []
+    for f in entry["files"]:
+        dest = EMBEDDINGS / Path(f["path"]).name
+        present = dest.is_file() and dest.stat().st_size == f["size"]
+        plan.append(({**f, "repo": entry["repo"], "revision": entry["revision"]}, dest, present))
+    needed = sum(f["size"] for f, _, present in plan if not present)
+    print(f"{entry['name']} from huggingface.co/{entry['repo']} at {entry['revision'][:12]} ({entry['license']})")
+    print(f"  files go to {EMBEDDINGS}; {needed / 1e6:.0f} MB to download")
+    if needed and not args.yes:
+        try:
+            answer = input(f"download {needed / 1e6:.0f} MB? [y/N] ").strip().lower()
+        except EOFError:
+            answer = ""
+        if answer not in {"y", "yes"}:
+            print("nothing downloaded")
+            return 1
+    (EMBEDDINGS / "model.json").unlink(missing_ok=True)  # not usable until every file checks out
+    for f, dest, present in plan:
+        if present:
+            print(f"  checking {dest.name}")
+            if sha256_of(dest) != f["sha256"]:
+                die(f"{dest} has the right size but not the right SHA-256; move it aside and run again")
+            continue
+        print(f"  downloading {f['path']}")
+        download_model(f, dest)
+    manifest = {
+        "id": model_id,
+        "name": entry["name"],
+        "dimensions": entry["dimensions"],
+        "query_prefix": entry.get("query_prefix", ""),
+        "files": [dest.name for _, dest, _ in plan],
+    }
+    (EMBEDDINGS / "model.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    print("verified. The next `python aegis.py up` starts Qdrant and adds search by meaning to the writing auditor.")
+    return 0
+
+
 def set_env_values(path: Path, values: dict[str, str]) -> None:
     """Set KEY=value lines in a .env file, keeping every other line (and comment) as it is."""
     text = path.read_bytes().decode("utf-8") if path.is_file() else ""
@@ -409,6 +491,9 @@ def cmd_models(args: argparse.Namespace) -> int:
                   f"{entry['repo']}/{entry['path']}")  # fmt: skip
         return 0
 
+    if args.action == "auditor":
+        return models_auditor(args)
+
     cfg = settings()
     if args.action == "verify":
         by_file = {entry["path"]: (model_id, entry) for model_id, entry in catalog.items()}
@@ -427,6 +512,18 @@ def cmd_models(args: argparse.Namespace) -> int:
             ok = path.stat().st_size == known[1]["size"] and sha256_of(path) == known[1]["sha256"]
             print(f"{tier}: {path.name} {'matches' if ok else 'DOES NOT MATCH'} {known[0]}")
             bad += 0 if ok else 1
+        info = embeddings_installed()
+        entry = load_auditor_catalog().get(info.get("id", "")) if info else None
+        if info and entry:
+            ok = all(
+                (EMBEDDINGS / Path(f["path"]).name).stat().st_size == f["size"]
+                and sha256_of(EMBEDDINGS / Path(f["path"]).name) == f["sha256"]
+                for f in entry["files"]
+            )
+            print(f"auditor embeddings: {info['id']} {'matches' if ok else 'DOES NOT MATCH'} config/models.toml")
+            bad += 0 if ok else 1
+        elif info:
+            print(f"auditor embeddings: {info.get('id')} isn't in config/models.toml, so there is no hash to check")
         return 1 if bad else 0
 
     gpus, ram = detect_gpus(), system_ram_gb()
@@ -803,8 +900,14 @@ def cmd_up(args: argparse.Namespace) -> int:
     for key in ("AEGIS_VAULT_PATH", "AEGIS_GITHUB_ENABLED", "GITHUB_PAT", "AEGIS_WEB_ENABLED", "AEGIS_WEB_CONTACT"):
         if cfg.get(key):
             env[key] = cfg[key]
-    if web_enabled(cfg):
-        env["COMPOSE_PROFILES"] = "web"
+    compose_profiles = ["web"] if web_enabled(cfg) else []
+    AUDITOR_MODELS.mkdir(parents=True, exist_ok=True)  # mounted read-only into the writing auditor
+    if embeddings_installed():
+        # Qdrant holds the writing auditor's vectors; it runs only when there's a model to make them.
+        compose_profiles.append("embeddings")
+        env["AEGIS_QDRANT_KEY"] = ensure_secret("AEGIS_QDRANT_KEY")
+    if compose_profiles:
+        env["COMPOSE_PROFILES"] = ",".join(compose_profiles)
     for tier in TIERS:
         env[f"AEGIS_{tier.upper()}_URL"] = f"http://host.docker.internal:{profile['tiers'][tier]['port']}/v1"
 
@@ -851,6 +954,8 @@ def cmd_up(args: argparse.Namespace) -> int:
     if not web_enabled(cfg):
         # It may be running from when it was on: Compose leaves services of an inactive profile alone.
         compose(runtime, "--profile", "web", "rm", "--stop", "--force", *WEB_SERVICES, env=env, capture=True)
+    if "embeddings" not in compose_profiles:
+        compose(runtime, "--profile", "embeddings", "rm", "--stop", "--force", "qdrant", env=env, capture=True)
     # --wait returns once every container's health check passes, so the stack is usable on return.
     if compose(runtime, *up_args, "--wait", "--wait-timeout", "180", env=env).returncode != 0:
         die("container stack failed to start or become healthy; see `docker compose logs`")
@@ -863,7 +968,7 @@ def cmd_down(args: argparse.Namespace) -> int:
     cfg = settings()
     runtime = detect_runtime(cfg)
     if runtime:
-        compose(runtime, "--profile", "web", "down", env=read_env_file(TOKENS))
+        compose(runtime, "--profile", "web", "--profile", "embeddings", "down", env=read_env_file(TOKENS))
     stop_tiers()
     return 0
 
@@ -1255,6 +1360,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     get.add_argument("--yes", action="store_true", help="don't ask before downloading")
     models.add_parser("verify", help="check .env's model files against their SHA-256 in config/models.toml")
+    aud = models.add_parser("auditor", help="download the writing auditor's embedding model (search by meaning)")
+    aud.add_argument("--model", help="an [auditor] id from config/models.toml (default: the first embedding model)")
+    aud.add_argument("--yes", action="store_true", help="don't ask before downloading")
     p.set_defaults(func=cmd_models)
     return parser
 

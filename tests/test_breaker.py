@@ -1,3 +1,5 @@
+import pytest
+
 from aegis_guard.breaker import BreakerConfig, CycleBreaker
 from aegis_guard.canonical import call_digest, canonical_json
 
@@ -197,3 +199,55 @@ def test_patches_between_failing_runs_do_not_break_the_failure_streak():
         assert run(breaker, "code__apply_patch", {"diff": f"attempt {i}"}, progress=True).allowed
     assert run(breaker, "code__run_check", {"check": "pytest"}, ok=False).allowed
     assert breaker.check("code__apply_patch", {"diff": "attempt 2"}).rule == "failures"
+
+
+# Similarities measured with the writing auditor's embedding model (bge-small-en-v1.5, ONNX) and with
+# difflib, between consecutive canonical argument strings of three-call chains. Embedding similarity is
+# built and tested (L3), but the guard still uses difflib; whether to switch is decided from the ledger.
+# Embeddings need their own threshold: one reworded step scored 0.919, under difflib's 0.92.
+EMBEDDING_THRESHOLD = 0.90
+CHAINS = {
+    "path": (
+        [{"path": "src/utils/parse_config.py"}, {"path": "src/utils/config_parser.py"},
+         {"path": "src/util/parse_configuration.py"}],
+        [(0.981, 0.822), (0.965, 0.759)],
+    ),
+    "query": (
+        [{"query": "how to reset the cache"}, {"query": "clearing the cache, how?"},
+         {"query": "steps to empty the cache"}],
+        [(0.948, 0.657), (0.919, 0.639)],
+    ),
+    "different": (
+        [{"query": "how to reset the cache"}, {"query": "list of supported file formats"},
+         {"query": "who maintains the release notes"}],
+        [(0.667, 0.500), (0.721, 0.447)],
+    ),
+}  # fmt: skip
+
+
+def chain_breaker(name: str, which: int) -> CycleBreaker:
+    """A breaker whose similarity answers from CHAINS: `which` 0 for the embedding model, 1 for difflib."""
+    calls, scores = CHAINS[name]
+    table = {}
+    for (a, b), pair in zip(zip(calls, calls[1:], strict=False), scores, strict=True):
+        table[(canonical_json(a), canonical_json(b))] = pair[which]
+    config = BreakerConfig(near_miss_streak=3, near_miss_similarity=EMBEDDING_THRESHOLD)
+    return CycleBreaker(config, similarity=lambda a, b: table.get((a, b), 0.0))
+
+
+def run_chain(name: str, which: int):
+    breaker = chain_breaker(name, which)
+    tool = "code__read_file" if name == "path" else "writing__search"
+    decisions = [run(breaker, tool, args, ok=False) for args in CHAINS[name][0]]
+    return decisions[-1]
+
+
+@pytest.mark.parametrize("name", ["path", "query"])
+def test_embeddings_catch_a_reworded_loop_that_difflib_misses(name):
+    """Three failing calls, each a rewording of the last: a near miss by meaning, not by characters."""
+    assert run_chain(name, 0).rule == "near_miss"
+    assert run_chain(name, 1).allowed
+
+
+def test_embeddings_leave_different_requests_alone():
+    assert run_chain("different", 0).allowed

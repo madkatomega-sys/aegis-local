@@ -54,6 +54,8 @@ jobs:
             context: services/sandboxes/writing-auditor
           - service: web-reader
             context: services/sandboxes/web-reader
+          - service: qdrant
+            context: services/qdrant
     env:
       IMAGE: ghcr.io/${{ github.repository }}/${{ matrix.service }}
       PUBLISH: ${{ needs.check.outputs.publish }}

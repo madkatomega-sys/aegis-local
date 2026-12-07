@@ -1,0 +1,206 @@
+# Questions for evals/retrieval/run.py. Each names the note that answers it.
+#
+# "keyword" questions use the note's own words, as someone who remembers what they wrote would.
+# "meaning" questions ask the same kind of thing in other words, sharing no content word with the
+# answer, as someone who remembers only the idea would. Keyword search should do well on the first
+# and poorly on the second; hybrid search should do well on both.
+
+[[question]]
+kind = "keyword"
+text = "how often to feed the sourdough starter"
+note = "sourdough.md"
+
+[[question]]
+kind = "keyword"
+text = "grey hooch on the starter"
+note = "sourdough.md"
+
+[[question]]
+kind = "keyword"
+text = "tyre pressure PSI for road tyres"
+note = "bicycle-maintenance.md"
+
+[[question]]
+kind = "keyword"
+text = "fungus gnats in houseplants"
+note = "houseplants.md"
+
+[[question]]
+kind = "keyword"
+text = "two-factor authentication hardware keys"
+note = "password-hygiene.md"
+
+[[question]]
+kind = "keyword"
+text = "git revert versus git reset"
+note = "git-branching.md"
+
+[[question]]
+kind = "keyword"
+text = "caffeine half-life"
+note = "sleep.md"
+
+[[question]]
+kind = "keyword"
+text = "compost smells of ammonia"
+note = "composting.md"
+
+[[question]]
+kind = "keyword"
+text = "shin splints from adding mileage"
+note = "running.md"
+
+[[question]]
+kind = "keyword"
+text = "emergency fund months of expenses"
+note = "budgeting.md"
+
+[[question]]
+kind = "keyword"
+text = "French press grind"
+note = "coffee-brewing.md"
+
+[[question]]
+kind = "keyword"
+text = "pyproject.toml metadata"
+note = "python-packaging.md"
+
+[[question]]
+kind = "keyword"
+text = "minor burn running water"
+note = "first-aid.md"
+
+[[question]]
+kind = "keyword"
+text = "exposure triangle aperture shutter ISO"
+note = "photography.md"
+
+[[question]]
+kind = "keyword"
+text = "router WPS firmware"
+note = "home-network.md"
+
+[[question]]
+kind = "keyword"
+text = "how long cooked rice keeps in the fridge"
+note = "meal-prep.md"
+
+[[question]]
+kind = "keyword"
+text = "spaced repetition vocabulary"
+note = "learning-languages.md"
+
+[[question]]
+kind = "keyword"
+text = "engine oil change interval"
+note = "car-care.md"
+
+[[question]]
+kind = "keyword"
+text = "3-2-1 backup rule"
+note = "backups.md"
+
+[[question]]
+kind = "keyword"
+text = "windowpane test when kneading dough"
+note = "bread-baking.md"
+
+[[question]]
+kind = "meaning"
+text = "my levain is sluggish and won't rise"
+note = "sourdough.md"
+
+[[question]]
+kind = "meaning"
+text = "my bike makes a squeaking noise when I pedal"
+note = "bicycle-maintenance.md"
+
+[[question]]
+kind = "meaning"
+text = "why is my indoor greenery dying"
+note = "houseplants.md"
+
+[[question]]
+kind = "meaning"
+text = "how do I keep my online accounts from being hacked"
+note = "password-hygiene.md"
+
+[[question]]
+kind = "meaning"
+text = "safely undo a mistake I already pushed to the team repository"
+note = "git-branching.md"
+
+[[question]]
+kind = "meaning"
+text = "I can't fall asleep at night"
+note = "sleep.md"
+
+[[question]]
+kind = "meaning"
+text = "turning kitchen leftovers into garden soil"
+note = "composting.md"
+
+[[question]]
+kind = "meaning"
+text = "my legs hurt after jogging further"
+note = "running.md"
+
+[[question]]
+kind = "meaning"
+text = "how should I manage my monthly finances"
+note = "budgeting.md"
+
+[[question]]
+kind = "meaning"
+text = "my morning cup tastes harsh"
+note = "coffee-brewing.md"
+
+[[question]]
+kind = "meaning"
+text = "isolating dependencies between separate codebases"
+note = "python-packaging.md"
+
+[[question]]
+kind = "meaning"
+text = "what to do after scalding a hand on the stove"
+note = "first-aid.md"
+
+[[question]]
+kind = "meaning"
+text = "taking sharp pictures of sports action"
+note = "photography.md"
+
+[[question]]
+kind = "meaning"
+text = "the wireless internet is slow in the bedroom"
+note = "home-network.md"
+
+[[question]]
+kind = "meaning"
+text = "preparing lunches ahead for the workweek"
+note = "meal-prep.md"
+
+[[question]]
+kind = "meaning"
+text = "tips for becoming fluent in Spanish"
+note = "learning-languages.md"
+
+[[question]]
+kind = "meaning"
+text = "the vehicle won't turn over in winter"
+note = "car-care.md"
+
+[[question]]
+kind = "meaning"
+text = "I get anxious giving a presentation"
+note = "public-speaking.md"
+
+[[question]]
+kind = "meaning"
+text = "protecting my photos against a disk failure"
+note = "backups.md"
+
+[[question]]
+kind = "meaning"
+text = "how do I know a loaf is ready for the oven"
+note = "bread-baking.md"
