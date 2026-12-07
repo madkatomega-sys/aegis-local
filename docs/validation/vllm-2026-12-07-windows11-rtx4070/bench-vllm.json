@@ -1,0 +1,91 @@
+{
+  "label": "vllm-4b-w4a16",
+  "prompt_tokens_per_s": 4429.0,
+  "single_tokens_per_s": 76.3,
+  "single_first_token_s": 0.47,
+  "parallel4_total_tokens_per_s": 146.7,
+  "parallel4_all_finished": true,
+  "raw": {
+    "prompts": [
+      4377.607788589424,
+      4428.973277078712,
+      4581.090909090909
+    ],
+    "singles": [
+      {
+        "tokens": 699,
+        "finish": "stop",
+        "first": 0.4690000000009604,
+        "rate": 77.13529022289423,
+        "started": 17567.281,
+        "ended": 17576.812
+      },
+      {
+        "tokens": 606,
+        "finish": "stop",
+        "first": 0.5309999999990396,
+        "rate": 36.656181950158945,
+        "started": 17576.812,
+        "ended": 17593.875
+      },
+      {
+        "tokens": 762,
+        "finish": "stop",
+        "first": 0.4680000000007567,
+        "rate": 76.31447170755689,
+        "started": 17593.875,
+        "ended": 17604.328
+      }
+    ],
+    "parallels": [
+      {
+        "total_rate": 136.28235294117647,
+        "finished": [
+          "stop",
+          "stop",
+          "stop",
+          "stop"
+        ],
+        "tokens": [
+          740,
+          766,
+          838,
+          552
+        ],
+        "wall": 21.25
+      },
+      {
+        "total_rate": 146.7297158106627,
+        "finished": [
+          "stop",
+          "stop",
+          "length",
+          "stop"
+        ],
+        "tokens": [
+          792,
+          810,
+          900,
+          632
+        ],
+        "wall": 21.35900000000038
+      },
+      {
+        "total_rate": 243.8446245603732,
+        "finished": [
+          "stop",
+          "stop",
+          "stop",
+          "length"
+        ],
+        "tokens": [
+          728,
+          762,
+          799,
+          900
+        ],
+        "wall": 13.0779999999977
+      }
+    ]
+  }
+}

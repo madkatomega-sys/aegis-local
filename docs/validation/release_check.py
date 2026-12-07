@@ -1,7 +1,8 @@
-"""The release validation, E0 to E10, in one run on this machine.
+"""The release validation, E0 to E13, in one run on this machine.
 
     python docs/validation/release_check.py --profile nvidia-12gb --opencode <OpenCode 2.x binary> \
         --sample-repo <a Git repository for the walkthrough> --models-from <folder with the profile's models> \
+        --vllm-profile nvidia-12gb-vllm --vllm-model <its model folder> \
         [--evidence docs/validation/<version>-<machine>]
 
 Each step writes a transcript to `--out` (by default `.aegis/release-check/<version>`):
@@ -16,6 +17,7 @@ Each step writes a transcript to `--out` (by default `.aegis/release-check/<vers
 | E7 | The eval suite through OpenCode |
 | E8 | The browser interface behind the origin proxy (`web_check.py`) |
 | E10 | Live: the web reader's isolation, control text through the router, and two long essay chats |
+| E13 | Tier 1 on vLLM: the stack on `--vllm-profile`, then `vllm_check.py`; then back to `--profile` |
 | E9 | The model helper, from a separate checkout, downloading nothing (`model_check.py`) |
 
 How it keeps the maintainer's setup safe:
@@ -521,6 +523,20 @@ def e12_lean(check: Check) -> None:
         check.expect("E12", 0 if found["mathlib"]["proved"] else 1, "a Mathlib proof wasn't proved")
 
 
+def e13_vllm(check: Check) -> None:
+    t = check.transcript("E13-vllm", "E13: tier 1 on vLLM, through the router (vllm_check.py)")
+    if not (check.args.vllm_profile and check.args.vllm_model):
+        t.write("no --vllm-profile and --vllm-model given")
+        check.fail("E13", "pass --vllm-profile and --vllm-model, or --skip E13")
+        return
+    env = {**os.environ, "AEGIS_TIER1_MODEL": check.args.vllm_model}
+    t.run([PY, "aegis.py", "up", "--profile", check.args.vllm_profile, "--no-build"], env=env, setup=True)
+    code, _ = t.run([PY, "docs/validation/vllm_check.py"], env=env)
+    check.expect("E13", code, "a vLLM check")
+    # Back to the release's own profile: its `up` stops the vLLM container before llama-server starts.
+    t.run([PY, "aegis.py", "up", "--profile", check.args.profile, "--no-build"], setup=True)
+
+
 STEPS: list[tuple[str, Callable[[Check], None]]] = [
     ("E0 environment", e0_environment),
     ("E1 lint and tests", e1_tests),
@@ -531,6 +547,7 @@ STEPS: list[tuple[str, Callable[[Check], None]]] = [
     ("E8 browser interface", e8_browser),
     ("E10 what the release added, live", e10_live),
     ("E12 Lean worker", e12_lean),
+    ("E13 vLLM tier", e13_vllm),
     ("E9 model helper", e9_models),
 ]
 
@@ -646,6 +663,8 @@ def parse(argv: list[str] | None = None) -> argparse.Namespace:
         "--sample-repo", required=True, help="a Git repository with a failing test, for the walkthrough"
     )
     parser.add_argument("--models-from", help="a folder with the profile's model files, for E9 to link")
+    parser.add_argument("--vllm-profile", help="a profile with tier 1 on vLLM, for E13")
+    parser.add_argument("--vllm-model", help="that tier's model folder (from `aegis.py models get`), for E13")
     parser.add_argument("--max-gb", type=float, default=0, help="what E9 may download (default: nothing)")
     parser.add_argument("--runs", type=int, default=2, help="runs of each eval fixture")
     parser.add_argument("--schema-runs", type=int, default=25, help="schema requests per tier in the walkthrough")

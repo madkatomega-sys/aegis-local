@@ -27,6 +27,7 @@ import os
 import re
 import shutil
 import signal
+import stat
 import statistics
 import subprocess
 import sys
@@ -342,11 +343,14 @@ class Stack:
         return [dict(zip(("id", "tool", "decision", "rule", "ok"), row, strict=True)) for row in rows]
 
     def models(self) -> dict[str, str]:
-        """Which model file each tier serves, as llama-server reports it."""
+        """Which model file each tier serves, as llama-server reports it; for a vLLM tier, its model folder."""
         profile = aegis.load_profile(aegis.running_profile() or self.cfg.get("AEGIS_PROFILE") or "cpu-only")
         host = aegis.llama_bind_host(self.cfg, self.runtime)
         found = {}
         for tier in aegis.TIERS:
+            if tier in aegis.vllm_tiers(profile):
+                found[tier] = f"{Path(aegis.model_path(self.cfg, profile, tier)).name} (vLLM)"
+                continue
             port = profile["tiers"][tier]["port"]
             try:
                 found[tier] = Path(aegis.http_json(f"http://{host}:{port}/props")["model_path"]).name
@@ -413,8 +417,8 @@ def run_one(
 ) -> dict[str, Any]:
     name = run_name(fixture.name, arm, n)
     work = out / "work" / name
-    if work.exists():
-        shutil.rmtree(work)
+    if work.exists():  # left by an interrupted run; Git makes its objects read-only, which Windows won't delete
+        shutil.rmtree(work, onexc=lambda func, path, _: (os.chmod(path, stat.S_IWRITE), func(path)))
     materialize(fixture, work)
     stack.load(work, fixture.prepare)
     first = stack.last_event() + 1

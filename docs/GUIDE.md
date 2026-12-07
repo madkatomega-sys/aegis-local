@@ -206,6 +206,28 @@ The 9B on tier 1 fixed 14 of 15 eval runs, against 10 of 19 with a 4B on tier 1.
 less memory than the profile assumes, use a smaller quantization (for example `Q4_K_M`) before you
 drop to a smaller model.
 
+### Tier 1 on vLLM (NVIDIA, optional)
+
+A profile can run tier 1 on [vLLM](https://docs.vllm.ai) instead of llama-server:
+`backend = "vllm"` under `[tiers.tier1]`, as in `config/profiles/nvidia-12gb-vllm.toml`. Tier 0
+stays on llama-server. vLLM serves several requests at once faster than llama-server, at the cost
+of a large image and a slower start.
+
+- **What it needs:** an NVIDIA GPU that Docker can use (`docker info` lists an `nvidia` runtime;
+  Docker Desktop on Windows has it), about 36 GB of disk for vLLM's image, and a model in
+  safetensors form, not GGUF.
+- **The model:** `python aegis.py models get --profile nvidia-12gb-vllm --only tier1` downloads the
+  catalog's folder into `models/<id>/`, checks every file's SHA-256, and points
+  `AEGIS_TIER1_MODEL` at the folder. It also sets `AEGIS_PROFILE`; set it back to switch profiles.
+- **Starting it:** `up` starts tier 1 in the `vllm-tier1` container, which has no route out and no
+  port on the host; only the router reaches it. The first start takes a few minutes while vLLM
+  loads the model and compiles for your GPU. `docker compose logs vllm-tier1` shows its progress.
+  Switching back to a llama-server profile stops the container first, to free the GPU.
+- **On a 12 GB card** the profile runs the 4B: no Qwen3.5-9B vLLM build fits with room for its
+  cache. There, llama-server with the same 4B was faster for one person, and the eval results
+  were the same ([measured](validation/vllm-2026-12-07-windows11-rtx4070/README.md)). vLLM pays off with several requests at once, and on
+  larger cards.
+
 ## 5. Start the stack
 
 ```bash

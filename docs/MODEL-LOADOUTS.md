@@ -67,6 +67,15 @@ The download is refused unless both the size and the hash match. To add a file:
 3. run `python -m pytest tests/test_models.py`, which checks every entry and every profile's
    `download` ids.
 
+**A tier on vLLM** needs a folder in safetensors form, not a GGUF. Its entry names the repository,
+a `revision` (a commit, never a branch) and `files`, each with its own `size` and `sha256`; `models
+get` puts them in `models/<id>/` and writes `aegis-model.json` there last, so `up` never starts on a
+half-fetched folder. Only large files have a SHA-256 in the tree listing; for the small ones
+(config, tokenizer), fetch them at that revision, check them against the listing's git hash, and
+hash them yourself. A quantized build is smaller than its GGUF counterpart only if it quantizes the
+same parts: Qwen3.5's W4A16 builds keep the embeddings, output head and linear-attention layers at
+16 bits, so the 9B is 11 GB and fits only on 16 GB cards and up.
+
 Today the `download` files of `nvidia-12gb`, `nvidia-8gb` and `cpu-only` are marked `measured`.
 The others are the profiles' candidates at their quantization, picked from the model maker's
 repository or a well-known repackager, and are untested.

@@ -402,7 +402,13 @@ def test_compose_images_follow_registry_and_version(repo_root):
     # workspace-prepare runs the code worker's image (its prepare.py), so the installed environment
     # matches the worker's Python exactly; it has no image or build of its own.
     shares = {"workspace-prepare": "code-worker", "web-egress": "web-reader", "lean-prepare": "lean-worker"}
+    # Run as their makers publish them, pinned by digest, never rebuilt or republished (vLLM's is ~20 GB).
+    upstream = {"vllm-tier1"}
     for name, service in compose["services"].items():
+        if name in upstream:
+            assert re.fullmatch(r"[a-z0-9./-]+:v[\d.]+@sha256:[0-9a-f]{64}", service["image"]), name
+            assert "build" not in service
+            continue
         image = shares.get(name, name)
         assert service["image"] == f"${{AEGIS_REGISTRY:-aegis-local}}/{image}:${{AEGIS_VERSION:-dev}}"
         assert ("build" in service) == (name not in shares)
@@ -448,6 +454,14 @@ def test_running_profile_is_unknown_when_a_tier_is_gone(run_dir, pid):
         (run_dir / "tier0.pid").unlink()
     else:
         (run_dir / "tier0.pid").write_text(pid)
+    assert aegis.running_profile() is None
+
+
+def test_a_vllm_tier_needs_no_process_of_its_own(run_dir):
+    aegis.record_profile("nvidia-12gb-vllm", left_running=False)
+    (run_dir / "tier1.pid").unlink()  # tier 1 runs in its container
+    assert aegis.running_profile() == "nvidia-12gb-vllm"
+    (run_dir / "tier0.pid").write_text("222")  # tier 0's llama-server is gone
     assert aegis.running_profile() is None
 
 
@@ -579,7 +593,9 @@ def test_the_web_reader_has_no_route_out_and_the_gateway_reaches_nothing_else(re
     assert set(gateway["networks"]) == {"web-gateway", "web-out"}
     assert gateway["user"] == "0:0" and set(gateway["cap_add"]) == {"NET_ADMIN", "SETGID", "SETUID"}  # netblock.py
     others = {k: v for k, v in services.items() if k != "web-egress"}
-    assert not any("cap_add" in v or "user" in v or v.get("privileged") for v in others.values())
+    assert not any("cap_add" in v or v.get("privileged") for v in others.values())
+    # Only the gateway runs as root; a service that sets a user sets one that isn't.
+    assert all(str(v["user"]).split(":")[0] not in {"0", "root"} for v in others.values() if "user" in v)
     for spec in (reader, gateway):
         assert spec["cap_drop"] == ["ALL"] and "no-new-privileges:true" in spec["security_opt"]
         assert spec["read_only"] and "ports" not in spec and "extra_hosts" not in spec
@@ -806,3 +822,123 @@ def test_down_stops_lean_too(fake_up, monkeypatch):
     assert aegis.main(["down"]) == 0
     down = next(args for args, _ in fake_up if "down" in args)
     assert "lean" in down
+
+
+# -- a vLLM tier -------------------------------------------------------------------------------
+
+
+def test_the_vllm_tier_reaches_only_the_router(repo_root):
+    import yaml
+
+    compose = yaml.safe_load((repo_root / "docker-compose.yml").read_text(encoding="utf-8"))
+    vllm = compose["services"]["vllm-tier1"]
+    assert vllm["profiles"] == ["vllm"]  # off unless aegis.py turns it on
+    assert vllm["networks"] == ["tier-vllm"] and "ports" not in vllm
+    assert compose["networks"]["tier-vllm"].get("internal") is True
+    on = {name for name, spec in compose["services"].items() if "tier-vllm" in spec.get("networks", [])}
+    assert on == {"vllm-tier1", "model-router"}
+    assert vllm["read_only"] is True and vllm["cap_drop"] == ["ALL"]
+    assert vllm["security_opt"] == ["no-new-privileges:true"] and vllm["user"] == "10001:10001"
+    env = vllm["environment"]
+    assert env["HF_HUB_OFFLINE"] == "1" and env["VLLM_NO_USAGE_STATS"] == "1" and env["DO_NOT_TRACK"] == "1"
+    assert vllm["volumes"] == ["${AEGIS_VLLM_MODEL:-./models/none}:/model:ro"]
+    assert "--served-model-name=tier1" in vllm["command"]  # the router names the tier as the model
+
+
+def vllm_profile() -> dict:
+    return aegis.load_profile("nvidia-12gb-vllm")
+
+
+def test_the_vllm_profile_is_valid():
+    assert aegis.validate_profile(vllm_profile()) == []
+    assert aegis.vllm_tiers(vllm_profile()) == ["tier1"]
+    assert aegis.vllm_tiers(aegis.load_profile("nvidia-12gb")) == []
+
+
+@pytest.mark.parametrize(
+    "change, problem",
+    [
+        (lambda p: p["tiers"]["tier0"].update(backend="vllm", gpu_memory=0.5, max_seqs=2), "only tier 1"),
+        (lambda p: p["profile"].update(vendor="amd"), "only on NVIDIA"),
+        (lambda p: p["tiers"]["tier1"].pop("gpu_memory"), "gpu_memory"),
+        (lambda p: p["tiers"]["tier1"].update(gpu_memory=1.0), "gpu_memory"),
+        (lambda p: p["tiers"]["tier1"].pop("max_seqs"), "max_seqs"),
+        (lambda p: p["tiers"]["tier1"].update(backend="sglang"), "backend"),
+    ],
+)
+def test_a_vllm_tier_that_cannot_run_is_refused(change, problem):
+    profile = vllm_profile()
+    change(profile)
+    assert any(problem in p for p in aegis.validate_profile(profile))
+
+
+@pytest.fixture
+def vllm_up(fake_up, monkeypatch, tmp_path):
+    """`up` with tier 1 on vLLM: tier 0's llama-server faked, the model folder in tmp_path."""
+    started = []
+    folder = tmp_path / "qwen-st"
+    folder.mkdir()
+    gguf = tmp_path / "tier0.gguf"
+    gguf.write_bytes(b"gguf")
+    cfg = {"AEGIS_PROFILE": "nvidia-12gb-vllm", "AEGIS_TIER0_MODEL": str(gguf), "AEGIS_TIER1_MODEL": str(folder)}
+    monkeypatch.setattr(aegis, "settings", lambda: cfg)
+    monkeypatch.setattr(aegis, "llama_binary", lambda cfg: "llama-server")
+    monkeypatch.setattr(aegis, "llama_bind_host", lambda cfg, runtime: "127.0.0.1")
+    monkeypatch.setattr(aegis, "port_in_use", lambda host, port: False)
+    monkeypatch.setattr(aegis, "start_tier", lambda binary, tier, spec, model, host: started.append(tier) or FakeProc())
+    monkeypatch.setattr(aegis, "wait_healthy", lambda *a, **k: True)
+    monkeypatch.setattr(aegis, "record_profile", lambda name, left_running: None)
+    return started, folder, cfg
+
+
+class FakeProc:
+    pid = 1
+    returncode = None
+
+    def poll(self):
+        return None
+
+
+def test_up_starts_tier1_in_the_vllm_container(vllm_up, fake_up):
+    started, folder, _ = vllm_up
+    (folder / aegis.MODEL_MANIFEST).write_text("{}", encoding="utf-8")
+    assert aegis.main(["up", "--no-build"]) == 0
+    assert started == ["tier0"]  # llama-server for tier 0 only
+    args, env = next((a, e) for a, e in fake_up if a[0] == "up")
+    assert "vllm" in env["COMPOSE_PROFILES"].split(",")
+    assert env["AEGIS_TIER1_URL"] == "http://vllm-tier1:8000/v1"
+    assert env["AEGIS_TIER0_URL"] == "http://host.docker.internal:8080/v1"
+    assert env["AEGIS_VLLM_MODEL"] == folder.as_posix()
+    assert (env["AEGIS_VLLM_CTX"], env["AEGIS_VLLM_GPU_MEMORY"], env["AEGIS_VLLM_MAX_SEQS"]) == ("32768", "0.8", "4")
+    assert args[args.index("--wait-timeout") + 1] == "900"  # vLLM compiles for the GPU on its first start
+
+
+def test_up_refuses_a_vllm_folder_that_was_not_finished(vllm_up, fake_up):
+    with pytest.raises(SystemExit):
+        aegis.main(["up", "--no-build"])  # no manifest: `models get` didn't finish
+    assert not any(a[0] == "up" for a, _ in fake_up)
+
+
+def test_up_with_no_inference_leaves_the_vllm_container_alone(vllm_up, fake_up):
+    assert aegis.main(["up", "--no-inference", "--no-build"]) == 0
+    _, env = next((a, e) for a, e in fake_up if a[0] == "up")
+    assert "vllm" not in env.get("COMPOSE_PROFILES", "") and "AEGIS_VLLM_MODEL" not in env
+    assert env["AEGIS_TIER1_URL"] == "http://vllm-tier1:8000/v1"
+    assert not any("vllm-tier1" in a for a, _ in fake_up)  # not stopped either
+
+
+def test_up_with_a_llama_profile_stops_a_vllm_tier_first(vllm_up, fake_up):
+    _, _, cfg = vllm_up
+    cfg["AEGIS_PROFILE"] = "nvidia-12gb"
+    cfg["AEGIS_TIER1_MODEL"] = cfg["AEGIS_TIER0_MODEL"]
+    assert aegis.main(["up", "--no-build"]) == 0
+    calls = [a for a, _ in fake_up]
+    stop = calls.index(("--profile", "vllm", "rm", "--stop", "--force", "vllm-tier1"))
+    assert stop < next(i for i, a in enumerate(calls) if a[0] == "up")
+
+
+def test_down_stops_the_vllm_tier_too(fake_up, monkeypatch):
+    monkeypatch.setattr(aegis, "stop_tiers", lambda: None)
+    assert aegis.main(["down"]) == 0
+    down = next(a for a, _ in fake_up if "down" in a)
+    assert "vllm" in down

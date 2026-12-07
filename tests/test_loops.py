@@ -534,3 +534,14 @@ def test_a_pause_at_the_end_of_a_paragraph_keeps_the_break():
     text = habitual(4).replace(f"of {WORDS[3]}.", f"of {WORDS[3]}.\n\nMore words follow.")
     w, shown = steered(text)
     assert w.paused and shown.endswith(f"of {WORDS[3]}.\n\n")
+
+
+def test_vllm_s_reasoning_field_is_passed_on_as_reasoning_content(ask):
+    """vLLM sends the thinking as `reasoning`; while moving names it sent both, with the same text."""
+    thought, text = prose(30), prose(40, 2)
+    out, _ = ask([*said(thought, "reasoning"), *said(text), STOP])
+    assert (out["reasoning_content"], out["content"]) == (thought, text)
+    both = [{"delta": {"reasoning": d["delta"]["reasoning"], "reasoning_content": d["delta"]["reasoning"]}}
+            for d in said(thought, "reasoning")]  # fmt: skip
+    out, _ = ask([*both, *said(text), STOP])
+    assert out["reasoning_content"] == thought  # not twice

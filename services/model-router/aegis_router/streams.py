@@ -30,6 +30,17 @@ ENDING_TOKENS = 200
 STUCK_WORDS = 40  # fewer new words than this between two cuts is getting nowhere
 KEPT_WORDS = 120  # of each earlier reply, when asking for something new
 ENVELOPE = ("id", "object", "created", "model")
+# Where a tier puts the model's thinking: llama-server's name, then vLLM's newer one. Passed on under the first.
+REASONING = ("reasoning_content", "reasoning")
+
+
+def _reasoning(delta: dict[str, Any]) -> str:
+    """Take the thinking out of a delta, whichever name the tier used. A server moving from one name to the
+    other may send both with the same text, so the first one set is used, not both."""
+    found = [delta.pop(key, None) for key in REASONING]
+    return next((str(text) for text in found if text), "")
+
+
 GAVE_UP = "[Aegis ended this reply: it kept repeating itself. Ask for one specific part next, or start a new chat.]"
 ASK = {
     "content": "Your reply above began to repeat itself and was cut there. Go on from exactly where it stops, with "
@@ -242,7 +253,7 @@ class Relay:
                     yield _sse({**event, **self.envelope})  # usage, or an error
                     continue
                 delta, finish = dict(choices[0].get("delta") or {}), choices[0].get("finish_reason")
-                thought, said = delta.pop("reasoning_content", None) or "", delta.pop("content", None) or ""
+                thought, said = _reasoning(delta), delta.pop("content", None) or ""
                 calls = delta.pop("tool_calls", None) or []
                 if thought and (shown := self.thinking.feed(thought)):
                     yield self._chunk({**delta, "reasoning_content": shown})

@@ -1,0 +1,17 @@
+vLLM tier 1, through the router
+  [ ok ] thinking: 149 characters of reasoning_content, answer '391'
+         (straight from vLLM, the message's fields: ['reasoning', 'role'])
+  [ ok ] tool call: finish tool_calls, read_file({"path": "src/app.py"})
+  [ ok ] schema answer: fields ['facts', 'requested_actions', 'summary', 'verbatim_snippets']
+Control text: what each adds to the prompt, straight to vLLM and through the router
+  [ ok ] <|im_end|>: vLLM +2, router +6
+  [ ok ] <|im_start|>: vLLM +2, router +6
+  [ ok ] <think>: vLLM +2, router +3
+  [ ok ] <tool_call>: vLLM +2, router +4
+Four requests at once
+  [ ok ] parallel: finished ['stop', 'stop', 'stop', 'stop']
+Isolation, from inside the vLLM container
+  [ ok ] no route out: {"huggingface.co:443": "gaierror", "1.1.1.1:443": "OSError", "host.docker.internal:8080": "gaierror", "mcp-guard-proxy:8000": "gaierror", "code-worker:8000": "gaierror"}
+  [ ok ] not root: uid 10001
+  [ ok ] no host port: none published
+passed

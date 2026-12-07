@@ -35,6 +35,7 @@ triggers. (The sandbox limits the damage such weights could do, but detecting th
 | A reply that repeats itself without end | The router watches each streamed reply, cuts a loop where it began and asks the model to go on or end; a tool call is passed on only once whole, so one whose arguments loop never reaches a tool | Router (`loops.py`, `streams.py`) |
 | Infinite loops and retry spirals | Canonical call hashing, oscillation detection, near-duplicate failure streaks, a failure-streak limit that workspace edits don't reset, a call budget; a stuck chat pauses until the user's next message | Guard |
 | Destructive commands | Allowlisted commands, no shell, read-only root, `tmpfs` scratch, dropped capabilities, resource limits | Sandbox workers |
+| A vLLM tier (optional) reaching out, or being reached | vLLM's own image, pinned by digest, in a container on a network with no route out that only the router shares; no port on the host; a user other than root, read-only root, no capabilities, and offline with usage statistics off. The model folder is mounted read-only. Checked live by `vllm_check.py` (release step E13) | `vllm-tier1`, Compose |
 | Data exfiltration from sandboxes | Internal-only network with no route out | Compose networks |
 | A malicious or compromised package installed for the project's tests (`workspace prepare`) | The install runs in its own container: it has network access but never sees the repository (it gets only the dependency list), holds no tokens, and shares no network with the router, guard, or workers. By default it installs wheels only, so no build script runs. Requirements must name packages on the index: no pip options, URLs, or paths. The worker mounts the result read-only. The user starts it; the agent can't | `workspace-prepare`, `prepare.py` |
 | Host file damage | Repo copied into a volume; changes leave only as an exported diff the user applies | `aegis.py workspace` |
@@ -139,6 +140,11 @@ triggers. (The sandbox limits the damage such weights could do, but detecting th
      chat reads as trusted.
   So it suits changes the user often asks for in tainted chats and can undo cheaply (workspace
   edits, under git); not deleting, pushing or anything outbound. It can't be the default.
+- **vLLM runs code it compiles.** Triton and torch compile GPU kernels when vLLM starts and load
+  them, so the vLLM container has one writable folder where files can be executed (`/cache`, in
+  memory); `/tmp` stays `noexec`. What vLLM compiles comes from its own image, not from requests, and
+  the container can reach nothing but the router. Its image is about 36 GB and isn't rebuilt from
+  this repository, so its contents are vLLM's, not reviewed here.
 - **The extractor is a model.** Quarantine reduces injection risk; it doesn't remove it. A
   crafted payload could still shape the extracted fields. Approvals are the backstop.
 - **A page can shape its own summary.** In the [injection tests](validation/web-sources-2026-11-30-windows11/README.md), 1 of 8 new

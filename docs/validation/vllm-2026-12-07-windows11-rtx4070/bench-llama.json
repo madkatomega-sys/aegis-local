@@ -1,0 +1,91 @@
+{
+  "label": "llama-4b-q4_k_m",
+  "prompt_tokens_per_s": 5305.8,
+  "single_tokens_per_s": 122.6,
+  "single_first_token_s": 0.41,
+  "parallel4_total_tokens_per_s": 117.3,
+  "parallel4_all_finished": true,
+  "raw": {
+    "prompts": [
+      5305.812973892326,
+      5371.16040956245,
+      5230.2576891047365
+    ],
+    "singles": [
+      {
+        "tokens": 862,
+        "finish": "stop",
+        "first": 0.40600000000267755,
+        "rate": 122.5824800910257,
+        "started": 54789.437,
+        "ended": 54796.875
+      },
+      {
+        "tokens": 900,
+        "finish": "length",
+        "first": 0.4210000000020955,
+        "rate": 123.33835822943198,
+        "started": 54796.875,
+        "ended": 54804.593
+      },
+      {
+        "tokens": 778,
+        "finish": "stop",
+        "first": 0.39099999999598367,
+        "rate": 122.34628086169344,
+        "started": 54804.593,
+        "ended": 54811.343
+      }
+    ],
+    "parallels": [
+      {
+        "total_rate": 118.43971631205441,
+        "finished": [
+          "length",
+          "stop",
+          "stop",
+          "stop"
+        ],
+        "tokens": [
+          900,
+          884,
+          839,
+          884
+        ],
+        "wall": 29.610000000000582
+      },
+      {
+        "total_rate": 117.27893917868295,
+        "finished": [
+          "length",
+          "length",
+          "length",
+          "stop"
+        ],
+        "tokens": [
+          900,
+          900,
+          900,
+          767
+        ],
+        "wall": 29.56199999999808
+      },
+      {
+        "total_rate": 116.46314650068587,
+        "finished": [
+          "stop",
+          "length",
+          "length",
+          "stop"
+        ],
+        "tokens": [
+          806,
+          900,
+          900,
+          837
+        ],
+        "wall": 29.56300000000192
+      }
+    ]
+  }
+}
