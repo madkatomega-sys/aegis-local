@@ -96,6 +96,32 @@ size = 13597177568
 sha256 = "babd1e389d386352f71600765d37390f7dc993fbfad6725caccf996ffe34aecf"
 license = "apache-2.0"
 
+# For a tier with `backend = "vllm"`: a folder of safetensors, config and tokenizer files, at a pinned
+# revision, each pinned by size and SHA-256. `models get` puts them in models/<id>/. Checked on Hugging
+# Face on 2026-12-06: not gated, licensed as shown. Only the files vLLM reads are listed (the vision
+# processor's configs too: the checkpoint is Qwen3.5's image-and-text model, served for text only).
+
+[models."qwen3.5-4b-w4a16"]
+name = "Qwen3.5-4B W4A16 (vLLM)"
+repo = "RedHatAI/Qwen3.5-4B-quantized.w4a16"
+revision = "f3f027c49860378a1ca851dbe71ca604122efa64"
+license = "apache-2.0"
+measured = "docs/validation/vllm-2026-12-07-windows11-rtx4070/README.md"
+files = [
+  { path = "model.safetensors", size = 5280843568, sha256 = "5344d6c32686889991812e25b0ca363b6983c9b585ff44f5f4c5b2100354646a" },
+  { path = "model_mtp.safetensors", size = 241200704, sha256 = "7f993d7b896c6d3c72ee66fd446b28bcf316d5f5ce4a0427c0442dfe461cbe1b" },
+  { path = "model.safetensors.index.json", size = 79230, sha256 = "6c311943cc50f02291e7678b69fab0e9e6a0885fcb435ac6f10225c28b99c1da" },
+  { path = "config.json", size = 15507, sha256 = "c0e62b3248e5f8847c76ea8f18e19c52db6d1cbcb4f2e636cee33063dd541043" },
+  { path = "generation_config.json", size = 115, sha256 = "265579a8b4ae793b451baf40b93fbb5e8c19a197899ad36c787f838ca8303254" },
+  { path = "chat_template.jinja", size = 7756, sha256 = "a4aee8afcf2e0711942cf848899be66016f8d14a889ff9ede07bca099c28f715" },
+  { path = "tokenizer.json", size = 12807982, sha256 = "5f9e4d4901a92b997e463c1f46055088b6cca5ca61a6522d1b9f64c4bb81cb42" },
+  { path = "tokenizer_config.json", size = 16710, sha256 = "316230d6a809701f4db5ea8f8fc862bc3a6f3229c937c174e674ff3ca0a64ac8" },
+  { path = "vocab.json", size = 6722759, sha256 = "ce99b4cb2983d118806ce0a8b777a35b093e2000a503ebde25853284c9dfa003" },
+  { path = "merges.txt", size = 3353259, sha256 = "a9d356d7bdf1ef4949e3e748e95b8e10ad9d4e2e838eddc38a0a7b6b94d1db8d" },
+  { path = "preprocessor_config.json", size = 390, sha256 = "27225450ac9c6529872ee1924fcb0962ff5634834f817040f444118116f4e516" },
+  { path = "video_preprocessor_config.json", size = 385, sha256 = "7768af27c1fafa9cc9011c1dc20067e03f8915e03b63504550e11d5066986d13" },
+]
+
 # Models for the writing auditor (`python aegis.py models auditor`), run on the CPU with ONNX
 # Runtime inside its sandbox. Each is a few files at a pinned revision, each pinned by size and
 # SHA-256. The auditor works without them (keyword search only); with an embedding model it adds

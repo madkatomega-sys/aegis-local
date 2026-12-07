@@ -74,6 +74,11 @@ COMPOSE_FILE = ROOT / "docker-compose.yml"
 ROUTER = "http://127.0.0.1:4000"
 GUARD = "http://127.0.0.1:4100"
 TIERS = ("tier0", "tier1")
+# How a tier runs: llama-server on the host, or vLLM in a GPU container (tier 1 only; see the vllm-tier1 service).
+TIER_BACKENDS = ("llama", "vllm")
+VLLM_SERVICE = "vllm-tier1"
+VLLM_URL = f"http://{VLLM_SERVICE}:8000/v1"  # on the router's own network; no port on the host
+MODEL_MANIFEST = "aegis-model.json"  # written into a model folder once every file has checked out
 BACKENDS = {"cuda", "hip", "rocm", "sycl", "vulkan", "metal", "cpu"}
 # The mounted checkout belongs to a host user, not the worker's uid, so Git calls it "dubious
 # ownership". Neither `git -c` nor GIT_CONFIG_* reach the upload-pack process a local clone spawns
@@ -206,7 +211,23 @@ def validate_profile(profile: dict[str, Any]) -> list[str]:
         if spec is None:
             problems.append(f"missing [tiers.{tier}]")
             continue
-        for field, kind in (("ctx", int), ("gpu_layers", int), ("port", int), ("model", str), ("extra_args", list)):
+        backend = tier_backend(spec)
+        if backend not in TIER_BACKENDS:
+            problems.append(f"tiers.{tier}.backend must be one of {list(TIER_BACKENDS)}, got {backend!r}")
+            continue
+        fields: tuple[tuple[str, type], ...] = (("ctx", int), ("port", int), ("model", str))
+        if backend == "llama":
+            fields += (("gpu_layers", int), ("extra_args", list))
+        else:
+            fields += (("max_seqs", int),)
+            if tier != "tier1":
+                problems.append(f"tiers.{tier}: only tier 1 can run on vLLM")
+            if profile["profile"].get("vendor") != "nvidia":
+                problems.append(f"tiers.{tier}: vLLM runs only on NVIDIA GPUs here")
+            memory = spec.get("gpu_memory")
+            if not isinstance(memory, float) or not 0.1 <= memory <= 0.95:
+                problems.append(f"tiers.{tier}.gpu_memory must be a fraction of the card, 0.1 to 0.95")
+        for field, kind in fields:
             if not isinstance(spec.get(field), kind):
                 problems.append(f"tiers.{tier}.{field} must be {kind.__name__}")
         port = spec.get("port")
@@ -220,6 +241,33 @@ def validate_profile(profile: dict[str, Any]) -> list[str]:
 
 def model_path(cfg: dict[str, str], profile: dict[str, Any], tier: str) -> str:
     return cfg.get(f"AEGIS_{tier.upper()}_MODEL") or profile["tiers"][tier].get("model", "")
+
+
+def tier_backend(spec: dict[str, Any]) -> str:
+    return str(spec.get("backend", "llama"))
+
+
+def vllm_tiers(profile: dict[str, Any]) -> list[str]:
+    return [tier for tier in TIERS if tier_backend(profile["tiers"][tier]) == "vllm"]
+
+
+def model_ready(model: str, backend: str) -> bool:
+    """A GGUF file for llama-server; for vLLM, a folder `models get` finished (its manifest is written last)."""
+    if not model:
+        return False
+    path = Path(model)
+    return (path / MODEL_MANIFEST).is_file() if backend == "vllm" else path.is_file()
+
+
+def entry_files(entry: dict[str, Any]) -> list[dict[str, Any]]:
+    """A catalog entry's files: one GGUF, or a folder of files (safetensors, config, tokenizer) for vLLM."""
+    if "files" in entry:
+        return [{**f, "repo": entry["repo"], "revision": entry["revision"]} for f in entry["files"]]
+    return [entry]
+
+
+def entry_size(entry: dict[str, Any]) -> int:
+    return sum(f["size"] for f in entry_files(entry))
 
 
 # -- models: detect the hardware, suggest a profile, fetch its model files --------------------
@@ -510,8 +558,9 @@ def cmd_models(args: argparse.Namespace) -> int:
         print(f"{'id':26} {'size':>9}  {'license':11} measured  repository / file")
         for model_id, entry in catalog.items():
             mark = "yes" if entry.get("measured") else "-"
-            print(f"{model_id:26} {entry['size'] / 1e9:6.2f} GB  {entry['license']:11} {mark:9} "
-                  f"{entry['repo']}/{entry['path']}")  # fmt: skip
+            where = f"{entry['repo']} ({len(entry['files'])} files, vLLM)" if "files" in entry else entry["path"]
+            print(f"{model_id:26} {entry_size(entry) / 1e9:6.2f} GB  {entry['license']:11} {mark:9} "
+                  f"{where if 'files' in entry else entry['repo'] + '/' + where}")  # fmt: skip
         return 0
 
     if args.action == "auditor":
@@ -519,12 +568,13 @@ def cmd_models(args: argparse.Namespace) -> int:
 
     cfg = settings()
     if args.action == "verify":
-        by_file = {entry["path"]: (model_id, entry) for model_id, entry in catalog.items()}
+        # A GGUF is known by its file name; a vLLM model by its folder, which `models get` names after its id.
+        by_file = {entry.get("path", model_id): (model_id, entry) for model_id, entry in catalog.items()}
         bad = 0
         for tier in TIERS:
             configured = cfg.get(f"AEGIS_{tier.upper()}_MODEL", "")
             path = Path(configured) if configured else None
-            if path is None or not path.is_file():
+            if path is None or not path.exists():
                 print(f"{tier}: no model file at {configured or '(unset in .env)'}")
                 bad += 1
                 continue
@@ -532,7 +582,11 @@ def cmd_models(args: argparse.Namespace) -> int:
             if known is None:
                 print(f"{tier}: {path.name} isn't in config/models.toml, so there is no hash to check it against")
                 continue
-            ok = path.stat().st_size == known[1]["size"] and sha256_of(path) == known[1]["sha256"]
+            files = [(path / f["path"] if path.is_dir() else path, f) for f in entry_files(known[1])]
+            ok = all(
+                where.is_file() and where.stat().st_size == f["size"] and sha256_of(where) == f["sha256"]
+                for where, f in files
+            )
             print(f"{tier}: {path.name} {'matches' if ok else 'DOES NOT MATCH'} {known[0]}")
             bad += 0 if ok else 1
         for use in AUDITOR_USES:
@@ -562,7 +616,7 @@ def cmd_models(args: argparse.Namespace) -> int:
         profile = load_profile(suggested)
         for tier, model_id in model_plan(profile, catalog, {}).items():
             entry = catalog[model_id]
-            print(f"  {tier}: {entry['name']}, {entry['size'] / 1e9:.2f} GB, {entry['license']}"
+            print(f"  {tier}: {entry['name']}, {entry_size(entry) / 1e9:.2f} GB, {entry['license']}"
                   f"{', measured' if entry.get('measured') else ''}")  # fmt: skip
         current = cfg.get("AEGIS_PROFILE")
         if current and current != suggested:
@@ -578,18 +632,23 @@ def cmd_models(args: argparse.Namespace) -> int:
         plan = {args.only: plan[args.only]}
     dest_dir = Path(args.dir).expanduser().resolve() if args.dir else MODELS_DIR
     dest_dir.mkdir(parents=True, exist_ok=True)
-    todo = []
+    todo = []  # (tier, the path .env gets, [(file entry, where it goes, present)])
     print(f"profile {name}; files go to {dest_dir}")
     for tier, model_id in plan.items():
         entry = catalog[model_id]
-        dest = dest_dir / entry["path"]
-        present = dest.is_file() and dest.stat().st_size == entry["size"]
-        note = "already there (will be checked)" if present else f"{entry['size'] / 1e9:.2f} GB to download"
+        # A GGUF is one file; a vLLM model is a folder named after its id.
+        target = dest_dir / model_id if "files" in entry else dest_dir / entry["path"]
+        files = []
+        for f in entry_files(entry):
+            where = target / f["path"] if "files" in entry else target
+            files.append((f, where, where.is_file() and where.stat().st_size == f["size"]))
+        missing = sum(f["size"] for f, _, present in files if not present)
+        note = f"{missing / 1e9:.2f} GB to download" if missing else "already there (will be checked)"
         print(f"  {tier}: {entry['name']} from huggingface.co/{entry['repo']} ({entry['license']}), {note}")
-        todo.append((tier, entry, dest, present))
+        todo.append((tier, model_id, target, files))
     # Both tiers may use the same file: fetch and check it once.
-    unique = list({dest: (entry, dest, present) for _, entry, dest, present in todo}.values())
-    needed = sum(entry["size"] for entry, _, present in unique if not present)
+    unique = list({where: (f, where, present) for *_, files in todo for f, where, present in files}.values())
+    needed = sum(f["size"] for f, _, present in unique if not present)
     free = shutil.disk_usage(dest_dir).free
     if needed > free:
         die(f"needs {needed / 1e9:.1f} GB, but {dest_dir} has {free / 1e9:.1f} GB free")
@@ -603,6 +662,10 @@ def cmd_models(args: argparse.Namespace) -> int:
         if answer not in {"y", "yes"}:
             print("nothing downloaded")
             return 1
+    for _, model_id, target, _ in todo:
+        if "files" in catalog[model_id]:
+            target.mkdir(parents=True, exist_ok=True)
+            (target / MODEL_MANIFEST).unlink(missing_ok=True)  # not usable until every file checks out
     for entry, dest, present in unique:
         if present:
             print(f"  checking {dest.name}")
@@ -610,11 +673,16 @@ def cmd_models(args: argparse.Namespace) -> int:
                 continue
             die(f"{dest} has the right size but not the right SHA-256; move it aside and run again")
         print(f"  downloading {dest.name}")
+        dest.parent.mkdir(parents=True, exist_ok=True)
         download_model(entry, dest)
+    for _, model_id, target, files in todo:
+        if "files" in catalog[model_id]:
+            manifest = {"id": model_id, "files": [f["path"] for f, _, _ in files]}
+            (target / MODEL_MANIFEST).write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     env_file = ROOT / ".env"
     if not env_file.is_file() and (ROOT / ".env.example").is_file():
         shutil.copyfile(ROOT / ".env.example", env_file)
-    values = {f"AEGIS_{tier.upper()}_MODEL": dest.as_posix() for tier, _, dest, _ in todo}
+    values = {f"AEGIS_{tier.upper()}_MODEL": target.as_posix() for tier, _, target, _ in todo}
     values["AEGIS_PROFILE"] = name
     set_env_values(env_file, values)
     print("verified, and .env now points at them:")
@@ -793,10 +861,16 @@ def record_profile(name: str, left_running: bool) -> None:
 
 
 def running_profile() -> str | None:
-    """The profile the running tiers were started with, or None if `up` didn't start them all."""
+    """The profile the running tiers were started with, or None if `up` didn't start them all.
+
+    A vLLM tier runs in its container, not as a process `up` started, so only llama-server tiers are checked."""
     if not RUN_PROFILE.is_file():
         return None
+    name = RUN_PROFILE.read_text(encoding="utf-8").strip()
+    on_vllm = vllm_tiers(load_profile(name)) if (PROFILES / f"{name}.toml").is_file() else []
     for tier in TIERS:
+        if tier in on_vllm:
+            continue
         try:
             pid = int((RUN / f"{tier}.pid").read_text(encoding="utf-8").strip())
         except (OSError, ValueError):
@@ -838,6 +912,18 @@ def stop_tiers() -> None:
 # -- commands --------------------------------------------------------------------------------
 
 
+def docker_has_nvidia(runtime: str) -> bool:
+    """Whether containers can be given the NVIDIA GPU (Docker's nvidia runtime, as Docker Desktop and the
+    NVIDIA Container Toolkit set up)."""
+    try:
+        out = subprocess.run(
+            [runtime, "info", "--format", "{{json .Runtimes}}"], capture_output=True, text=True, timeout=30, check=False
+        ).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return "nvidia" in out
+
+
 def cmd_doctor(args: argparse.Namespace) -> int:
     cfg = settings()
     failures = 0
@@ -877,11 +963,22 @@ def cmd_doctor(args: argparse.Namespace) -> int:
 
     if not problems:
         for tier in TIERS:
+            backend = tier_backend(profile["tiers"][tier])
             model = model_path(cfg, profile, tier)
-            exists = bool(model) and Path(model).is_file()
+            exists = model_ready(model, backend)
             label = model or f"not set (AEGIS_{tier.upper()}_MODEL)"
-            say("ok" if exists else "FAIL", f"{tier} model: {label}")
+            say(
+                "ok" if exists else "FAIL", f"{tier} model ({'vLLM' if backend == 'vllm' else 'llama-server'}): {label}"
+            )
             failures += not exists
+            if backend == "vllm":
+                gpu = runtime is not None and docker_has_nvidia(runtime)
+                say(
+                    "ok" if gpu else "FAIL",
+                    f"{tier}: the container runtime {'has' if gpu else 'lacks'} NVIDIA GPU support",
+                )
+                failures += not gpu
+                continue
             port = profile["tiers"][tier]["port"]
             if port_in_use("127.0.0.1", port):
                 say("warn", f"port {port} for {tier} is already in use")
@@ -939,10 +1036,28 @@ def cmd_up(args: argparse.Namespace) -> int:
         # Qdrant holds the writing auditor's vectors; it runs only when there's a model to make them.
         compose_profiles.append("embeddings")
         env["AEGIS_QDRANT_KEY"] = ensure_secret("AEGIS_QDRANT_KEY")
-    if compose_profiles:
-        env["COMPOSE_PROFILES"] = ",".join(compose_profiles)
+    on_vllm = vllm_tiers(profile)
     for tier in TIERS:
         env[f"AEGIS_{tier.upper()}_URL"] = f"http://host.docker.internal:{profile['tiers'][tier]['port']}/v1"
+    for tier in on_vllm:
+        env[f"AEGIS_{tier.upper()}_URL"] = VLLM_URL
+    if on_vllm and not args.no_inference:
+        spec = profile["tiers"][on_vllm[0]]
+        model = model_path(cfg, profile, on_vllm[0])
+        if not model_ready(model, "vllm"):
+            die(f"{on_vllm[0]} model folder not ready: {model or '(unset)'}; run `python aegis.py models get`")
+        compose_profiles.append("vllm")
+        env |= {
+            "AEGIS_VLLM_MODEL": Path(model).as_posix(),
+            "AEGIS_VLLM_CTX": str(spec["ctx"]),
+            "AEGIS_VLLM_GPU_MEMORY": str(spec["gpu_memory"]),
+            "AEGIS_VLLM_MAX_SEQS": str(spec["max_seqs"]),
+        }
+    elif not args.no_inference:
+        # A vLLM tier from another profile would hold the GPU llama-server is about to use.
+        compose(runtime, "--profile", "vllm", "rm", "--stop", "--force", VLLM_SERVICE, env=env, capture=True)
+    if compose_profiles:
+        env["COMPOSE_PROFILES"] = ",".join(compose_profiles)
 
     if not args.no_inference:
         binary = llama_binary(cfg)
@@ -952,6 +1067,8 @@ def cmd_up(args: argparse.Namespace) -> int:
         left = []
         for tier in TIERS:
             spec = profile["tiers"][tier]
+            if tier in on_vllm:
+                continue  # its container starts with the stack below
             model = model_path(cfg, profile, tier)
             if not model or not Path(model).is_file():
                 die(f"{tier} model file not found: {model or '(unset)'}; set AEGIS_{tier.upper()}_MODEL in .env")
@@ -965,6 +1082,8 @@ def cmd_up(args: argparse.Namespace) -> int:
         if started:
             record_profile(name, left_running=bool(left))
         for tier in TIERS:
+            if tier in on_vllm:
+                continue
             port = profile["tiers"][tier]["port"]
             proc = started.get(tier)
             if not wait_healthy(host, port, args.timeout, proc):
@@ -992,8 +1111,13 @@ def cmd_up(args: argparse.Namespace) -> int:
     if "lean" not in compose_profiles:
         compose(runtime, "--profile", "lean", "rm", "--stop", "--force", "lean-worker", env=env, capture=True)
     # --wait returns once every container's health check passes, so the stack is usable on return.
-    if compose(runtime, *up_args, "--wait", "--wait-timeout", "180", env=env).returncode != 0:
-        die("container stack failed to start or become healthy; see `docker compose logs`")
+    # vLLM loads the model and compiles for this GPU on start: minutes, the first time.
+    wait = str(int(max(args.timeout, 900))) if "vllm" in compose_profiles else "180"
+    if "vllm" in compose_profiles:
+        print(f"{on_vllm[0]}: starting vLLM in the {VLLM_SERVICE} container; up to {wait}s for it to load")
+    if compose(runtime, *up_args, "--wait", "--wait-timeout", wait, env=env).returncode != 0:
+        hint = f"; `docker compose logs {VLLM_SERVICE}` for vLLM" if "vllm" in compose_profiles else ""
+        die(f"container stack failed to start or become healthy; see `docker compose logs`{hint}")
     print(f"router: {ROUTER}/v1    guard: {GUARD}/mcp")
     print("next: python aegis.py opencode   (or run `python aegis.py env` and start opencode yourself)")
     return 0
@@ -1003,7 +1127,7 @@ def cmd_down(args: argparse.Namespace) -> int:
     cfg = settings()
     runtime = detect_runtime(cfg)
     if runtime:
-        profiles = ("--profile", "web", "--profile", "embeddings", "--profile", "lean")
+        profiles = ("--profile", "web", "--profile", "embeddings", "--profile", "lean", "--profile", "vllm")
         compose(runtime, *profiles, "down", env=read_env_file(TOKENS))
     stop_tiers()
     return 0
@@ -1381,7 +1505,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("up", help="start inference tiers and the container stack")
     p.add_argument("--profile")
-    p.add_argument("--no-inference", action="store_true", help="don't start llama-server (use one already running)")
+    p.add_argument(
+        "--no-inference", action="store_true", help="don't start or stop the tiers (llama-server, vLLM): use what runs"
+    )
     p.add_argument("--no-build", action="store_true", help="don't rebuild container images")
     p.add_argument("--pull", action="store_true", help=f"use the published {VERSION} images instead of building")
     p.add_argument("--timeout", type=float, default=600.0, help="seconds to wait for each tier to load")

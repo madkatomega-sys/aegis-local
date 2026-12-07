@@ -544,6 +544,14 @@ Sizes: S is up to half a day, M one to two days, L more than two days.
   (`aegis.py pending`, the ledger). The design's cases are tests, misses included; the scripted
   injection's own patch copies nothing and goes through under `when_carrying`, which is why it stays
   opt-in. Checked live through the guard.
+- **L5 is done:** a tier 1 on vLLM (`backend = "vllm"`, profile `nvidia-12gb-vllm`), in a GPU
+  container with no route out and no host port, from vLLM's own image pinned by digest. `models get`
+  fetches safetensors folders pinned file by file. Checked live: thinking (the router now takes
+  vLLM's `reasoning` field), tool calls, schema answers, control text, four requests at once and the
+  loop guard; release step E13 runs these checks. Measured beside llama.cpp with the same 4B on an
+  RTX 4070 ([evidence](validation/vllm-2026-12-07-windows11-rtx4070/README.md)): the eval fixed 13 of 18 on vLLM and 14 of 18 on llama.cpp, and
+  llama.cpp was faster for one request (123 against 76 tokens/s); vLLM led only with four at once.
+  No Qwen3.5-9B vLLM build fits 12 GB.
 
 If 0.5 runs long, L1 and L5 move to 0.6. They are the largest and most open-ended, and nothing
 else depends on them.

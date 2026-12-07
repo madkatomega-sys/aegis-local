@@ -1,0 +1,26 @@
+{
+  "started": "2026-12-07T04:16:52+00:00",
+  "aegis_commit": "cd9738e25cd4848576f1943742dd8e72f799cfea",
+  "uncommitted_changes": true,
+  "opencode": "opencode v2.4.4",
+  "profile": "unknown (aegis.py up did not start both tiers)",
+  "models": {
+    "tier0": "Qwen3-4B-Q4_K_M.gguf",
+    "tier1": "qwen3.5-4b-w4a16 (vLLM)"
+  },
+  "fixtures": [
+    "calc",
+    "cart",
+    "chunks",
+    "median-crlf",
+    "pace",
+    "slug"
+  ],
+  "arms": {
+    "default": {
+      "description": "The builder as configured in config/."
+    }
+  },
+  "runs": 3,
+  "timeout_seconds": 900.0
+}

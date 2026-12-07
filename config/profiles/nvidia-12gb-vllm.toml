@@ -1,0 +1,54 @@
+# Aegis-Local hardware profile: nvidia-12gb-vllm
+# Tier 1 on vLLM in a GPU container instead of llama-server; tier 0 as in nvidia-12gb, on the CPU.
+# vLLM needs safetensors, not GGUF: `python aegis.py models get --profile nvidia-12gb-vllm` fetches
+# the folder below into models/. No Qwen3.5-9B vLLM build fits a 12 GB card with room for its cache
+# (they are 11-12 GB: the embeddings, output head and linear-attention layers stay 16-bit), so this
+# profile runs the 4B. On this card llama-server with the same model is faster for one person; see
+# [measured].
+
+[profile]
+name = "nvidia-12gb-vllm"
+vendor = "nvidia"
+vram_gb = 12
+description = "GeForce RTX 3060 12 GB, 4070, 5070, and similar, with tier 1 on vLLM."
+placement = "Tier 1 on GPU in the vllm-tier1 container, tier 0 in system RAM."
+tested = false
+
+[backend]
+# llama-server's build, for tier 0.
+windows = "cuda"
+linux = "cuda"
+
+[tiers.tier0]
+role = "extractor"
+size_class = "4B dense"
+quant = "Q4_K_M"
+candidates = ["Qwen3-4B"]
+download = "qwen3-4b-q4_k_m"
+model = ""
+ctx = 16384
+gpu_layers = 0
+port = 8080
+extra_args = ["--jinja", "--reasoning-budget", "0"]
+
+[tiers.tier1]
+role = "reasoner"
+backend = "vllm"
+size_class = "4B dense"
+quant = "W4A16"
+candidates = ["Qwen3.5-4B W4A16"]
+download = "qwen3.5-4b-w4a16"
+model = ""         # the folder; `models get` sets AEGIS_TIER1_MODEL
+ctx = 32768
+port = 8081        # unused: vLLM has no port on the host, only the router reaches it
+gpu_memory = 0.8   # of the card's memory, for weights and cache; the Windows desktop needs some
+max_seqs = 4       # requests at once
+
+[measured]
+# 2026-12-07, RTX 4070 12 GB, i9-9900K, Windows 11, vLLM 0.34.0, at the settings above.
+# tier1: Qwen3.5-4B W4A16. Through the router: prompts 4,429 tokens/s, one answer 76.3 tokens/s,
+# four at once 146.7 in total. llama.cpp with Qwen3.5-4B Q4_K_M on the same card: 5,306, 122.6, 117.3.
+# Eval: 13 of 18 fixed (llama.cpp 4B: 14 of 18). peak_vram_gb is vLLM's reservation (gpu_memory), whole card.
+# Evidence: docs/validation/vllm-2026-12-07-windows11-rtx4070/README.md
+tier1_tokens_per_second = 76.3
+peak_vram_gb = 11.8

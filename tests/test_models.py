@@ -1,6 +1,8 @@
 """`aegis.py models`: the pinned catalog, hardware detection, profile suggestions, and checked downloads."""
 
+import contextlib
 import hashlib
+import io
 import re
 import threading
 from functools import partial
@@ -18,6 +20,16 @@ def test_every_catalog_entry_is_pinned():
     assert catalog
     for model_id, entry in catalog.items():
         assert re.fullmatch(r"[a-z0-9._-]+", model_id), model_id
+        if "files" in entry:  # a folder for vLLM, at a pinned revision
+            assert re.fullmatch(r"[0-9a-f]{40}", entry["revision"]), model_id
+            paths = [f["path"] for f in entry["files"]]
+            assert len(set(paths)) == len(paths) and "config.json" in paths, model_id
+            assert any(p.endswith(".safetensors") for p in paths), model_id
+            for f in entry["files"]:
+                assert re.fullmatch(r"[A-Za-z0-9._-]+", f["path"]), (model_id, f["path"])  # no folders, no ..
+                assert re.fullmatch(r"[0-9a-f]{64}", f["sha256"]) and isinstance(f["size"], int), (model_id, f)
+            assert aegis.entry_size(entry) > 100_000_000, model_id
+            continue
         assert re.fullmatch(r"[0-9a-f]{64}", entry["sha256"]), model_id
         assert isinstance(entry["size"], int) and entry["size"] > 100_000_000, model_id
         assert entry["path"].endswith(".gguf") and "/" not in entry["path"], model_id
@@ -425,3 +437,58 @@ def test_a_manifest_without_its_files_is_not_installed(tmp_path, monkeypatch):
     assert aegis.embeddings_installed() is None
     (tmp_path / "model.onnx").write_bytes(b"x")
     assert aegis.embeddings_installed()["id"] == "x"
+
+
+# -- a model folder for vLLM -----------------------------------------------------------------
+
+
+@pytest.fixture
+def vllm_catalog(small_catalog, monkeypatch, hub):
+    """tier1 as a vLLM folder of two files at a pinned revision; tier0 the small catalog's GGUF."""
+    revision = "b" * 40
+    files = {"model.safetensors": b"weights " * 6000, "config.json": b'{"architectures": ["X"]}'}
+    entry = {
+        "name": "Tiny vLLM model",
+        "repo": "org/model-st",
+        "revision": revision,
+        "license": "mit",
+        "files": [{"path": p, "size": len(d), "sha256": hashlib.sha256(d).hexdigest()} for p, d in files.items()],
+    }
+    for path, data in files.items():
+        FakeHub.files[f"/org/model-st/resolve/{revision}/{path}"] = data
+    catalog = {**aegis.load_catalog(), "tiny-st": entry}
+    profile = aegis.load_profile("cpu-only")
+    profile["tiers"]["tier1"]["download"] = "tiny-st"
+    monkeypatch.setattr(aegis, "load_catalog", lambda: catalog)
+    monkeypatch.setattr(aegis, "load_profile", lambda name: profile)
+    return files
+
+
+def test_get_fetches_a_vllm_folder_and_marks_it_finished_last(vllm_catalog, tmp_path, monkeypatch):
+    for key in ("AEGIS_PROFILE", "AEGIS_TIER0_MODEL", "AEGIS_TIER1_MODEL"):
+        monkeypatch.delenv(key, raising=False)
+    models = tmp_path / "models"
+    assert aegis.main(["models", "get", "--dir", str(models), "--only", "tier1", "--yes"]) == 0
+    folder = models / "tiny-st"
+    assert (folder / "model.safetensors").read_bytes() == vllm_catalog["model.safetensors"]
+    assert all("/resolve/" + "b" * 40 + "/" in r["path"] for r in FakeHub.requests if "model-st" in r["path"])
+    assert aegis.model_ready(str(folder), "vllm")
+    assert aegis.read_env_file(tmp_path / ".env")["AEGIS_TIER1_MODEL"] == folder.as_posix()
+    before = len(FakeHub.requests)
+    assert aegis.main(["models", "get", "--dir", str(models), "--only", "tier1", "--yes"]) == 0
+    assert len(FakeHub.requests) == before  # all there, all checked
+    monkeypatch.setenv("AEGIS_TIER1_MODEL", folder.as_posix())
+    monkeypatch.setenv("AEGIS_TIER0_MODEL", (models / "nothing.gguf").as_posix())
+    assert aegis.main(["models", "verify"]) == 1  # tier 0 is missing
+    (folder / "config.json").write_bytes(b'{"architectures": ["Y"]}')
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        aegis.main(["models", "verify"])
+    assert "tier1: tiny-st DOES NOT MATCH" in out.getvalue()
+
+
+def test_a_vllm_folder_with_a_bad_file_is_not_marked_finished(vllm_catalog, tmp_path, monkeypatch):
+    FakeHub.files["/org/model-st/resolve/" + "b" * 40 + "/config.json"] = b"tampered!!!!!!!!!!!!!!!!"
+    with pytest.raises(SystemExit):
+        aegis.main(["models", "get", "--dir", str(tmp_path / "models"), "--only", "tier1", "--yes"])
+    assert not aegis.model_ready(str(tmp_path / "models" / "tiny-st"), "vllm")

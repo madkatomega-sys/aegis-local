@@ -155,3 +155,27 @@ def test_a_token_on_a_command_line_stays_out_of_the_transcript(rc, tmp_path):
     transcript = rc.Transcript(tmp_path / "t.txt", "t")
     transcript.run([rc.PY, "-c", "pass", "secret-token"], shown="python -c pass <token>")
     assert "secret-token" not in (tmp_path / "t.txt").read_text(encoding="utf-8")
+
+
+def test_e13_needs_a_vllm_profile_and_its_model(rc, tmp_path):
+    check = rc.Check(args(tmp_path, vllm_profile=None, vllm_model=None, profile="nvidia-12gb"))
+    rc.e13_vllm(check)
+    assert check.failures == ["E13: pass --vllm-profile and --vllm-model, or --skip E13"]
+
+
+def test_e13_runs_the_vllm_checks_then_goes_back_to_the_release_profile(rc, monkeypatch, tmp_path):
+    ran = []
+
+    def fake_run(self, cmd, *, env=None, shown=None, setup=False, timeout=None):
+        ran.append((cmd[1:], (env or {}).get("AEGIS_TIER1_MODEL")))
+        return 0, ""
+
+    monkeypatch.setattr(rc.Transcript, "run", fake_run)
+    check = rc.Check(args(tmp_path, vllm_profile="nvidia-12gb-vllm", vllm_model="M:/st", profile="nvidia-12gb"))
+    rc.e13_vllm(check)
+    assert ran == [
+        (["aegis.py", "up", "--profile", "nvidia-12gb-vllm", "--no-build"], "M:/st"),
+        (["docs/validation/vllm_check.py"], "M:/st"),
+        (["aegis.py", "up", "--profile", "nvidia-12gb", "--no-build"], None),
+    ]
+    assert check.failures == []

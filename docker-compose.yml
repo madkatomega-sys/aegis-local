@@ -46,10 +46,63 @@ services:
       - "host.docker.internal:host-gateway"
     ports:
       - "127.0.0.1:4000:8000"
-    networks: [control]
+    networks: [control, tier-vllm]
     mem_limit: 512m
     pids_limit: 128
     healthcheck: *healthcheck
+
+  # Tier 1 on vLLM, for a profile whose tier 1 says backend = "vllm"; aegis.py turns the profile on and
+  # points the router here. vLLM's own image, pinned by digest: it isn't rebuilt or republished. No
+  # route out and no port on the host: only the router reaches it. The model folder is mounted
+  # read-only and nothing is fetched (offline, no usage statistics).
+  vllm-tier1:
+    <<: *hardening
+    profiles: [vllm]
+    image: vllm/vllm-openai:v0.34.0@sha256:20fdb089454afbb324efa4110a2c025ff7b27cc1a086e07aa580b18df8ad1ce1
+    user: "10001:10001"
+    entrypoint: ["vllm", "serve"]
+    command:
+      - /model
+      - --served-model-name=tier1
+      - --host=0.0.0.0
+      - --port=8000
+      - --max-model-len=${AEGIS_VLLM_CTX:-32768}
+      - --gpu-memory-utilization=${AEGIS_VLLM_GPU_MEMORY:-0.8}
+      - --max-num-seqs=${AEGIS_VLLM_MAX_SEQS:-4}
+      - --reasoning-parser=qwen3
+      - --enable-auto-tool-choice
+      - --tool-call-parser=qwen3_coder
+      - --language-model-only
+    environment:
+      # Kernels compiled for this GPU (Triton, torch) are loaded from /cache, the one place here where
+      # files may be executed; /tmp stays noexec.
+      HOME: /cache
+      HF_HUB_OFFLINE: "1"
+      TRANSFORMERS_OFFLINE: "1"
+      VLLM_NO_USAGE_STATS: "1"
+      DO_NOT_TRACK: "1"
+    volumes:
+      - ${AEGIS_VLLM_MODEL:-./models/none}:/model:ro
+    tmpfs:
+      - /tmp:size=1g,mode=1777
+      - /cache:size=2g,uid=10001,gid=10001,mode=0700,exec
+    shm_size: 2gb
+    networks: [tier-vllm]
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    mem_limit: 10g
+    pids_limit: 2048
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 900s
 
   mcp-guard-proxy:
     <<: *hardening
@@ -285,6 +338,8 @@ services:
 
 networks:
   control: {}
+  tier-vllm:
+    internal: true
   sandbox-code:
     internal: true
   sandbox-math:

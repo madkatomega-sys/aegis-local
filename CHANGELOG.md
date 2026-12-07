@@ -8,6 +8,14 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- Tier 1 on vLLM (L5), optional, for NVIDIA GPUs: `backend = "vllm"` in a profile's tier 1, and the
+  `nvidia-12gb-vllm` profile. `up` runs it in the `vllm-tier1` container (vLLM 0.34.0, pinned by
+  digest; no route out, no host port, not root), stops it before llama-server takes the GPU, and
+  waits for its first start. `models get` fetches a safetensors folder for it, each file pinned by
+  SHA-256. The router passes on vLLM's `reasoning` field as `reasoning_content`.
+  `docs/validation/vllm_check.py` checks a running vLLM tier; the release check adds E13. On an RTX
+  4070 with the same 4B, llama.cpp was faster for one request and vLLM for four at once; the eval
+  fixed 13 of 18 on vLLM and 14 of 18 on llama.cpp.
 - Per-value taint, a first step (L1), opt-in: `approval: when_carrying` on a mutating tool rule.
   In a chat that read untrusted content, such a call is held only if an argument carries text from
   it (an 8-word run, or an identifier such as a URL, path or long number), or the guard's record of
@@ -123,6 +131,8 @@ All notable changes to this project are recorded here. The format follows
 
 ### Fixed
 
+- `evals/run.py` resumes after an interrupted run on Windows: it removes the run's leftover Git
+  objects, which are read-only.
 - The release notes list every published image. They left out `web-reader`, which 0.4.0 published.
 - `aegis.py opencode` under OpenCode 2.x starts the terminal interface with its own server
   (`--standalone`). It attached to OpenCode's shared background service when one was running, such as the
