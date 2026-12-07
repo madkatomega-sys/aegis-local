@@ -24,7 +24,7 @@ Standard library only, so a fresh machine needs nothing but Python 3.11+ to run 
     python aegis.py models suggest              detect the GPU and RAM; suggest a profile and its models
     python aegis.py models get [--profile NAME] download the profile's models, check SHA-256, set .env
     python aegis.py models list | verify        list the pinned model files; check the ones in .env
-    python aegis.py models auditor              download the writing auditor's embedding model
+    python aegis.py models auditor [--use nli]  download a writing auditor model (search by meaning, or NLI)
 """
 
 from __future__ import annotations
@@ -64,6 +64,8 @@ MODELS_DIR = ROOT / "models"  # ignored by Git
 # The writing auditor's models: mounted read-only into its sandbox at /models.
 AUDITOR_MODELS = MODELS_DIR / "auditor"
 EMBEDDINGS = AUDITOR_MODELS / "embeddings"
+NLI = AUDITOR_MODELS / "nli"
+AUDITOR_USES = ("embeddings", "nli")
 HUGGING_FACE = "https://huggingface.co"
 COMPOSE_FILE = ROOT / "docker-compose.yml"
 ROUTER = "http://127.0.0.1:4000"
@@ -230,9 +232,20 @@ def load_auditor_catalog() -> dict[str, dict[str, Any]]:
     return tomllib.loads(MODELS_FILE.read_text(encoding="utf-8")).get("auditor", {})
 
 
+def auditor_folder(use: str) -> Path:
+    """Where `models auditor` puts a model of this use: models/auditor/embeddings or models/auditor/nli."""
+    return {"embeddings": EMBEDDINGS, "nli": NLI}[use]
+
+
 def embeddings_installed() -> dict[str, Any] | None:
     """The embedding model in models/auditor/embeddings, if `models auditor` put a whole one there."""
-    manifest = EMBEDDINGS / "model.json"
+    return auditor_installed("embeddings")
+
+
+def auditor_installed(use: str) -> dict[str, Any] | None:
+    """The model of this use under models/auditor, if `models auditor` put a whole one there."""
+    folder = auditor_folder(use)
+    manifest = folder / "model.json"
     if not manifest.is_file():
         return None
     try:
@@ -240,7 +253,7 @@ def embeddings_installed() -> dict[str, Any] | None:
     except (OSError, ValueError):
         return None
     files = info.get("files") if isinstance(info, dict) else None
-    if not files or not all((EMBEDDINGS / name).is_file() for name in files):
+    if not files or not all((folder / name).is_file() for name in files):
         return None
     return info
 
@@ -421,23 +434,26 @@ def download_model(entry: dict[str, Any], dest: Path, base_url: str = HUGGING_FA
 
 
 def models_auditor(args: argparse.Namespace) -> int:
-    """Download the writing auditor's embedding model into models/auditor/embeddings and check it."""
+    """Download one of the writing auditor's models into models/auditor/<use> and check it."""
     catalog = load_auditor_catalog()
-    model_id = args.model or next((k for k, v in catalog.items() if v.get("use") == "embeddings"), None)
+    use = getattr(args, "use", None) or "embeddings"
+    model_id = args.model or next((k for k, v in catalog.items() if v.get("use") == use), None)
     if model_id not in catalog:
         die(f"{model_id!r} is not an auditor model in config/models.toml; there: {', '.join(catalog) or 'none'}")
     entry = catalog[model_id]
-    if entry.get("use") != "embeddings":
-        die(f"{model_id} is a {entry.get('use')} model; only embedding models are supported so far")
-    EMBEDDINGS.mkdir(parents=True, exist_ok=True)
+    use = entry.get("use", "")
+    if use not in AUDITOR_USES:
+        die(f"{model_id} is a {use!r} model; the auditor runs {' and '.join(AUDITOR_USES)} models")
+    folder = auditor_folder(use)
+    folder.mkdir(parents=True, exist_ok=True)
     plan = []
     for f in entry["files"]:
-        dest = EMBEDDINGS / Path(f["path"]).name
+        dest = folder / Path(f["path"]).name
         present = dest.is_file() and dest.stat().st_size == f["size"]
         plan.append(({**f, "repo": entry["repo"], "revision": entry["revision"]}, dest, present))
     needed = sum(f["size"] for f, _, present in plan if not present)
     print(f"{entry['name']} from huggingface.co/{entry['repo']} at {entry['revision'][:12]} ({entry['license']})")
-    print(f"  files go to {EMBEDDINGS}; {needed / 1e6:.0f} MB to download")
+    print(f"  files go to {folder}; {needed / 1e6:.0f} MB to download")
     if needed and not args.yes:
         try:
             answer = input(f"download {needed / 1e6:.0f} MB? [y/N] ").strip().lower()
@@ -446,7 +462,7 @@ def models_auditor(args: argparse.Namespace) -> int:
         if answer not in {"y", "yes"}:
             print("nothing downloaded")
             return 1
-    (EMBEDDINGS / "model.json").unlink(missing_ok=True)  # not usable until every file checks out
+    (folder / "model.json").unlink(missing_ok=True)  # not usable until every file checks out
     for f, dest, present in plan:
         if present:
             print(f"  checking {dest.name}")
@@ -455,15 +471,19 @@ def models_auditor(args: argparse.Namespace) -> int:
             continue
         print(f"  downloading {f['path']}")
         download_model(f, dest)
-    manifest = {
-        "id": model_id,
-        "name": entry["name"],
-        "dimensions": entry["dimensions"],
-        "query_prefix": entry.get("query_prefix", ""),
-        "files": [dest.name for _, dest, _ in plan],
-    }
-    (EMBEDDINGS / "model.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
-    print("verified. The next `python aegis.py up` starts Qdrant and adds search by meaning to the writing auditor.")
+    manifest: dict[str, Any] = {"id": model_id, "name": entry["name"], "use": use}
+    if use == "embeddings":
+        manifest |= {"dimensions": entry["dimensions"], "query_prefix": entry.get("query_prefix", "")}
+    else:
+        manifest |= {"labels": entry["labels"]}
+    manifest["files"] = [dest.name for _, dest, _ in plan]
+    (folder / "model.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    if use == "embeddings":
+        print(
+            "verified. The next `python aegis.py up` starts Qdrant and adds search by meaning to the writing auditor."
+        )
+    else:
+        print("verified. After the next `python aegis.py up`, audit_draft checks cited chunks support their sentences.")
     return 0
 
 
@@ -512,18 +532,20 @@ def cmd_models(args: argparse.Namespace) -> int:
             ok = path.stat().st_size == known[1]["size"] and sha256_of(path) == known[1]["sha256"]
             print(f"{tier}: {path.name} {'matches' if ok else 'DOES NOT MATCH'} {known[0]}")
             bad += 0 if ok else 1
-        info = embeddings_installed()
-        entry = load_auditor_catalog().get(info.get("id", "")) if info else None
-        if info and entry:
-            ok = all(
-                (EMBEDDINGS / Path(f["path"]).name).stat().st_size == f["size"]
-                and sha256_of(EMBEDDINGS / Path(f["path"]).name) == f["sha256"]
-                for f in entry["files"]
-            )
-            print(f"auditor embeddings: {info['id']} {'matches' if ok else 'DOES NOT MATCH'} config/models.toml")
-            bad += 0 if ok else 1
-        elif info:
-            print(f"auditor embeddings: {info.get('id')} isn't in config/models.toml, so there is no hash to check")
+        for use in AUDITOR_USES:
+            info = auditor_installed(use)
+            entry = load_auditor_catalog().get(info.get("id", "")) if info else None
+            folder = auditor_folder(use)
+            if info and entry:
+                ok = all(
+                    (folder / Path(f["path"]).name).stat().st_size == f["size"]
+                    and sha256_of(folder / Path(f["path"]).name) == f["sha256"]
+                    for f in entry["files"]
+                )
+                print(f"auditor {use}: {info['id']} {'matches' if ok else 'DOES NOT MATCH'} config/models.toml")
+                bad += 0 if ok else 1
+            elif info:
+                print(f"auditor {use}: {info.get('id')} isn't in config/models.toml, so there is no hash to check")
         return 1 if bad else 0
 
     gpus, ram = detect_gpus(), system_ram_gb()
@@ -1360,8 +1382,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     get.add_argument("--yes", action="store_true", help="don't ask before downloading")
     models.add_parser("verify", help="check .env's model files against their SHA-256 in config/models.toml")
-    aud = models.add_parser("auditor", help="download the writing auditor's embedding model (search by meaning)")
-    aud.add_argument("--model", help="an [auditor] id from config/models.toml (default: the first embedding model)")
+    aud = models.add_parser("auditor", help="download a writing auditor model: embeddings (search) or nli (citations)")
+    aud.add_argument(
+        "--use", choices=AUDITOR_USES, default="embeddings", help="which kind of model (default: embeddings)"
+    )
+    aud.add_argument("--model", help="an [auditor] id from config/models.toml (default: the first of that use)")
     aud.add_argument("--yes", action="store_true", help="don't ask before downloading")
     p.set_defaults(func=cmd_models)
     return parser

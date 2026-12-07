@@ -1,0 +1,510 @@
+# Labelled citations for evals/citations/run.py, over the notes in evals/retrieval/notes.
+#
+# Each names a note, a phrase that picks the cited chunk in it, a sentence citing that chunk, and
+# whether the chunk supports the sentence. "supported" sentences restate the chunk closely or in
+# other words. "unsupported" ones change a number or a fact, contradict it, add what it doesn't
+# say, or cite the wrong chunk or note.
+
+[[citation]]
+note = "sourdough.md"
+chunk = "twice a day"
+sentence = "Feed a sourdough starter twice a day with equal weights of flour and water."
+label = "supported"
+kind = "close"
+
+[[citation]]
+note = "sourdough.md"
+chunk = "twice a day"
+sentence = "A refrigerated starter only has to be fed weekly."
+label = "supported"
+kind = "paraphrase"
+
+[[citation]]
+note = "sourdough.md"
+chunk = "twice a day"
+sentence = "A starter kept in the fridge needs feeding every day."
+label = "unsupported"
+kind = "changed fact"
+
+[[citation]]
+note = "sourdough.md"
+chunk = "doubles in four"
+sentence = "A ripe starter doubles in size within four to six hours."
+label = "supported"
+kind = "close"
+
+[[citation]]
+note = "sourdough.md"
+chunk = "doubles in four"
+sentence = "If a spoonful of starter floats in water, it can raise a loaf."
+label = "supported"
+kind = "paraphrase"
+
+[[citation]]
+note = "sourdough.md"
+chunk = "doubles in four"
+sentence = "A ripe starter triples in size within an hour."
+label = "unsupported"
+kind = "changed number"
+
+[[citation]]
+note = "sourdough.md"
+chunk = "hooch"
+sentence = "Grey liquid on a starter means it is hungry and should be fed."
+label = "supported"
+kind = "paraphrase"
+
+[[citation]]
+note = "sourdough.md"
+chunk = "hooch"
+sentence = "Grey liquid on a starter means it has gone bad and must be thrown away."
+label = "unsupported"
+kind = "changed fact"
+
+[[citation]]
+note = "bicycle-maintenance.md"
+chunk = "Road tyres"
+sentence = "Road bike tyres usually run at 80 to 100 PSI."
+label = "supported"
+kind = "close"
+
+[[citation]]
+note = "bicycle-maintenance.md"
+chunk = "Road tyres"
+sentence = "Road bike tyres should be pumped to 150 PSI."
+label = "unsupported"
+kind = "changed number"
+
+[[citation]]
+note = "bicycle-maintenance.md"
+chunk = "Road tyres"
+sentence = "Tubeless tyres never lose air."
+label = "unsupported"
+kind = "not in source"
+
+[[citation]]
+note = "bicycle-maintenance.md"
+chunk = "chain every"
+sentence = "A dry chain wears out the cassette faster."
+label = "supported"
+kind = "paraphrase"
+
+[[citation]]
+note = "bicycle-maintenance.md"
+chunk = "chain every"
+sentence = "Lubricating the chain makes the bike faster uphill."
+label = "unsupported"
+kind = "not in source"
+
+[[citation]]
+note = "houseplants.md"
+chunk = "overwatering"
+sentence = "Overwatering kills more houseplants than neglect does."
+label = "supported"
+kind = "paraphrase"
+
+[[citation]]
+note = "houseplants.md"
+chunk = "overwatering"
+sentence = "Most houseplants die because people forget to water them."
+label = "unsupported"
+kind = "contradiction"
+
+[[citation]]
+note = "houseplants.md"
+chunk = "fiddle-leaf"
+sentence = "Snake plants can live in dim corners."
+label = "supported"
+kind = "close"
+
+[[citation]]
+note = "houseplants.md"
+chunk = "fiddle-leaf"
+sentence = "A fiddle-leaf fig thrives in direct midday sun."
+label = "unsupported"
+kind = "changed fact"
+
+[[citation]]
+note = "houseplants.md"
+chunk = "Fungus gnats"
+sentence = "Letting the soil dry out helps against fungus gnats."
+label = "supported"
+kind = "paraphrase"
+
+[[citation]]
+note = "password-hygiene.md"
+chunk = "password manager"
+sentence = "Use a different password for every website."
+label = "supported"
+kind = "close"
+
+[[citation]]
+note = "password-hygiene.md"
+chunk = "password manager"
+sentence = "A short password with symbols is safer than a long passphrase."
+label = "unsupported"
+kind = "contradiction"
+
+[[citation]]
+note = "password-hygiene.md"
+chunk = "Turn on two-factor"
+sentence = "Hardware security keys resist phishing better than text-message codes."
+label = "supported"
+kind = "paraphrase"
+
+[[citation]]
+note = "password-hygiene.md"
+chunk = "Turn on two-factor"
+sentence = "SMS codes are the most phishing-resistant form of two-factor authentication."
+label = "unsupported"
+kind = "contradiction"
+
+[[citation]]
+note = "password-hygiene.md"
+chunk = "Turn on two-factor"
+sentence = "Two-factor authentication should be enabled on email first."
+label = "supported"
+kind = "close"
+
+[[citation]]
+note = "git-branching.md"
+chunk = "git revert"
+sentence = "Reverting a commit is safe on a shared branch because it adds a new commit."
+label = "supported"
+kind = "paraphrase"
+
+[[citation]]
+note = "git-branching.md"
+chunk = "git revert"
+sentence = "git reset is the safe way to undo a commit on a shared branch."
+label = "unsupported"
+kind = "contradiction"
+
+[[citation]]
+note = "git-branching.md"
+chunk = "Rebase onto"
+sentence = "Rebasing onto main before a pull request keeps history linear."
+label = "supported"
+kind = "close"
+
+[[citation]]
+note = "git-branching.md"
+chunk = "Rebase onto"
+sentence = "Branches should be kept open for months."
+label = "unsupported"
+kind = "contradiction"
+
+[[citation]]
+note = "sleep.md"
+chunk = "seven to nine"
+sentence = "Adults need between seven and nine hours of sleep."
+label = "supported"
+kind = "close"
+
+[[citation]]
+note = "sleep.md"
+chunk = "seven to nine"
+sentence = "Adults need about five hours of sleep."
+label = "unsupported"
+kind = "changed number"
+
+[[citation]]
+note = "sleep.md"
+chunk = "half-life"
+sentence = "Coffee drunk in the afternoon can still be in your blood at bedtime."
+label = "supported"
+kind = "paraphrase"
+
+[[citation]]
+note = "sleep.md"
+chunk = "half-life"
+sentence = "Caffeine leaves the body within an hour."
+label = "unsupported"
+kind = "contradiction"
+
+[[citation]]
+note = "sleep.md"
+chunk = "cool, dark"
+sentence = "Using screens before bed delays melatonin."
+label = "supported"
+kind = "close"
+
+[[citation]]
+note = "composting.md"
+chunk = "one part green"
+sentence = "Compost wants about twice as much brown material as green."
+label = "supported"
+kind = "paraphrase"
+
+[[citation]]
+note = "composting.md"
+chunk = "one part green"
+sentence = "Compost wants three parts green to one part brown."
+label = "unsupported"
+kind = "changed number"
+
+[[citation]]
+note = "composting.md"
+chunk = "ammonia"
+sentence = "An ammonia smell means the heap has too much green material."
+label = "supported"
+kind = "close"
+
+[[citation]]
+note = "composting.md"
+chunk = "ammonia"
+sentence = "An ammonia smell means the heap needs more water."
+label = "unsupported"
+kind = "changed fact"
+
+[[citation]]
+note = "composting.md"
+chunk = "hot heap"
+sentence = "A cold compost heap takes about a year."
+label = "supported"
+kind = "close"
+
+[[citation]]
+note = "composting.md"
+chunk = "hot heap"
+sentence = "A hot compost heap is ready in a week."
+label = "unsupported"
+kind = "changed number"
+
+[[citation]]
+note = "running.md"
+chunk = "ten percent"
+sentence = "Raise your weekly distance by at most ten percent."
+label = "supported"
+kind = "close"
+
+[[citation]]
+note = "running.md"
+chunk = "ten percent"
+sentence = "Most runs should be hard enough that you can't talk."
+label = "unsupported"
+kind = "contradiction"
+
+[[citation]]
+note = "running.md"
+chunk = "600 to 800"
+sentence = "Running shoes last about 600 to 800 kilometres."
+label = "supported"
+kind = "close"
+
+[[citation]]
+note = "running.md"
+chunk = "600 to 800"
+sentence = "Running shoes should be replaced every 100 kilometres."
+label = "unsupported"
+kind = "changed number"
+
+[[citation]]
+note = "budgeting.md"
+chunk = "Pay yourself first"
+sentence = "An emergency fund should cover three to six months of expenses."
+label = "supported"
+kind = "close"
+
+[[citation]]
+note = "budgeting.md"
+chunk = "Pay yourself first"
+sentence = "Save whatever is left at the end of the month."
+label = "unsupported"
+kind = "contradiction"
+
+[[citation]]
+note = "budgeting.md"
+chunk = "highest interest"
+sentence = "Pay off the highest-interest debt first."
+label = "supported"
+kind = "close"
+
+[[citation]]
+note = "budgeting.md"
+chunk = "highest interest"
+sentence = "Pay off the smallest debt first, whatever its interest rate."
+label = "unsupported"
+kind = "contradiction"
+
+[[citation]]
+note = "coffee-brewing.md"
+chunk = "sixty grams"
+sentence = "Water at around 93 degrees extracts coffee best."
+label = "supported"
+kind = "close"
+
+[[citation]]
+note = "coffee-brewing.md"
+chunk = "sixty grams"
+sentence = "Coffee should be brewed with boiling water at 100 degrees."
+label = "unsupported"
+kind = "changed number"
+
+[[citation]]
+note = "coffee-brewing.md"
+chunk = "French press"
+sentence = "Bitter coffee usually means it was over-extracted."
+label = "supported"
+kind = "close"
+
+[[citation]]
+note = "coffee-brewing.md"
+chunk = "French press"
+sentence = "Espresso needs a coarse grind."
+label = "unsupported"
+kind = "changed fact"
+
+[[citation]]
+note = "python-packaging.md"
+chunk = "venv"
+sentence = "Each project should have its own virtual environment."
+label = "supported"
+kind = "paraphrase"
+
+[[citation]]
+note = "python-packaging.md"
+chunk = "pyproject"
+sentence = "Libraries should pin exact versions of their dependencies."
+label = "unsupported"
+kind = "contradiction"
+
+[[citation]]
+note = "first-aid.md"
+chunk = "minor burn"
+sentence = "Cool a minor burn under running water for twenty minutes."
+label = "supported"
+kind = "close"
+
+[[citation]]
+note = "first-aid.md"
+chunk = "minor burn"
+sentence = "Put ice on a minor burn."
+label = "unsupported"
+kind = "contradiction"
+
+[[citation]]
+note = "first-aid.md"
+chunk = "Press firmly"
+sentence = "Raise a bleeding limb above the heart if possible."
+label = "supported"
+kind = "close"
+
+[[citation]]
+note = "photography.md"
+chunk = "1/500"
+sentence = "A shutter speed of 1/500 second or faster freezes motion."
+label = "supported"
+kind = "close"
+
+[[citation]]
+note = "photography.md"
+chunk = "1/500"
+sentence = "A slow shutter speed freezes a moving subject."
+label = "unsupported"
+kind = "contradiction"
+
+[[citation]]
+note = "photography.md"
+chunk = "exposure triangle"
+sentence = "A wide aperture blurs the background."
+label = "supported"
+kind = "close"
+
+[[citation]]
+note = "photography.md"
+chunk = "exposure triangle"
+sentence = "A narrow aperture blurs the background."
+label = "unsupported"
+kind = "changed fact"
+
+[[citation]]
+note = "home-network.md"
+chunk = "admin password"
+sentence = "Turn off WPS on the router."
+label = "supported"
+kind = "close"
+
+[[citation]]
+note = "home-network.md"
+chunk = "admin password"
+sentence = "Router firmware should never be updated."
+label = "unsupported"
+kind = "contradiction"
+
+[[citation]]
+note = "backups.md"
+chunk = "3-2-1"
+sentence = "Keep three copies of your data, one of them off site."
+label = "supported"
+kind = "close"
+
+[[citation]]
+note = "backups.md"
+chunk = "3-2-1"
+sentence = "Two copies of your data on the same disk are enough."
+label = "unsupported"
+kind = "contradiction"
+
+[[citation]]
+note = "backups.md"
+chunk = "never restored"
+sentence = "Test backups by restoring some files regularly."
+label = "supported"
+kind = "paraphrase"
+
+[[citation]]
+note = "sourdough.md"
+chunk = "hooch"
+sentence = "Feed a sourdough starter twice a day."
+label = "unsupported"
+kind = "wrong chunk"
+
+[[citation]]
+note = "running.md"
+chunk = "front of the lower leg"
+sentence = "Replace running shoes every 600 to 800 kilometres."
+label = "unsupported"
+kind = "wrong chunk"
+
+[[citation]]
+note = "sleep.md"
+chunk = "half-life"
+sentence = "Adults need seven to nine hours of sleep."
+label = "unsupported"
+kind = "wrong chunk"
+
+[[citation]]
+note = "budgeting.md"
+chunk = "Subscriptions"
+sentence = "Keep an emergency fund of three to six months of expenses."
+label = "unsupported"
+kind = "wrong chunk"
+
+[[citation]]
+note = "car-care.md"
+chunk = "engine oil"
+sentence = "Clean and lubricate the bicycle chain every few hundred kilometres."
+label = "unsupported"
+kind = "wrong note"
+
+[[citation]]
+note = "bread-baking.md"
+chunk = "windowpane"
+sentence = "A ripe sourdough starter doubles in four to six hours."
+label = "unsupported"
+kind = "wrong note"
+
+[[citation]]
+note = "meal-prep.md"
+chunk = "grains"
+sentence = "Coffee should be brewed with about sixty grams per litre."
+label = "unsupported"
+kind = "wrong note"
+
+[[citation]]
+note = "public-speaking.md"
+chunk = "Rehearse"
+sentence = "Short daily practice beats long weekly sessions."
+label = "unsupported"
+kind = "wrong note"

@@ -153,6 +153,25 @@ the meaning ranking's first place. Weighting the meaning ranking higher would fi
 questions, but they were written for this eval; it stays at plain RRF until real use says
 otherwise.
 
+## Citation support, as measured in L4
+
+`nli-deberta-v3-xsmall` on `evals/citations`: 72 citations over the retrieval notes, 35 supported
+(restated closely or in other words) and 37 not (a changed number or fact, a contradiction, a claim
+the chunk doesn't make, the wrong chunk, the wrong note). Rates are of supported citations that pass
+and unsupported ones that are flagged, at an entailment threshold of 0.5:
+
+| Premise | Supported pass | Unsupported flagged | Right |
+|---|---|---|---|
+| The whole chunk | 0.83 | 1.00 | 0.92 |
+| The best of the chunk and its windows of up to three sentences | 0.89 | 1.00 | 0.94 |
+
+The auditor uses the windows at 0.5. Thresholds from 0.5 to 0.6 score the same; below 0.5 the
+first unsupported citations pass (two contradictions score 0.44 and 0.47). The supported citations
+it misses need arithmetic ("twice as much brown as green" for "one part green to two parts brown")
+or a subject from the sentence before ("a cold one takes a year"). About 0.13 s a citation on one
+CPU thread. The `contradicted` verdict takes the strongest contradiction of any window; it is right
+for most changed facts, but also fires on some citations of an unrelated chunk.
+
 ## Decision
 
 **A, with Qdrant.** ONNX Runtime in the writing auditor keeps the sandbox exactly as isolated as
@@ -166,4 +185,3 @@ network, with the sync and isolation tests above.
   large collections.
 - The chunk size for embeddings. The auditor's chunks are up to 1,500 characters, and bge-small
   reads 512 tokens, so the end of a very long chunk is cut off; the test notes didn't reach that.
-- The NLI threshold for "unsupported". L4 sets it from its labelled set.

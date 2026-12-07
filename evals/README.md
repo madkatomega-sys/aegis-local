@@ -94,6 +94,17 @@ docker run --rm --network none -v "$PWD/evals/retrieval:/eval:ro"     -v "$PWD/m
 
 [design/embeddings.md](../docs/design/embeddings.md#search-as-measured-in-l3) has the results.
 
+## Citation support
+
+`evals/citations/run.py` measures the auditor's NLI check. `citations.toml` holds 72 citations over
+the same 20 notes, each labelled supported or not; the script scores each one with the model and
+reports, for thresholds from 0.1 to 0.9, how many supported citations pass and unsupported ones are
+flagged, reading the whole chunk and reading its best few-sentence window. With no network:
+
+```bash
+docker run --rm --network none -v "$PWD/evals:/evals:ro"     -v "$PWD/models/auditor/nli:/models/nli:ro"     aegis-local/writing-auditor:dev python /evals/citations/run.py --model /models/nli
+```
+
 ## What a results folder holds
 
 `evals/results/` is ignored by Git. Copy a run you want to keep into `docs/validation/`.

@@ -18,20 +18,28 @@ from vault import VaultIndex
 VAULT = Path(os.environ.get("AEGIS_VAULT", "/vault"))
 INDEX = Path(os.environ.get("AEGIS_INDEX", "/data/index.sqlite"))
 EMBEDDINGS = Path(os.environ.get("AEGIS_EMBEDDINGS", "/models/embeddings"))
+NLI = Path(os.environ.get("AEGIS_NLI", "/models/nli"))
 QDRANT_URL = os.environ.get("AEGIS_QDRANT_URL", "")
 QDRANT_KEY = os.environ.get("AEGIS_QDRANT_KEY", "")
 SYNC_ATTEMPTS = 60  # Qdrant may start after this worker: try for about five minutes
 
 
 def open_index() -> VaultIndex:
-    """Search by meaning only with a whole model folder and a Qdrant to talk to (with its key)."""
+    """Search by meaning only with a whole model folder and a Qdrant to talk to (with its key);
+    citation support only with the NLI model's folder."""
+    judge = None
+    if (NLI / "model.json").is_file():
+        from nli import Judge
+
+        judge = Judge(NLI)
     if not (EMBEDDINGS / "model.json").is_file() or not QDRANT_URL or not QDRANT_KEY:
-        return VaultIndex(INDEX)
+        return VaultIndex(INDEX, judge=judge)
     from embed import Embedder
     from vectors import QdrantStore
 
     embedder = Embedder(EMBEDDINGS)
-    return VaultIndex(INDEX, embedder, QdrantStore(QDRANT_URL, QDRANT_KEY, embedder.id, embedder.dimensions))
+    store = QdrantStore(QDRANT_URL, QDRANT_KEY, embedder.id, embedder.dimensions)
+    return VaultIndex(INDEX, embedder, store, judge)
 
 
 def sync_in_background(index: VaultIndex) -> None:
@@ -95,13 +103,15 @@ def verify_quote(chunk_id: str, quote: str) -> dict[str, object]:
 @mcp.tool()
 def audit_draft(draft: str) -> dict[str, object]:
     """Count sentences without a [@chunk_id] citation, list the first 12, and list citations that don't exist.
-    Mark deliberate unsourced sentences with [unsourced]."""
+    With the NLI model installed, also list citations whose chunk doesn't support the sentence
+    ("unsupported_citations"; rewrite the sentence or cite another chunk). Mark deliberate unsourced
+    sentences with [unsourced]."""
     return index.audit_draft(draft)
 
 
 @mcp.custom_route("/healthz", methods=["GET"])
 async def healthz(request: Request) -> JSONResponse:
-    return JSONResponse({"ok": True, "vectors": index.vectors})
+    return JSONResponse({"ok": True, "vectors": index.vectors, "nli": index.judge.id if index.judge else "off"})
 
 
 if __name__ == "__main__":

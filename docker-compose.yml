@@ -149,8 +149,9 @@ services:
     environment:
       AEGIS_VAULT: /vault
       AEGIS_INDEX: /data/index.sqlite
-      # Search by meaning, when `aegis.py models auditor` has put an embedding model in /models.
+      # Search by meaning and citation support, when `aegis.py models auditor` has put the models in /models.
       AEGIS_EMBEDDINGS: /models/embeddings
+      AEGIS_NLI: /models/nli
       AEGIS_QDRANT_URL: http://qdrant:6333
       AEGIS_QDRANT_KEY: ${AEGIS_QDRANT_KEY:-}
       HOME: /tmp

@@ -524,6 +524,11 @@ Sizes: S is up to half a day, M one to two days, L more than two days.
   against 50% by keywords alone; for questions in other words than the note's, 95% against 0%. Qdrant
   was checked live: no route out, no reach to other networks, 401 without its key. The breaker's
   embedding similarity catches reworded repeats in tests and stays unwired, as decided.
+- **L4 is done:** `python aegis.py models auditor --use nli` fetches nli-deberta-v3-xsmall, and with it
+  `audit_draft` flags cited sentences whose chunk doesn't entail them (the best of the whole chunk and
+  its three-sentence windows, below 0.5). On `evals/citations` (72 labelled citations) it flags 37 of
+  37 unsupported and passes 31 of 35 supported, at about a tenth of a second a citation. Checked live
+  through the guard.
 - **L1's design doc is written:** [per-value taint](design/per-value-taint.md), an opt-in `when_carrying`
   approval mode, with what it misses.
 

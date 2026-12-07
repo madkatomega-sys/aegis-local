@@ -8,7 +8,7 @@ RUN useradd --uid 10001 --create-home --shell /usr/sbin/nologin aegis \
 WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
-COPY vault.py embed.py vectors.py server.py ./
+COPY vault.py embed.py vectors.py nli.py server.py ./
 
 USER 10001
 VOLUME ["/data"]
