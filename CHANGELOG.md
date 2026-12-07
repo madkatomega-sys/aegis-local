@@ -8,6 +8,13 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- A Lean 4 proof checker (L2), optional: `python aegis.py lean enable`, then `up`. The `lean-worker`
+  sandbox (Lean 4.36.0, pinned by SHA-256; no network, read-only root) has `check_theorem`, which
+  proves a given statement and says `proved` only with no errors, no `sorry` and no axiom beyond
+  Lean's standard three, and `check_lean_file`; errors come with their line and column.
+  `python aegis.py lean mathlib` fetches Mathlib v4.36.0 (7.3 GB) through a separate `lean-prepare`
+  container into a volume the worker reads. The verifier agent can use it; the release publishes a
+  `lean-worker` image, and the release check adds E12.
 - Citation support in the writing auditor (L4), optional. `python aegis.py models auditor --use nli`
   downloads a pinned NLI model (nli-deberta-v3-xsmall, 293 MB); with it, `audit_draft` flags cited
   sentences their chunk doesn't entail, saying whether the chunk contradicts them. On

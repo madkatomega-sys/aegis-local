@@ -29,7 +29,7 @@ services:
   mcp-guard-proxy:
     volumes:
       - ./tests/smoke/mcp-servers.yaml:/config/mcp-servers.yaml:ro
-    networks: [control, sandbox-code, sandbox-math, sandbox-writing, sandbox-fixture]
+    networks: [control, sandbox-code, sandbox-math, sandbox-writing, sandbox-lean, sandbox-fixture]
     depends_on: [model-router, code-worker, math-physics-mcp, writing-auditor, fixture-github]
 
 networks:

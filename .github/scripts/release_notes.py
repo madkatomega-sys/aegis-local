@@ -24,6 +24,7 @@ SERVICES = (
     "writing-auditor",
     "web-reader",
     "qdrant",
+    "lean-worker",
 )
 
 

@@ -46,7 +46,7 @@ coprocessor, and make every decision that matters in deterministic code outside 
 | **Model router** (`:4000`) | OpenAI-compatible endpoint with stable aliases routed to a fast tier and a reasoning tier | Right-size the model per task; swap models without touching your IDE config |
 | **MCP guard proxy** (`:4100/mcp`) | The only tool server your IDE sees. Hashes every call, trips circuit breakers on loops, labels and quarantines untrusted content, holds risky actions for your approval | Safety enforced out of process, where neither the model nor the IDE can bypass it |
 | **Web sources** (off by default) | Headlines, searches and pages from a fixed list of sites, kept apart from your code and notes | Current information without opening the sandbox to the internet |
-| **Sandboxed verifiers** | `code-worker` (tests, types, lint), `math-physics-mcp` (SymPy, pint, SciPy), `writing-auditor` (citation hashes) | Answers are checked by compilers, algebra systems, and source hashes rather than taken on trust |
+| **Sandboxed verifiers** | `code-worker` (tests, types, lint), `math-physics-mcp` (SymPy, pint, SciPy), `writing-auditor` (citation hashes), `lean-worker` (Lean 4 proofs, optional) | Answers are checked by compilers, algebra systems, and source hashes rather than taken on trust |
 | **OpenCode integration** | Drop-in config, least-privilege agents, and the terminal or browser interface. A plugin sends per-chat status toasts, which the browser page doesn't show | A comfortable daily workflow with diffs, LSP, and GitHub |
 | **Model helper** (`aegis.py models`) | Detects your GPU, suggests a profile, downloads its two models from Hugging Face, and checks each file against a pinned SHA-256 | Get the right files for your card without hand-searching, and refuse a file that changed upstream |
 
@@ -132,6 +132,7 @@ aegis-local/
 │   └── sandboxes/
 │       ├── code-worker/      Git worktree, pytest, ruff, pyright
 │       ├── math-physics-mcp/ SymPy, pint, SciPy
+│       ├── lean-worker/      Lean 4 proof checks (optional), Mathlib if fetched
 │       └── writing-auditor/  Vault index and citation checks
 ├── .opencode/plugins/        status display, and chat tags for per-chat guard sessions
 ├── vault-example/            sample notes for the writing auditor

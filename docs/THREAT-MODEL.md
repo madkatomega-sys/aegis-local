@@ -40,6 +40,8 @@ triggers. (The sandbox limits the damage such weights could do, but detecting th
 | A workspace edit turning into code execution through Git | Neither edit tool writes under `.git`, where Git reads `core.fsmonitor`, hooks, and similar settings on its next command (including the read-only tools and `workspace export`, which need no approval). `replace_in_file` refuses `.git` and anything outside the workspace after resolving symlinks; `apply_patch` relies on `git apply`, which rejects `.git` paths | `code-worker` |
 | LAN exposure | All ports bound to `127.0.0.1` (or the container bridge on Linux; not yet verified on real Linux hardware, see the known limitations) | Compose, `aegis.py` |
 | Wrong math or physics | Numeric and symbolic answers come from SymPy, pint, SciPy | `math-physics-mcp` |
+| A proof that only looks finished | With the optional Lean worker, Lean decides. `check_theorem` writes the statement itself, so the proof can't swap it, and counts a proof only with no errors, no `sorry` and no axiom beyond Lean's standard three, read from Lean's own `#print axioms` answer at its line (text a proof prints can't pass for it) | `lean-worker` |
+| Code that runs while Lean checks a file (`#eval`, macros) | It runs in the Lean worker: no network, read-only root, no capabilities, a time limit per check, and nothing mounted but Mathlib, read-only. Mathlib is fetched by a separate container (`lean-prepare`) on a network of its own, holding no tokens | `lean-worker`, Compose |
 | Wrong code | Changes judged by exit codes of tests, type checks, linters | `code-worker` |
 | Web content reaching the model, or the model reaching the web, uncontrolled | Off by default. A fixed source list; the model never supplies a URL; output is quarantined and taints the chat | Guard, `web-reader` |
 | Private data leaving through a search or a URL | Once a chat has read code, notes or GitHub, each web call waits and shows its query. Once it has used the web, reading those waits. A GitHub search waits once the chat has read both private data and untrusted content. A page is opened by the ID or the exact address of an earlier result, and the reader fetches its own copy of that address | Guard policy (`private`, `outbound`, `isolates`) |
@@ -63,6 +65,10 @@ triggers. (The sandbox limits the damage such weights could do, but detecting th
 
 - Every policy, breaker, and taint decision has unit tests (`tests/test_policy.py`,
   `tests/test_breaker.py`).
+- `tests/test_lean.py` checks the Lean worker's verdicts with a stand-in for `lean`: a wrong proof
+  fails at its line, `sorry` and new axioms don't count, and printed text can't pass for Lean's axiom
+  answer. The smoke test runs the real worker on every CI build, through the guard, and checks its
+  isolation like the other sandboxes'.
 - `tests/test_launcher.py` checks Qdrant's isolation in the Compose file (its profile, the writing
   network only, read-only root, dropped capabilities, the key, the digest pin, user 10001) and that
   `aegis.py up` starts it only when the model is there; `tests/test_vectors.py` checks the client

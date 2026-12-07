@@ -67,6 +67,7 @@ services:
       AEGIS_GITHUB_ENABLED: ${AEGIS_GITHUB_ENABLED:-false}
       GITHUB_PAT: ${GITHUB_PAT:-}
       AEGIS_WEB_ENABLED: ${AEGIS_WEB_ENABLED:-false}
+      AEGIS_LEAN_ENABLED: ${AEGIS_LEAN_ENABLED:-false}
     volumes:
       - ./config/policy.yaml:/config/policy.yaml:ro
       - ./config/mcp-servers.yaml:/config/mcp-servers.yaml:ro
@@ -75,7 +76,7 @@ services:
       - /tmp:size=64m
     ports:
       - "127.0.0.1:4100:8000"
-    networks: [control, sandbox-code, sandbox-math, sandbox-writing, sandbox-web]
+    networks: [control, sandbox-code, sandbox-math, sandbox-writing, sandbox-web, sandbox-lean]
     depends_on: [model-router, code-worker, math-physics-mcp, writing-auditor]
     mem_limit: 512m
     pids_limit: 128
@@ -141,6 +142,45 @@ services:
     cpus: 1
     pids_limit: 64
     healthcheck: *healthcheck
+
+  # Lean 4 proofs (optional: `python aegis.py lean enable` sets AEGIS_LEAN_ENABLED, and `up` starts
+  # this profile). Mathlib, when fetched, is in lean-mathlib, mounted read-only.
+  lean-worker:
+    <<: *hardening
+    profiles: [lean]
+    build: ./services/sandboxes/lean-worker
+    image: ${AEGIS_REGISTRY:-aegis-local}/lean-worker:${AEGIS_VERSION:-dev}
+    environment:
+      AEGIS_LEAN_TIMEOUT: "120"
+      HOME: /tmp
+    volumes:
+      - lean-mathlib:/mathlib:ro
+    tmpfs:
+      - /tmp:size=256m
+    networks: [sandbox-lean]
+    mem_limit: 4g  # `import Mathlib` maps several GB of compiled files
+    cpus: 2
+    pids_limit: 128
+    healthcheck: *healthcheck
+
+  # Fetches Mathlib into lean-mathlib: `python aegis.py lean mathlib`. It has a network and holds no
+  # tokens; the worker that reads what it fetched has neither.
+  lean-prepare:
+    <<: *hardening
+    restart: "no"
+    profiles: [lean-prepare]
+    image: ${AEGIS_REGISTRY:-aegis-local}/lean-worker:${AEGIS_VERSION:-dev}
+    entrypoint: ["python", "/app/prepare.py"]
+    environment:
+      HOME: /tmp
+    volumes:
+      - lean-mathlib:/mathlib
+    tmpfs:
+      - /tmp:size=2g,exec
+    networks: [lean-egress]
+    mem_limit: 4g
+    cpus: 2
+    pids_limit: 512
 
   writing-auditor:
     <<: *hardening
@@ -253,10 +293,13 @@ networks:
     internal: true
   sandbox-web:
     internal: true
+  sandbox-lean:
+    internal: true
   web-gateway:
     internal: true
   web-out: {}
   prepare-egress: {}
+  lean-egress: {}  # lean-prepare's alone
 
 volumes:
   aegis-workspace: {}
@@ -265,3 +308,4 @@ volumes:
   guard-data: {}
   writing-index: {}
   qdrant-data: {}
+  lean-mathlib: {}

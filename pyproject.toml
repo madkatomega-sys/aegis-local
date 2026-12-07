@@ -16,6 +16,7 @@ pythonpath = [
   "services/sandboxes/writing-auditor",
   "services/sandboxes/web-reader",
   "services/sandboxes/math-physics-mcp",
+  "services/sandboxes/lean-worker",
 ]
 addopts = "-q"
 
@@ -38,4 +39,4 @@ ignore = [
 "tests/**" = ["S105", "S106"]  # fixed tokens for test fixtures, never real secrets
 
 [tool.ruff.lint.isort]
-known-first-party = ["aegis_router", "aegis_guard", "vault", "mathcore", "aegis"]
+known-first-party = ["aegis_router", "aegis_guard", "vault", "mathcore", "leancore", "aegis"]

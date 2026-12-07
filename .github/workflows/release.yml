@@ -56,6 +56,8 @@ jobs:
             context: services/sandboxes/web-reader
           - service: qdrant
             context: services/qdrant
+          - service: lean-worker
+            context: services/sandboxes/lean-worker
     env:
       IMAGE: ghcr.io/${{ github.repository }}/${{ matrix.service }}
       PUBLISH: ${{ needs.check.outputs.publish }}

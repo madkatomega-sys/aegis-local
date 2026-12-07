@@ -25,6 +25,9 @@ Standard library only, so a fresh machine needs nothing but Python 3.11+ to run 
     python aegis.py models get [--profile NAME] download the profile's models, check SHA-256, set .env
     python aegis.py models list | verify        list the pinned model files; check the ones in .env
     python aegis.py models auditor [--use nli]  download a writing auditor model (search by meaning, or NLI)
+    python aegis.py lean enable | disable       turn the Lean 4 proof checker on or off (the next `up`)
+    python aegis.py lean mathlib [--yes]        fetch Mathlib for it, into the lean-mathlib volume
+    python aegis.py lean status                 is it on, and which Lean and Mathlib it has
 """
 
 from __future__ import annotations
@@ -670,6 +673,11 @@ def web_enabled(cfg: dict[str, str]) -> bool:
     return cfg.get("AEGIS_WEB_ENABLED", "").lower() in {"1", "true", "yes"}
 
 
+def lean_enabled(cfg: dict[str, str]) -> bool:
+    """As the guard reads it, like web_enabled."""
+    return cfg.get("AEGIS_LEAN_ENABLED", "").lower() in {"1", "true", "yes"}
+
+
 def is_local_address(address: str) -> bool:
     """Whether a server on this machine could listen on `address`."""
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
@@ -919,10 +927,13 @@ def cmd_up(args: argparse.Namespace) -> int:
 
     host = llama_bind_host(cfg, runtime)
     env = {**tokens}
-    for key in ("AEGIS_VAULT_PATH", "AEGIS_GITHUB_ENABLED", "GITHUB_PAT", "AEGIS_WEB_ENABLED", "AEGIS_WEB_CONTACT"):
+    passed = ("AEGIS_VAULT_PATH", "AEGIS_GITHUB_ENABLED", "GITHUB_PAT", "AEGIS_WEB_ENABLED", "AEGIS_WEB_CONTACT")
+    for key in (*passed, "AEGIS_LEAN_ENABLED"):
         if cfg.get(key):
             env[key] = cfg[key]
     compose_profiles = ["web"] if web_enabled(cfg) else []
+    if lean_enabled(cfg):
+        compose_profiles.append("lean")
     AUDITOR_MODELS.mkdir(parents=True, exist_ok=True)  # mounted read-only into the writing auditor
     if embeddings_installed():
         # Qdrant holds the writing auditor's vectors; it runs only when there's a model to make them.
@@ -978,6 +989,8 @@ def cmd_up(args: argparse.Namespace) -> int:
         compose(runtime, "--profile", "web", "rm", "--stop", "--force", *WEB_SERVICES, env=env, capture=True)
     if "embeddings" not in compose_profiles:
         compose(runtime, "--profile", "embeddings", "rm", "--stop", "--force", "qdrant", env=env, capture=True)
+    if "lean" not in compose_profiles:
+        compose(runtime, "--profile", "lean", "rm", "--stop", "--force", "lean-worker", env=env, capture=True)
     # --wait returns once every container's health check passes, so the stack is usable on return.
     if compose(runtime, *up_args, "--wait", "--wait-timeout", "180", env=env).returncode != 0:
         die("container stack failed to start or become healthy; see `docker compose logs`")
@@ -990,7 +1003,8 @@ def cmd_down(args: argparse.Namespace) -> int:
     cfg = settings()
     runtime = detect_runtime(cfg)
     if runtime:
-        compose(runtime, "--profile", "web", "--profile", "embeddings", "down", env=read_env_file(TOKENS))
+        profiles = ("--profile", "web", "--profile", "embeddings", "--profile", "lean")
+        compose(runtime, *profiles, "down", env=read_env_file(TOKENS))
     stop_tiers()
     return 0
 
@@ -1055,6 +1069,57 @@ def waited(seconds: float) -> str:
     if seconds < 86400:
         return f"{int(seconds // 3600)} h {int(seconds % 3600 // 60)} min"
     return f"{int(seconds // 86400)} days"
+
+
+MATHLIB_GB = 7.3  # what Mathlib takes in the volume once fetched and unpacked, measured at v4.36.0
+
+
+def cmd_lean(args: argparse.Namespace) -> int:
+    """The Lean 4 worker: on or off, Mathlib for it, and what it has."""
+    env_file = ROOT / ".env"
+    if args.action in {"enable", "disable"}:
+        if not env_file.is_file() and (ROOT / ".env.example").is_file():
+            shutil.copyfile(ROOT / ".env.example", env_file)
+        on = args.action == "enable"
+        set_env_values(env_file, {"AEGIS_LEAN_ENABLED": "true" if on else "false"})
+        then = "starts the Lean worker (its image is about 4.5 GB)." if on else "stops it. Mathlib stays."
+        print(f"AEGIS_LEAN_ENABLED={'true' if on else 'false'} in .env; `python aegis.py up` {then}")
+        return 0
+    cfg = settings()
+    runtime = detect_runtime(cfg)
+    if runtime is None:
+        die("no container runtime with compose support found (Docker or Podman)")
+    env = {**read_env_file(TOKENS), **image_settings(False)}
+    if args.action == "status":
+        print(f"Lean worker: {'on' if lean_enabled(cfg) else 'off'} (AEGIS_LEAN_ENABLED in .env)")
+        probe = (
+            "import json, leancore, os; "
+            "print(json.dumps({'lean': os.environ.get('AEGIS_LEAN_VERSION'), 'mathlib': leancore.mathlib_info()}))"
+        )
+        found = compose(runtime, "--profile", "lean", "run", "--rm", "--no-deps", "-T", "--entrypoint", "python",
+                        "lean-worker", "-c", probe, env=env, capture=True)  # fmt: skip
+        if found.returncode != 0:
+            print("could not run the Lean worker's image; `python aegis.py up` builds it once Lean is enabled")
+            return found.returncode
+        print(found.stdout.strip().splitlines()[-1])
+        return 0
+    # mathlib
+    print("Mathlib, at the tag matching the worker's Lean, from github.com/leanprover-community/mathlib4 and")
+    print(f"Mathlib's cache of compiled files: about {MATHLIB_GB} GB, into the lean-mathlib volume.")
+    if not args.yes:
+        try:
+            answer = input(f"download about {MATHLIB_GB} GB? [y/N] ").strip().lower()
+        except EOFError:
+            answer = ""
+        if answer not in {"y", "yes"}:
+            print("nothing downloaded")
+            return 1
+    if not args.no_build and compose(runtime, "--profile", "lean", "build", "lean-worker", env=env).returncode != 0:
+        die("could not build the Lean worker's image")
+    result = compose(runtime, "--profile", "lean-prepare", "run", "--rm", "--no-deps", "-T", "lean-prepare", env=env)
+    if result.returncode == 0 and not lean_enabled(cfg):
+        print("next: python aegis.py lean enable, then python aegis.py up")
+    return result.returncode
 
 
 def cmd_pending(args: argparse.Namespace) -> int:
@@ -1326,6 +1391,15 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--last", type=int, default=50, help="how many (default 50)")
     p.set_defaults(func=cmd_web)
 
+    p = sub.add_parser("lean", help="the Lean 4 proof checker: enable, disable, mathlib, status")
+    lean = p.add_subparsers(dest="action", required=True)
+    lean.add_parser("enable", help="start the Lean worker from the next `up`")
+    lean.add_parser("disable", help="stop it from the next `up` (Mathlib stays)")
+    lean.add_parser("status", help="whether it's on, and which Lean and Mathlib it has")
+    ml = lean.add_parser("mathlib", help="fetch Mathlib into the lean-mathlib volume")
+    ml.add_argument("--yes", action="store_true", help="don't ask before downloading")
+    ml.add_argument("--no-build", action="store_true", help="use the Lean worker's image as it is")
+    p.set_defaults(func=cmd_lean)
     sub.add_parser("pending", help="list calls held for approval").set_defaults(func=cmd_pending)
     for verb in ("approve", "deny"):
         p = sub.add_parser(verb, help=f"{verb} a held call")

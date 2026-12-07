@@ -297,8 +297,9 @@ async def mcp_post(request: Request) -> Response:
                 "capabilities": {"tools": {"listChanged": False}},
                 "serverInfo": {"name": "aegis-guard", "version": __version__},
                 "instructions": (
-                    "Tools are prefixed by server (math__, code__, writing__, github__, web__). Calls are recorded; "
-                    "repeated failing calls are refused; some calls are held for the user's approval."
+                    "Tools are prefixed by server (math__, lean__, code__, writing__, github__, web__). "
+                    "Calls are recorded; repeated failing calls are refused; "
+                    "some calls are held for the user's approval."
                 ),
             },
             headers={"Mcp-Session-Id": session_id},

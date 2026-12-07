@@ -47,7 +47,8 @@ cosign verify ghcr.io/madkatomega-sys/aegis-local/mcp-guard-proxy:0.4.0 \
   --certificate-identity-regexp '^https://github.com/madkatomega-sys/aegis-local/\.github/workflows/release\.yml@refs/tags/v'
 ```
 
-Repeat for `model-router`, `code-worker`, `math-physics-mcp`, and `writing-auditor`. To inspect
+Repeat for `model-router`, `code-worker`, `math-physics-mcp`, `writing-auditor`, `web-reader`, `qdrant`
+and `lean-worker`. To inspect
 the SBOM: `docker buildx imagetools inspect <image> --format '{{ json .SBOM }}'`.
 
 ## Scope

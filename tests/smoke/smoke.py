@@ -196,6 +196,19 @@ def check_guard(guard: Guard) -> None:
     ok, text = guard.call(s, "math__simplify", expression="sin(x)^2 + cos(x)^2")
     check("simplifies exactly", ok and '"1"' in text, text)
 
+    if "lean__check_theorem" in names:
+        print("lean worker")
+        ok, text = guard.call(s, "lean__check_theorem", statement="∀ n : Nat, n + 0 = n", proof="by\n  intro n\n  rfl")
+        check("proves a true statement", ok and '"proved": true' in text, text)
+        wrong = "by\n  intro a b\n  rfl"
+        ok, text = guard.call(s, "lean__check_theorem", statement="∀ a b : Nat, a + b = b + a", proof=wrong)
+        at_line_3 = '"line": 3' in text and '"severity": "error"' in text
+        check("fails a wrong proof at the step that fails", ok and '"proved": false' in text and at_line_3, text)
+        ok, text = guard.call(s, "lean__check_theorem", statement="2 + 2 = 5", proof="by sorry")
+        check("doesn't count sorry as a proof", ok and '"proved": false' in text and "sorryAx" in text, text)
+    else:
+        print("lean worker (off, skipped)")
+
     print("writing auditor")
     ok, text = guard.call(s, "writing__index_vault")
     check("indexes the vault", ok and '"chunks"' in text, text)
@@ -277,6 +290,11 @@ def check_isolation(compose: list[str]) -> None:
         "print(','.join(o for o in out if o) or 'isolated')\n"
     )
     peers = {"code-worker": "math-physics-mcp", "math-physics-mcp": "writing-auditor", "writing-auditor": "code-worker"}
+    running = subprocess.run(
+        [*compose, "ps", "--services", "--status", "running"], capture_output=True, text=True, check=False
+    ).stdout.split()
+    if "lean-worker" in running:
+        peers["lean-worker"] = "math-physics-mcp"
     for service, peer in peers.items():
         run = subprocess.run(
             [*compose, "exec", "-T", service, "python", "-c", probe, peer], capture_output=True, text=True, check=False
