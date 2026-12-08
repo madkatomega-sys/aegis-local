@@ -1,0 +1,596 @@
+# E2: every image builds; Python version and user inside each
+
+$ docker compose --profile web --profile embeddings --profile lean build
+#0 building with "default" instance using docker driver
+
+#1 [model-router internal] load build definition from Dockerfile
+#1 transferring dockerfile:
+#1 transferring dockerfile: 425B done
+#1 DONE 0.8s
+
+#2 [model-router internal] load metadata for docker.io/library/python:3.15-slim
+#2 ...
+
+#3 [web-reader internal] load build definition from Dockerfile
+#3 transferring dockerfile: 392B 0.0s done
+#3 DONE 1.2s
+
+#4 [math-physics-mcp internal] load build definition from Dockerfile
+#4 transferring dockerfile: 352B done
+#4 ...
+
+#2 [model-router internal] load metadata for docker.io/library/python:3.15-slim
+#2 DONE 1.3s
+
+#4 [math-physics-mcp internal] load build definition from Dockerfile
+#4 DONE 2.2s
+
+#5 [model-router internal] load .dockerignore
+#5 ...
+
+#6 [lean-worker internal] load build definition from Dockerfile
+#6 transferring dockerfile: 1.70kB done
+#6 DONE 3.1s
+
+#7 [code-worker internal] load build definition from Dockerfile
+#7 transferring dockerfile: 780B done
+#7 ...
+
+#8 [qdrant internal] load build definition from Dockerfile
+#8 transferring dockerfile: 542B done
+#8 DONE 3.3s
+
+#9 [writing-auditor internal] load build definition from Dockerfile
+#9 transferring dockerfile: 540B 0.0s done
+#9 DONE 3.7s
+
+#2 [lean-worker internal] load metadata for docker.io/library/python:3.15-slim
+#2 DONE 3.1s
+
+#10 [math-physics-mcp internal] load .dockerignore
+#10 DONE 0.0s
+
+#11 [lean-worker internal] load .dockerignore
+#11 DONE 0.0s
+
+#12 [web-reader internal] load .dockerignore
+#12 ...
+
+#7 [code-worker internal] load build definition from Dockerfile
+#7 DONE 3.8s
+
+#5 [model-router internal] load .dockerignore
+#5 transferring context:
+#5 transferring context: 2B done
+#5 DONE 4.2s
+
+#10 [math-physics-mcp internal] load .dockerignore
+#10 transferring context: 2B done
+#10 ...
+
+#12 [web-reader internal] load .dockerignore
+#12 transferring context: 2B done
+#12 DONE 5.9s
+
+#13 [qdrant internal] load metadata for docker.io/qdrant/qdrant:v1.18.2@sha256:75eab8c4ba42096724fdcfde8b4de0b5713d529dde32f285a1f86fdcb2c9e50c
+#13 DONE 3.7s
+
+#14 [model-router 1/6] FROM docker.io/library/python:3.15-slim@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e
+#14 resolve docker.io/library/python:3.15-slim@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e
+#14 ...
+
+#15 [qdrant internal] load .dockerignore
+#15 DONE 0.0s
+
+#11 [lean-worker internal] load .dockerignore
+#11 transferring context: 2B done
+#11 DONE 3.9s
+
+#16 [model-router internal] load build context
+#16 ...
+
+#17 [web-reader internal] load build context
+#17 DONE 0.0s
+
+#10 [math-physics-mcp internal] load .dockerignore
+#10 DONE 4.4s
+
+#14 [web-reader 1/6] FROM docker.io/library/python:3.15-slim@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e
+#14 ...
+
+#18 [writing-auditor internal] load metadata for docker.io/library/python:3.14-slim
+#18 DONE 4.5s
+
+#19 [writing-auditor internal] load .dockerignore
+#19 DONE 0.0s
+
+#15 [qdrant internal] load .dockerignore
+#15 ...
+
+#2 [code-worker internal] load metadata for docker.io/library/python:3.15-slim
+#2 DONE 7.2s
+
+#20 [code-worker internal] load .dockerignore
+#20 DONE 0.0s
+
+#21 [lean-worker fetch-amd64 1/1] ADD --checksum=sha256:2b7ab1ed8b92d2e6abfaf41344823b510064dbc9c0260cac73eb496ab2dea6eb     https://github.com/leanprover/lean4/releases/download/v4.36.0/lean-4.36.0-linux.tar.zst /lean.tar.zst
+#21 DONE 0.0s
+
+#22 [lean-worker internal] load build context
+#22 DONE 0.0s
+
+#16 [model-router internal] load build context
+#16 transferring context: 773B done
+#16 ...
+
+#14 [math-physics-mcp 1/6] FROM docker.io/library/python:3.15-slim@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e
+#14 resolve docker.io/library/python:3.15-slim@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e 2.0s done
+#14 DONE 3.3s
+
+#23 [math-physics-mcp internal] load build context
+#23 ...
+
+#16 [model-router internal] load build context
+#16 DONE 4.3s
+
+#20 [code-worker internal] load .dockerignore
+#20 transferring context: 2B done
+#20 ...
+
+#15 [qdrant internal] load .dockerignore
+#15 transferring context: 2B done
+#15 DONE 2.4s
+
+#22 [lean-worker internal] load build context
+#22 transferring context: 127B done
+#22 ...
+
+#17 [web-reader internal] load build context
+#17 transferring context: 213B done
+#17 DONE 3.5s
+
+#19 [writing-auditor internal] load .dockerignore
+#19 transferring context: 2B done
+#19 ...
+
+#22 [lean-worker internal] load build context
+#22 DONE 3.3s
+
+#23 [math-physics-mcp internal] load build context
+#23 transferring context: 97B done
+#23 ...
+
+#20 [code-worker internal] load .dockerignore
+#20 DONE 3.5s
+
+#23 [math-physics-mcp internal] load build context
+#23 DONE 3.7s
+
+#19 [writing-auditor internal] load .dockerignore
+#19 DONE 4.3s
+
+#14 [code-worker 1/6] FROM docker.io/library/python:3.15-slim@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e
+#14 resolve docker.io/library/python:3.15-slim@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e 2.0s done
+#14 DONE 3.3s
+
+#24 [code-worker internal] load build context
+#24 DONE 0.0s
+
+#25 [qdrant 1/2] FROM docker.io/qdrant/qdrant:v1.18.2@sha256:75eab8c4ba42096724fdcfde8b4de0b5713d529dde32f285a1f86fdcb2c9e50c
+#25 resolve docker.io/qdrant/qdrant:v1.18.2@sha256:75eab8c4ba42096724fdcfde8b4de0b5713d529dde32f285a1f86fdcb2c9e50c
+#25 ...
+
+#26 [math-physics-mcp 2/6] RUN useradd --uid 10001 --create-home --shell /usr/sbin/nologin aegis
+#26 CACHED
+
+#27 [math-physics-mcp 3/6] WORKDIR /app
+#27 CACHED
+
+#28 [math-physics-mcp 4/6] COPY requirements.txt .
+#28 CACHED
+
+#29 [math-physics-mcp 5/6] RUN pip install --no-cache-dir -r requirements.txt
+#29 CACHED
+
+#30 [web-reader 4/6] COPY requirements.txt .
+#30 CACHED
+
+#31 [web-reader 5/6] RUN pip install --no-cache-dir -r requirements.txt
+#31 CACHED
+
+#32 [model-router 4/6] COPY requirements.txt .
+#32 CACHED
+
+#33 [model-router 5/6] RUN pip install --no-cache-dir -r requirements.txt
+#33 CACHED
+
+#26 [model-router 2/6] RUN useradd --uid 10001 --create-home --shell /usr/sbin/nologin aegis
+#26 CACHED
+
+#27 [model-router 3/6] WORKDIR /app
+#27 CACHED
+
+#34 [lean-worker stage-4 4/7] WORKDIR /app
+#34 CACHED
+
+#35 [lean-worker fetch-amd64 1/1] ADD --checksum=sha256:2b7ab1ed8b92d2e6abfaf41344823b510064dbc9c0260cac73eb496ab2dea6eb     https://github.com/leanprover/lean4/releases/download/v4.36.0/lean-4.36.0-linux.tar.zst /lean.tar.zst
+#35 CACHED
+
+#36 [lean-worker fetch 1/1] RUN mkdir /opt/lean && tar --zstd -xf /lean.tar.zst -C /opt/lean --strip-components=1 && rm /lean.tar.zst
+#36 CACHED
+
+#37 [lean-worker fetch-base 2/2] RUN apt-get update && apt-get install -y --no-install-recommends zstd && rm -rf /var/lib/apt/lists/*
+#37 CACHED
+
+#38 [lean-worker stage-4 6/7] RUN pip install --no-cache-dir -r requirements.txt
+#38 CACHED
+
+#39 [lean-worker stage-4 5/7] COPY requirements.txt .
+#39 CACHED
+
+#40 [lean-worker stage-4 3/7] COPY --from=fetch /opt/lean /opt/lean
+#40 CACHED
+
+#41 [lean-worker stage-4 2/7] RUN apt-get update && apt-get install -y --no-install-recommends git curl ca-certificates  && rm -rf /var/lib/apt/lists/*  && useradd --uid 10001 --create-home --shell /usr/sbin/nologin aegis  && mkdir -p /mathlib && chown 10001:10001 /mathlib
+#41 CACHED
+
+#24 [code-worker internal] load build context
+#24 ...
+
+#42 [web-reader 6/6] COPY egress.py fetch.py netblock.py reader.py server.py sources.py ./
+#42 CACHED
+
+#43 [math-physics-mcp 6/6] COPY mathcore.py server.py ./
+#43 CACHED
+
+#44 [lean-worker stage-4 7/7] COPY leancore.py server.py prepare.py ./
+#44 CACHED
+
+#45 [model-router 6/6] COPY aegis_router ./aegis_router
+#45 CACHED
+
+#24 [code-worker internal] load build context
+#24 transferring context: 96B done
+#24 DONE 1.1s
+
+#46 [model-router] exporting to image
+#46 exporting layers done
+#46 exporting manifest sha256:9d82b7526eca0d1096b864bf2ea5b5bc29a5a079f5768fc0a04a18f61ef231c3
+#46 ...
+
+#47 [writing-auditor internal] load build context
+#47 transferring context: 179B done
+#47 DONE 1.6s
+
+#48 [web-reader] exporting to image
+#48 exporting layers done
+#48 exporting manifest sha256:efd5bd7e172394ebea368ae5716120d289a21598a533ae8166656c01c6b30695
+#48 ...
+
+#25 [qdrant 1/2] FROM docker.io/qdrant/qdrant:v1.18.2@sha256:75eab8c4ba42096724fdcfde8b4de0b5713d529dde32f285a1f86fdcb2c9e50c
+#25 resolve docker.io/qdrant/qdrant:v1.18.2@sha256:75eab8c4ba42096724fdcfde8b4de0b5713d529dde32f285a1f86fdcb2c9e50c 2.6s done
+#25 DONE 2.7s
+
+#49 [lean-worker] exporting to image
+#49 exporting layers done
+#49 exporting manifest sha256:32a579a8be1bb786d9430da4d1f3826deb08ca79fb5a62e1a269dc617acab8a6
+#49 ...
+
+#50 [code-worker 2/6] RUN apt-get update  && apt-get install -y --no-install-recommends git  && rm -rf /var/lib/apt/lists/*  && useradd --uid 10001 --create-home --shell /usr/sbin/nologin aegis  && mkdir -p /workspace /venv /cache && chown 10001:10001 /workspace /venv /cache
+#50 CACHED
+
+#51 [code-worker 3/6] WORKDIR /app
+#51 CACHED
+
+#52 [code-worker 5/6] RUN pip install --no-cache-dir -r requirements.txt
+#52 CACHED
+
+#53 [code-worker 4/6] COPY requirements.txt .
+#53 CACHED
+
+#54 [code-worker 6/6] COPY server.py prepare.py ./
+#54 CACHED
+
+#55 [qdrant 2/2] RUN mkdir -p /qdrant/storage /qdrant/snapshots  && chown 10001:10001 /qdrant/storage /qdrant/snapshots
+#55 CACHED
+
+#48 [web-reader] exporting to image
+#48 exporting manifest sha256:efd5bd7e172394ebea368ae5716120d289a21598a533ae8166656c01c6b30695 1.2s done
+#48 exporting config sha256:87ab0b26d6c2550a5affce24a19b983f69d6980b3c9f9530f1485bbca906700e
+#48 exporting config sha256:87ab0b26d6c2550a5affce24a19b983f69d6980b3c9f9530f1485bbca906700e 2.1s done
+#48 ...
+
+#56 [writing-auditor 1/6] FROM docker.io/library/python:3.14-slim@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604
+#56 resolve docker.io/library/python:3.14-slim@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604 6.4s done
+#56 DONE 6.9s
+
+#48 [web-reader] exporting to image
+#48 exporting attestation manifest sha256:ef71f06680b51b8ff054323e359bfab70350ed2165ecb66d395494fcdb2002e1
+#48 ...
+
+#57 [writing-auditor 4/6] COPY requirements.txt .
+#57 CACHED
+
+#58 [writing-auditor 3/6] WORKDIR /app
+#58 CACHED
+
+#59 [writing-auditor 5/6] RUN pip install --no-cache-dir -r requirements.txt
+#59 CACHED
+
+#60 [writing-auditor 2/6] RUN useradd --uid 10001 --create-home --shell /usr/sbin/nologin aegis  && mkdir -p /data && chown 10001:10001 /data
+#60 CACHED
+
+#61 [writing-auditor 6/6] COPY vault.py embed.py vectors.py nli.py server.py ./
+#61 CACHED
+
+#62 [qdrant] exporting to image
+#62 exporting layers done
+#62 exporting manifest sha256:c270ed155670820631a5c74dfe91e3bc9c259f2f153433405cb512f097bee73f 3.0s done
+#62 exporting config sha256:11ff58ae491e6835080b3cb8eb724fb8e0de0895c6f9a2d4c51bc50f7d8160d7
+#62 exporting config sha256:11ff58ae491e6835080b3cb8eb724fb8e0de0895c6f9a2d4c51bc50f7d8160d7 2.0s done
+#62 ...
+
+#63 [writing-auditor] exporting to image
+#63 exporting layers done
+#63 exporting manifest sha256:092933550bcb7b2f6f44da9b9e76ed170a7b69238ce956085cfe31d8bb353484
+#63 ...
+
+#64 [math-physics-mcp] exporting to image
+#64 exporting layers done
+#64 exporting manifest sha256:50a3b1a21ada2afd11f1f7cff4bd7ddacfcd92a8e8aff0afd374f840406aa5af 1.5s done
+#64 exporting config sha256:f3fda38df5796691718f48a559036376dc3f9f33a7e0d7229b0edf07aa4a47c8 2.2s done
+#64 exporting attestation manifest sha256:1d4dc7602827e62e891f5e475d2d62c537977a6befdd10c03c044b968da4aff2
+#64 ...
+
+#65 [code-worker] exporting to image
+#65 exporting layers done
+#65 exporting manifest sha256:a5992bbfdd2300bad31e37fdd59aa1a39a23ce9edfedcb63938f82c54d55bde1 3.0s done
+#65 exporting config sha256:4ccb13cd837c06b60d03a6e2b848a65280e78252ab8052da0c80151ea1187797 2.1s done
+#65 ...
+
+#63 [writing-auditor] exporting to image
+#63 exporting manifest sha256:092933550bcb7b2f6f44da9b9e76ed170a7b69238ce956085cfe31d8bb353484 2.5s done
+#63 exporting config sha256:0437c851b44be0a181e24675a4059fbd664a29b276482224bbf800e9a813890f
+#63 ...
+
+#46 [model-router] exporting to image
+#46 exporting manifest sha256:9d82b7526eca0d1096b864bf2ea5b5bc29a5a079f5768fc0a04a18f61ef231c3 1.6s done
+#46 exporting config sha256:2b963e26b7de0875945f0207690aaf162ddd69b4c570e4e6b2c1accce5f25e1f 2.3s done
+#46 exporting attestation manifest sha256:638c62fed4c570e5cd28f365a634c5764b1afdf5e2bcacd61c279c039c1ec188 4.5s done
+#46 exporting manifest list sha256:74093024bad98fc3653baa3bd70fe66dcbe2c224384d84661b2d080edf9693db
+#46 ...
+
+#49 [lean-worker] exporting to image
+#49 exporting manifest sha256:32a579a8be1bb786d9430da4d1f3826deb08ca79fb5a62e1a269dc617acab8a6 1.0s done
+#49 exporting config sha256:5c8a1ccf4b396ac2d337e5a73c69b2eee0e1d5dbdd9905804d58b82c81fa6e5b 2.3s done
+#49 exporting attestation manifest sha256:058ce1219acc9f62e2f9d126525d674878e19c88303906dcf14e393008e98404 4.5s done
+#49 exporting manifest list sha256:5a9394ce2cdb39bed0f9eb0a8a833e2957a46618ce9058dacb7682b209395692
+#49 ...
+
+#64 [math-physics-mcp] exporting to image
+#64 exporting attestation manifest sha256:1d4dc7602827e62e891f5e475d2d62c537977a6befdd10c03c044b968da4aff2 4.5s done
+#64 exporting manifest list sha256:6294387e5b2529c14b313a8db09d0c1b57228f3573966adc4075b7db83a0280b
+#64 exporting manifest list sha256:6294387e5b2529c14b313a8db09d0c1b57228f3573966adc4075b7db83a0280b 2.7s done
+#64 naming to docker.io/aegis-local/math-physics-mcp:dev
+#64 naming to docker.io/aegis-local/math-physics-mcp:dev 1.3s done
+#64 unpacking to docker.io/aegis-local/math-physics-mcp:dev
+#64 ...
+
+#48 [web-reader] exporting to image
+#48 exporting attestation manifest sha256:ef71f06680b51b8ff054323e359bfab70350ed2165ecb66d395494fcdb2002e1 4.9s done
+#48 exporting manifest list sha256:1674c3135bce787adfbd805c915a07c6aebc873e3d5387014f285e6da79acf7f 2.5s done
+#48 naming to docker.io/aegis-local/web-reader:dev 1.3s done
+#48 unpacking to docker.io/aegis-local/web-reader:dev 0.9s done
+#48 DONE 15.4s
+
+#49 [lean-worker] exporting to image
+#49 exporting manifest list sha256:5a9394ce2cdb39bed0f9eb0a8a833e2957a46618ce9058dacb7682b209395692 3.3s done
+#49 naming to docker.io/aegis-local/lean-worker:dev 0.8s done
+#49 unpacking to docker.io/aegis-local/lean-worker:dev
+#49 ...
+
+#64 [math-physics-mcp] exporting to image
+#64 unpacking to docker.io/aegis-local/math-physics-mcp:dev 0.8s done
+#64 DONE 16.3s
+
+#46 [model-router] exporting to image
+#46 exporting manifest list sha256:74093024bad98fc3653baa3bd70fe66dcbe2c224384d84661b2d080edf9693db 3.1s done
+#46 naming to docker.io/aegis-local/model-router:dev 0.9s done
+#46 unpacking to docker.io/aegis-local/model-router:dev 0.7s done
+#46 DONE 16.2s
+
+#63 [writing-auditor] exporting to image
+#63 exporting config sha256:0437c851b44be0a181e24675a4059fbd664a29b276482224bbf800e9a813890f 2.3s done
+#63 exporting attestation manifest sha256:8b66e9873725d1b57488e78168e9a7eb9e5c984dcdecd22a84ffa96135b40552
+#63 ...
+
+#49 [lean-worker] exporting to image
+#49 unpacking to docker.io/aegis-local/lean-worker:dev 1.1s done
+#49 DONE 16.6s
+
+#62 [qdrant] exporting to image
+#62 exporting attestation manifest sha256:129a74fb97c3159b2d8eb855b14a19c2ae3d5946cbbe2e576e6160a74476c92f 4.8s done
+#62 exporting manifest list sha256:728fbc16c270d133ce527197586ebfb09c385e2366f4e5246040ba2e8bc48524
+#62 exporting manifest list sha256:728fbc16c270d133ce527197586ebfb09c385e2366f4e5246040ba2e8bc48524 2.8s done
+#62 naming to docker.io/aegis-local/qdrant:dev
+#62 ...
+
+#65 [code-worker] exporting to image
+#65 exporting attestation manifest sha256:e31c96b281c535b1ea750dbef45564b219a30e50b48b91cd4f77ea318b5321f1 4.8s done
+#65 exporting manifest list sha256:379df9df8d7154253a61e3729b080d953296466fc61a9612cf2c37c56dfdb2e0 2.8s done
+#65 naming to docker.io/aegis-local/code-worker:dev
+#65 naming to docker.io/aegis-local/code-worker:dev 2.7s done
+#65 unpacking to docker.io/aegis-local/code-worker:dev
+#65 ...
+
+#62 [qdrant] exporting to image
+#62 naming to docker.io/aegis-local/qdrant:dev 2.9s done
+#62 unpacking to docker.io/aegis-local/qdrant:dev
+#62 unpacking to docker.io/aegis-local/qdrant:dev 1.3s done
+#62 DONE 19.5s
+
+#65 [code-worker] exporting to image
+#65 unpacking to docker.io/aegis-local/code-worker:dev 1.5s done
+#65 DONE 19.6s
+
+#63 [writing-auditor] exporting to image
+#63 exporting attestation manifest sha256:8b66e9873725d1b57488e78168e9a7eb9e5c984dcdecd22a84ffa96135b40552 7.0s done
+#63 exporting manifest list sha256:64823f9d146e150e312a9b8024638bbddf92b48605a7d5758b02cfc7aa8f3175
+#63 exporting manifest list sha256:64823f9d146e150e312a9b8024638bbddf92b48605a7d5758b02cfc7aa8f3175 1.3s done
+#63 naming to docker.io/aegis-local/writing-auditor:dev
+#63 naming to docker.io/aegis-local/writing-auditor:dev 1.0s done
+#63 unpacking to docker.io/aegis-local/writing-auditor:dev
+#63 unpacking to docker.io/aegis-local/writing-auditor:dev 0.6s done
+#63 DONE 17.0s
+
+#66 [web-reader] resolving provenance for metadata file
+#66 ...
+
+#67 [writing-auditor] resolving provenance for metadata file
+#67 ...
+
+#68 [math-physics-mcp] resolving provenance for metadata file
+#68 DONE 7.6s
+
+#66 [web-reader] resolving provenance for metadata file
+#66 DONE 7.8s
+
+#69 [lean-worker] resolving provenance for metadata file
+#69 ...
+
+#70 [code-worker] resolving provenance for metadata file
+#70 ...
+
+#71 [model-router] resolving provenance for metadata file
+#71 ...
+
+#72 [qdrant] resolving provenance for metadata file
+#72 ...
+
+#70 [code-worker] resolving provenance for metadata file
+#70 DONE 12.6s
+
+#71 [model-router] resolving provenance for metadata file
+#71 DONE 7.0s
+
+#67 [writing-auditor] resolving provenance for metadata file
+#67 ...
+
+#72 [qdrant] resolving provenance for metadata file
+#72 DONE 10.9s
+
+#67 [writing-auditor] resolving provenance for metadata file
+#67 DONE 9.8s
+
+#69 [lean-worker] resolving provenance for metadata file
+#69 DONE 7.9s
+
+#73 [mcp-guard-proxy internal] load build definition from Dockerfile
+#73 transferring dockerfile: 487B done
+#73 DONE 0.3s
+
+#2 [mcp-guard-proxy internal] load metadata for docker.io/library/python:3.15-slim
+#2 DONE 8.4s
+
+#74 [mcp-guard-proxy internal] load .dockerignore
+#74 transferring context:
+#74 transferring context: 2B done
+#74 DONE 0.4s
+
+#75 [mcp-guard-proxy internal] load build context
+#75 transferring context: 1.32kB done
+#75 DONE 0.6s
+
+#14 [mcp-guard-proxy 1/6] FROM docker.io/library/python:3.15-slim@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e
+#14 resolve docker.io/library/python:3.15-slim@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e
+#14 resolve docker.io/library/python:3.15-slim@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e 1.0s done
+#14 DONE 4.5s
+
+#76 [mcp-guard-proxy 3/6] WORKDIR /app
+#76 CACHED
+
+#77 [mcp-guard-proxy 4/6] COPY requirements.txt .
+#77 CACHED
+
+#78 [mcp-guard-proxy 5/6] RUN pip install --no-cache-dir -r requirements.txt
+#78 CACHED
+
+#79 [mcp-guard-proxy 2/6] RUN useradd --uid 10001 --create-home --shell /usr/sbin/nologin aegis  && mkdir -p /data && chown 10001:10001 /data
+#79 CACHED
+
+#80 [mcp-guard-proxy 6/6] COPY aegis_guard ./aegis_guard
+#80 CACHED
+
+#81 [mcp-guard-proxy] exporting to image
+#81 exporting layers
+#81 exporting layers done
+#81 exporting manifest sha256:98a846592c353b01064262c5ec461bad0852114bad7c452554f7e81f4291ce03
+#81 exporting manifest sha256:98a846592c353b01064262c5ec461bad0852114bad7c452554f7e81f4291ce03 0.4s done
+#81 exporting config sha256:c93adad5f3f84d29d1650fd96756eaef63b179144f5d1e542ca760fc317fd691
+#81 exporting config sha256:c93adad5f3f84d29d1650fd96756eaef63b179144f5d1e542ca760fc317fd691 0.5s done
+#81 exporting attestation manifest sha256:3f1ade9f61e53d82230ef1ba0c14511fc9b34855d93c0655bf2cc5c07fb92eec
+#81 exporting attestation manifest sha256:3f1ade9f61e53d82230ef1ba0c14511fc9b34855d93c0655bf2cc5c07fb92eec 1.5s done
+#81 exporting manifest list sha256:07952d0da72a8835d847f7af511f61fa5000b2eef9c56f4bc3cb7c664f70bdd0
+#81 exporting manifest list sha256:07952d0da72a8835d847f7af511f61fa5000b2eef9c56f4bc3cb7c664f70bdd0 0.7s done
+#81 naming to docker.io/aegis-local/mcp-guard-proxy:dev
+#81 naming to docker.io/aegis-local/mcp-guard-proxy:dev 0.3s done
+#81 unpacking to docker.io/aegis-local/mcp-guard-proxy:dev
+#81 unpacking to docker.io/aegis-local/mcp-guard-proxy:dev 0.3s done
+#81 DONE 4.9s
+
+#82 [mcp-guard-proxy] resolving provenance for metadata file
+#82 DONE 0.0s
+time="2026-12-07T21:37:50-05:00" level=warning msg="Docker Compose is configured to build using Bake, but buildx isn't installed"
+ code-worker  Built
+ lean-worker  Built
+ math-physics-mcp  Built
+ mcp-guard-proxy  Built
+ model-router  Built
+ qdrant  Built
+ web-reader  Built
+ writing-auditor  Built
+[exit 0, 75 s]
+
+$ docker run --rm --entrypoint python aegis-local/model-router:dev -c import os, sys; print('model-router', sys.version.split()[0], 'uid', os.getuid())
+model-router 3.15.2 uid 10001
+[exit 0, 8 s]
+
+$ docker run --rm --entrypoint python aegis-local/mcp-guard-proxy:dev -c import os, sys; print('mcp-guard-proxy', sys.version.split()[0], 'uid', os.getuid())
+mcp-guard-proxy 3.15.2 uid 10001
+[exit 0, 5 s]
+
+$ docker run --rm --entrypoint python aegis-local/code-worker:dev -c import os, sys; print('code-worker', sys.version.split()[0], 'uid', os.getuid())
+code-worker 3.15.2 uid 10001
+[exit 0, 6 s]
+
+$ docker run --rm --entrypoint python aegis-local/math-physics-mcp:dev -c import os, sys; print('math-physics-mcp', sys.version.split()[0], 'uid', os.getuid())
+math-physics-mcp 3.15.2 uid 10001
+[exit 0, 5 s]
+
+$ docker run --rm --entrypoint python aegis-local/writing-auditor:dev -c import os, sys; print('writing-auditor', sys.version.split()[0], 'uid', os.getuid())
+writing-auditor 3.14.10 uid 10001
+[exit 0, 5 s]
+
+$ docker run --rm --entrypoint python aegis-local/web-reader:dev -c import os, sys; print('web-reader', sys.version.split()[0], 'uid', os.getuid())
+web-reader 3.15.2 uid 10001
+[exit 0, 4 s]
+
+$ docker run --rm --entrypoint python aegis-local/lean-worker:dev -c import os, sys; print('lean-worker', sys.version.split()[0], 'uid', os.getuid())
+lean-worker 3.15.2 uid 10001
+[exit 0, 5 s]
+
+$ docker run --rm --entrypoint bash aegis-local/qdrant:dev -c echo qdrant uid $(id -u)
+qdrant uid 10001
+[exit 0, 4 s]
+
+$ docker compose --profile web --profile embeddings --profile lean config --images
+aegis-local/math-physics-mcp:dev
+aegis-local/qdrant:dev
+aegis-local/web-reader:dev
+aegis-local/mcp-guard-proxy:dev
+aegis-local/web-reader:dev
+aegis-local/lean-worker:dev
+aegis-local/writing-auditor:dev
+aegis-local/code-worker:dev
+aegis-local/model-router:dev
+[exit 0, 0 s]

@@ -494,6 +494,6 @@ for more.
 | On Linux, containers can't reach the models | See the Linux notes in [PLATFORMS.md](PLATFORMS.md#linux-notes) |
 | Anything else | `python aegis.py status`, then the guard's view: every call is in its audit ledger |
 
-Not verified yet: a native Linux run on real hardware, and the GitHub upstream with a real token.
-Both should work as described, but nobody has checked them on hardware; see
+Not verified yet: the GitHub upstream with a real token. It should work as described, but nobody
+has checked it; see
 [PLAN.md](PLAN.md#9-milestones-and-acceptance-criteria).
