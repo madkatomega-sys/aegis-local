@@ -212,7 +212,9 @@ services:
     tmpfs:
       - /tmp:size=256m
     networks: [sandbox-lean]
-    mem_limit: 4g  # `import Mathlib` maps several GB of compiled files
+    # `import Mathlib` maps several GB of compiled files. On Linux their page cache counts against
+    # this limit: it peaked at 6.2 GB there, and 4 GB never finished.
+    mem_limit: 8g
     cpus: 2
     pids_limit: 128
     healthcheck: *healthcheck
@@ -232,7 +234,7 @@ services:
     tmpfs:
       - /tmp:size=2g,exec
     networks: [lean-egress]
-    mem_limit: 4g
+    mem_limit: 8g  # as lean-worker
     cpus: 2
     pids_limit: 512
 
