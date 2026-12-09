@@ -31,7 +31,7 @@ Until 1.0, only the latest release and `main` receive security fixes.
 
 | Version | Supported |
 |---|---|
-| 0.1.x | Yes |
+| Latest release | Yes |
 | `main` | Yes |
 
 ## Verifying release images
