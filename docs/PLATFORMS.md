@@ -95,8 +95,8 @@ checked with `evals/acp.py`, including that an IDE's own MCP servers are never c
   nothing answered on the machine's LAN address. The launcher and the walkthrough have also run under
   WSL2 with Docker Desktop ([evidence](validation/linux-wsl2-2026-11-30/README.md)). A test from a
   second machine on the network hasn't been run.
-- The Lean worker's 4 GB memory limit is too small for Mathlib on Linux, where the files Lean maps
-  count against it: `import Mathlib` needed about 6.2 GB there ([evidence](validation/linux-baremetal-2026-12-08-ubuntu24.04-rtx4070/README.md#what-it-found)).
+- On Linux the files Lean maps count against the Lean containers' memory limit: `import Mathlib`
+  needed about 6.2 GB there, so `lean-worker` and `lean-prepare` allow 8 GB (4 GB until 0.5.0) ([evidence](validation/linux-baremetal-2026-12-08-ubuntu24.04-rtx4070/README.md#what-it-found)).
 - On Linux, containers reach the host through the bridge address, not `127.0.0.1`. `aegis.py`
   binds `llama-server` to the Docker bridge gateway (for example `172.17.0.1`), which is reachable
   from the host and from containers but not from the LAN. Override with `AEGIS_LLAMA_HOST`.

@@ -179,3 +179,31 @@ def test_e13_runs_the_vllm_checks_then_goes_back_to_the_release_profile(rc, monk
         (["aegis.py", "up", "--profile", "nvidia-12gb", "--no-build"], None),
     ]
     assert check.failures == []
+
+
+def test_the_lean_probe_runs_under_the_workers_memory_limit(rc, monkeypatch):
+    import yaml
+
+    compose = yaml.safe_load((ROOT / "docker-compose.yml").read_text(encoding="utf-8"))
+    for name in ("lean-worker", "lean-prepare", "mcp-guard-proxy"):
+        assert rc.service_mem_limit(name) == compose["services"][name]["mem_limit"]
+    with pytest.raises(SystemExit):
+        rc.service_mem_limit("no-such-service")
+    ran = []
+
+    class Transcript:
+        def run(self, argv):
+            ran.append(argv)
+            return 1, ""
+
+    class Check:
+        def transcript(self, *_):
+            return Transcript()
+
+        def expect(self, *_):
+            pass
+
+    monkeypatch.setattr(rc.subprocess, "run", lambda *a, **k: argparse.Namespace(returncode=1))
+    rc.e12_lean(Check())
+    argv = ran[0]
+    assert argv[argv.index("--memory") + 1] == compose["services"]["lean-worker"]["mem_limit"]
