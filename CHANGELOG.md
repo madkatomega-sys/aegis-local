@@ -137,6 +137,15 @@ All notable changes to this project are recorded here. The format follows
 
 ### Fixed
 
+- Bare-metal Linux is verified: Ubuntu 24.04 with Docker Engine on an RTX 4070, through the release
+  check ([evidence](docs/validation/linux-baremetal-2026-12-08-ubuntu24.04-rtx4070/README.md)). The
+  bridge-address binding kept llama-server off the LAN. The run found that the Lean worker's 4 GB
+  memory limit is too small for Mathlib on Linux, where the files Lean maps count against it.
+- The release check and the walkthrough find the tiers where Linux binds them. On Linux with Docker
+  Engine, `up` binds llama-server to the bridge gateway; E10 asked tier 1 at 127.0.0.1 and stopped the
+  run, and the walkthrough's listening and "ports closed after down" checks looked only at loopback.
+- The smoke test reads every hit from the writing auditor's `search`. With the embedding model
+  installed a search finds several notes, one content block each, and the test failed to parse them.
 - A chat's guard state survives a restart (V6). `down` and `up`, or a restart of OpenCode, used to
   start every chat untainted, with a fresh breaker. The guard now saves each tagged chat's taint, its
   fingerprints (as hashes; identifiers are now hashed in memory too) and its breaker in its data

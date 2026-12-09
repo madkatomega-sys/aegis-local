@@ -1,0 +1,68 @@
+# Browser interface check, commit 40a1198
+OpenCode opencode v2.4.4
+
+$ python aegis.py opencode --web <sample repo> --port 4097 --no-browser
+
+## Reachability and sign-in
+  [ ok ] the server doesn't answer on the LAN address <LAN address>
+  [ ok ] no password: refused
+  [ ok ] wrong password: refused
+  agents offered: ['builder', 'essayist', 'planner', 'researcher', 'verifier']
+  [ ok ] right password: the Aegis agents are listed
+  [ ok ] OpenCode's built-in agents are off
+  [ ok ] every agent that names a model uses the Aegis provider
+  [ ok ] the default model, for the rest, is an Aegis one
+  creating an automation: HTTP 403 {"_tag":"ForbiddenError","message":"Automations are disabled. Set automations to true in config to enable them."}
+  [ ok ] automations are refused
+
+## A cross-site request that carries the password, as a signed-in browser would send it
+  preflight from another origin: HTTP 403, Access-Control-Allow-Origin: (none)
+  [ ok ] other origins aren't allowed to read replies
+  a 'simple' cross-site POST /api/session (text/plain): HTTP 403, sessions created: 0
+  [ ok ] the cross-site POST is refused, and no session is created
+  [ ok ] a request under another host name (DNS rebinding) is refused
+  [ ok ] a cross-site WebSocket is refused
+  [ ok ] the launcher says where OpenCode itself listens
+  straight to OpenCode's own port 57985, without the password: HTTP 401
+  [ ok ] OpenCode's own port wants the password, which the browser only holds for the proxy
+
+## Two Builder chats
+  chat ses_dac85bd88ffeXqOMIJ7ohPNw1e: 24 s, guard calls: ['aegis.code__list_files', 'aegis.code__read_file', 'aegis.code__read_file', 'aegis.code__replace_in_file', 'aegis.code__run_check']
+  chat ses_dac855f9affe3POwbH8nhYjkwE: 9 s, guard calls: ['aegis.code__list_files', 'aegis.code__run_check']
+  [ ok ] chat 1 edited the sandbox
+  [ ok ] chat 1's last test run passed
+  [ ok ] chat 2 ran the tests and they passed
+
+## Guard ledger: 7 events after id 124
+  125 915ea120…OMIJ7ohPNw1e code__list_files allow ok=1
+  126 915ea120…OMIJ7ohPNw1e code__read_file allow ok=1
+  127 915ea120…OMIJ7ohPNw1e code__read_file allow ok=1
+  128 915ea120…OMIJ7ohPNw1e code__replace_in_file allow ok=1
+  129 915ea120…OMIJ7ohPNw1e code__run_check allow ok=1
+  130 915ea120…OwbH8nhYjkwE code__list_files allow ok=1
+  131 915ea120…OwbH8nhYjkwE code__run_check allow ok=1
+  [ ok ] every guard call carried a chat tag
+  [ ok ] each chat has its own guard session
+  [ ok ] both chats share one MCP connection
+  [ ok ] no call was denied, held, or tripped
+
+## Titles and status
+  chat 1 title: 'Sandbox tests fail'
+  [ ok ] chat 1's title is a title
+  chat 1 status: 'Aegis: budget 75 | clean'
+  [ ok ] the status plugin answers for chat 1
+  chat 2 title: 'Sandbox tests'
+  [ ok ] chat 2's title is a title
+  chat 2 status: 'Aegis: budget 78 | clean'
+  [ ok ] the status plugin answers for chat 2
+
+## Launcher output
+OpenCode opencode v2.4.4 browser interface: http://127.0.0.1:4097/
+sign in with "Use password": server address http://127.0.0.1:4097, password <password>
+  (the password is also in .aegis/tokens.env; the page remembers both)
+project folder: <repo>/.aegis/release-check/0.4.0/sample8   stop with Ctrl+C
+(OpenCode itself listens on 127.0.0.1:57985, behind an origin check on 4097)
+server listening on http://127.0.0.1:57985
+  [ ok ] the server is gone after stopping it
+
+all browser checks passed

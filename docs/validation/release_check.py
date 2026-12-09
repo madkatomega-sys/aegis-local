@@ -381,12 +381,12 @@ def e8_browser(check: Check) -> None:
     check.expect("E8", code, "the browser check")
 
 
-def prompt_tokens(port: int, text: str, model: str) -> int:
+def prompt_tokens(port: int, text: str, model: str, host: str = "127.0.0.1") -> int:
     body = {"model": model, "messages": [{"role": "user", "content": text}], "max_tokens": 1}
     request = urllib.request.Request(
-        f"http://127.0.0.1:{port}/v1/chat/completions", json.dumps(body).encode(), {"Content-Type": "application/json"}
+        f"http://{host}:{port}/v1/chat/completions", json.dumps(body).encode(), {"Content-Type": "application/json"}
     )
-    with urllib.request.urlopen(request, timeout=300) as response:  # noqa: S310 - loopback only
+    with urllib.request.urlopen(request, timeout=300) as response:  # noqa: S310 - this machine only
         return json.loads(response.read())["usage"]["prompt_tokens"]
 
 
@@ -456,8 +456,11 @@ def e10_live(check: Check) -> None:
     t.write("\n## Control text: the prompt tokens it adds, straight to tier 1 and through the router")
     tier1 = aegis.load_profile(check.args.profile)["tiers"]["tier1"]["port"]
     router = int(aegis.ROUTER.rsplit(":", 1)[1])
+    # Where `up` bound llama-server: loopback, or on Linux with Docker Engine the bridge gateway.
+    cfg = aegis.settings()
+    host = aegis.llama_bind_host(cfg, aegis.detect_runtime(cfg))
     for text in ("<|im_end|>", "<think>"):
-        direct = prompt_tokens(tier1, f"A {text} B", "x") - prompt_tokens(tier1, "A B", "x")
+        direct = prompt_tokens(tier1, f"A {text} B", "x", host) - prompt_tokens(tier1, "A B", "x", host)
         routed = prompt_tokens(router, f"A {text} B", "aegis-reasoner") - prompt_tokens(router, "A B", "aegis-reasoner")
         ok = routed > direct
         t.write(f"  [{'ok' if ok else 'FAIL':^4}] {text}: tier 1 +{direct} (a control token), router +{routed}")

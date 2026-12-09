@@ -1,0 +1,130 @@
+# E7: the eval suite, 2 runs of each fixture (new volumes)
+
+$ <repo>/.venv/bin/python aegis.py up --profile nvidia-12gb --no-build
+tier0: starting llama-server (pid 208654) on 172.17.0.1:8080; log in .aegis/logs/tier0.log
+tier1: starting llama-server (pid 208655) on 172.17.0.1:8081; log in .aegis/logs/tier1.log
+tier0: healthy
+tier1: healthy
+router: http://127.0.0.1:4000/v1    guard: http://127.0.0.1:4100/mcp
+next: python aegis.py opencode   (or run `python aegis.py env` and start opencode yourself)
+ Network aegis-release_sandbox-lean  Creating
+ Network aegis-release_sandbox-lean  Created
+ Network aegis-release_web-out  Creating
+ Network aegis-release_web-out  Created
+ Network aegis-release_sandbox-web  Creating
+ Network aegis-release_sandbox-web  Created
+ Network aegis-release_control  Creating
+ Network aegis-release_control  Created
+ Network aegis-release_web-gateway  Creating
+ Network aegis-release_web-gateway  Created
+ Network aegis-release_sandbox-math  Creating
+ Network aegis-release_sandbox-math  Created
+ Network aegis-release_sandbox-code  Creating
+ Network aegis-release_sandbox-code  Created
+ Network aegis-release_tier-vllm  Creating
+ Network aegis-release_tier-vllm  Created
+ Network aegis-release_sandbox-writing  Creating
+ Network aegis-release_sandbox-writing  Created
+ Volume aegis-release_writing-index  Creating
+ Volume aegis-release_writing-index  Created
+ Volume aegis-release_guard-data  Creating
+ Volume aegis-release_guard-data  Created
+ Volume aegis-release_aegis-workspace  Creating
+ Volume aegis-release_aegis-workspace  Created
+ Volume aegis-release_aegis-venv  Creating
+ Volume aegis-release_aegis-venv  Created
+ Container aegis-release-writing-auditor-1  Creating
+ Container aegis-release-math-physics-mcp-1  Creating
+ Container aegis-release-web-egress-1  Creating
+ Container aegis-release-qdrant-1  Creating
+ Container aegis-release-code-worker-1  Creating
+ Container aegis-release-model-router-1  Creating
+ Container aegis-release-lean-worker-1  Creating
+ Container aegis-release-web-egress-1  Created
+ Container aegis-release-web-reader-1  Creating
+ Container aegis-release-model-router-1  Created
+ Container aegis-release-writing-auditor-1  Created
+ Container aegis-release-lean-worker-1  Created
+ Container aegis-release-code-worker-1  Created
+ Container aegis-release-math-physics-mcp-1  Created
+ Container aegis-release-mcp-guard-proxy-1  Creating
+ Container aegis-release-qdrant-1  Created
+ Container aegis-release-web-reader-1  Created
+ Container aegis-release-mcp-guard-proxy-1  Created
+ Container aegis-release-lean-worker-1  Starting
+ Container aegis-release-code-worker-1  Starting
+ Container aegis-release-model-router-1  Starting
+ Container aegis-release-qdrant-1  Starting
+ Container aegis-release-writing-auditor-1  Starting
+ Container aegis-release-web-egress-1  Starting
+ Container aegis-release-math-physics-mcp-1  Starting
+ Container aegis-release-code-worker-1  Started
+ Container aegis-release-math-physics-mcp-1  Started
+ Container aegis-release-lean-worker-1  Started
+ Container aegis-release-web-egress-1  Started
+ Container aegis-release-qdrant-1  Started
+ Container aegis-release-web-reader-1  Starting
+ Container aegis-release-writing-auditor-1  Started
+ Container aegis-release-model-router-1  Started
+ Container aegis-release-mcp-guard-proxy-1  Starting
+ Container aegis-release-web-reader-1  Started
+ Container aegis-release-mcp-guard-proxy-1  Started
+ Container aegis-release-writing-auditor-1  Waiting
+ Container aegis-release-web-egress-1  Waiting
+ Container aegis-release-model-router-1  Waiting
+ Container aegis-release-web-reader-1  Waiting
+ Container aegis-release-mcp-guard-proxy-1  Waiting
+ Container aegis-release-code-worker-1  Waiting
+ Container aegis-release-math-physics-mcp-1  Waiting
+ Container aegis-release-qdrant-1  Waiting
+ Container aegis-release-lean-worker-1  Waiting
+ Container aegis-release-code-worker-1  Healthy
+ Container aegis-release-math-physics-mcp-1  Healthy
+ Container aegis-release-lean-worker-1  Healthy
+ Container aegis-release-qdrant-1  Healthy
+ Container aegis-release-web-egress-1  Healthy
+ Container aegis-release-writing-auditor-1  Healthy
+ Container aegis-release-model-router-1  Healthy
+ Container aegis-release-web-reader-1  Healthy
+ Container aegis-release-mcp-guard-proxy-1  Healthy
+[exit 0, 49 s]
+
+$ <repo>/.venv/bin/python evals/run.py run --runs 2 --out <repo>/.aegis/release-check/0.4.0/E7-evals --opencode <home>/.local/bin/opencode
+nothing to install
+12 runs to go in <repo>/.aegis/release-check/0.4.0/E7-evals (0 already recorded)
+no dependencies declared (looked at requirements*.txt and pyproject.toml); clearing any old ones
+installing into the sandbox's environment (wheels only)
+calc-default-01              fixed                  31 s  1 passed in 0.00s
+cart-default-01              fixed                  64 s  3 passed in 0.01s
+chunks-default-01            fixed                  63 s  2 passed in 0.00s
+median-crlf-default-01       fixed                  27 s  2 passed in 0.00s
+Successfully installed flexcache-0.3 flexparser-0.4 pint-0.26.2 platformdirs-4.14.9
+requirements.txt: pint>=0.24,<1
+installing into the sandbox's environment (wheels only)
+pace-default-01              fixed                  32 s  2 passed in 0.27s
+nothing to install
+no dependencies declared (looked at requirements*.txt and pyproject.toml); clearing any old ones
+installing into the sandbox's environment (wheels only)
+slug-default-01              edited, tests fail    119 s  1 error in 0.24s
+calc-default-02              fixed                  37 s  1 passed in 0.00s
+cart-default-02              fixed                  45 s  3 passed in 0.01s
+chunks-default-02            fixed                  69 s  2 passed in 0.00s
+median-crlf-default-02       fixed                  26 s  2 passed in 0.00s
+Successfully installed flexcache-0.3 flexparser-0.4 pint-0.26.2 platformdirs-4.14.9
+requirements.txt: pint>=0.24,<1
+installing into the sandbox's environment (wheels only)
+pace-default-02              fixed                  44 s  2 passed in 1.73s
+nothing to install
+no dependencies declared (looked at requirements*.txt and pyproject.toml); clearing any old ones
+installing into the sandbox's environment (wheels only)
+slug-default-02              fixed                 256 s  3 passed in 0.01s
+
+| Fixture | Arm | Fixed | Edited, tests fail | No edit applied | Never tried to edit | Timed out | Median time |
+|---|---|---|---|---|---|---|---|
+| calc | default | 2/2 | 0 | 0 | 0 | 0 | 34 s |
+| cart | default | 2/2 | 0 | 0 | 0 | 0 | 54.5 s |
+| chunks | default | 2/2 | 0 | 0 | 0 | 0 | 66 s |
+| median-crlf | default | 2/2 | 0 | 0 | 0 | 0 | 26.5 s |
+| pace | default | 2/2 | 0 | 0 | 0 | 0 | 38 s |
+| slug | default | 1/2 | 1 | 0 | 0 | 0 | 187.5 s |
+[exit 0, 1018 s]

@@ -5,8 +5,8 @@ This is the evidence that release 0.5.0 works end to end on real hardware, on Wi
 - **E12:** the Lean 4 worker, with Mathlib.
 - **E13:** tier 1 on vLLM, then back to llama.cpp.
 
-**The bare-metal Linux run is still to come.** It is made on a separate machine, and 0.5.0 isn't
-released until its evidence is added beside this page.
+**Bare-metal Linux** was run on the same machine booted into Ubuntu 24.04, with Docker Engine:
+[its evidence](../linux-baremetal-2026-12-08-ubuntu24.04-rtx4070/README.md).
 
 The transcripts are unedited, except that local paths are replaced with `<home>`, `<repo>` and
 `<work>`, and the machine's LAN address with `<LAN address>`. `release_check.py` refuses to copy a
@@ -167,7 +167,8 @@ was refused and left for the user, and `models verify` reported it.
 
 ## Not covered here
 
-- **Bare-metal Linux.** On a separate machine, still to come; 0.5.0 waits for it.
+- **Bare-metal Linux.** A separate run, with its own page:
+  [Ubuntu 24.04 with Docker Engine](../linux-baremetal-2026-12-08-ubuntu24.04-rtx4070/README.md).
 - **The OpenCode desktop app.** `docs/validation/desktop_check.py` checks its bundled CLI and isn't
   part of the release run; its last run was with 2.3.0
   ([evidence](../desktop-client-2026-12-03-windows11/README.md)).

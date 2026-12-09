@@ -79,6 +79,12 @@ def tier_speeds() -> None:
     log(f"  GPU memory in use with both tiers loaded: {used}")
 
 
+def tier_host() -> str:
+    """Where `aegis.py up` binds llama-server: 127.0.0.1, or on Linux with Docker Engine the bridge gateway."""
+    cfg = aegis.settings()
+    return aegis.llama_bind_host(cfg, aegis.detect_runtime(cfg))
+
+
 def listening() -> None:
     log("\n## Listening sockets for the harness ports")
     windows = os.name == "nt"
@@ -93,8 +99,20 @@ def listening() -> None:
     ]
     for row in rows:
         log("  " + row)
-    exposed = [r for r in rows if not r.split()[column].startswith(("127.0.0.1:", "[::1]:"))]
-    smoke.check("every harness port listens on loopback only", bool(rows) and not exposed, "; ".join(exposed))
+    # The router and guard publish on loopback. The tiers listen where `up` bound them: loopback, or on
+    # Linux with Docker Engine the bridge gateway, which containers reach and the LAN doesn't.
+    loopback = ("127.0.0.1:", "[::1]:")
+    tiers = (*loopback, f"{tier_host()}:")
+    exposed = [
+        r
+        for r in rows
+        if not r.split()[column].startswith(tiers if r.split()[column].endswith((":8080", ":8081")) else loopback)
+    ]
+    smoke.check(
+        f"router and guard listen on loopback only, the tiers on loopback or {tier_host()}",
+        bool(rows) and not exposed,
+        "; ".join(exposed),
+    )
 
     probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     probe.connect(("192.0.2.1", 9))  # no packet is sent; this only picks the LAN interface
@@ -227,6 +245,7 @@ def main() -> int:
         run("Stop everything", [PY, "aegis.py", "down"])
         time.sleep(3)
         still = [p for p in (4000, 4100, 8080, 8081) if aegis.port_in_use("127.0.0.1", p)]
+        still += [p for p in (8080, 8081) if tier_host() != "127.0.0.1" and aegis.port_in_use(tier_host(), p)]
         smoke.check("all ports closed after down", not still, str(still))
         # Also when a check crashed: the transcript up to there is what explains it.
         Path(args.out).write_text("\n".join(OUT) + "\n", encoding="utf-8")

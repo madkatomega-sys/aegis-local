@@ -300,7 +300,7 @@ changes. That is the test of a correct split.
 | Milestone | Contents | Exit criteria | Status in 0.1 |
 |---|---|---|---|
 | **M0 Foundation** | License, README, governance and contribution docs, this plan, repository layout, config schemas, service skeletons, unit tests, CI | CI green; `docker compose config` validates; docs reviewed | Done |
-| **M1 Inference** | `aegis.py doctor/up/down/status`, profile loader, native launch on both OSes | One profile verified per GPU vendor available to maintainers | NVIDIA verified on Windows 11 (CUDA and Vulkan). Linux native launch is covered by CI only with a stub model. AMD and Intel profiles await testers. |
+| **M1 Inference** | `aegis.py doctor/up/down/status`, profile loader, native launch on both OSes | One profile verified per GPU vendor available to maintainers | NVIDIA verified on Windows 11 (CUDA and Vulkan). Linux native launch verified on bare metal (Ubuntu 24.04, Docker Engine, CUDA; [evidence](validation/linux-baremetal-2026-12-08-ubuntu24.04-rtx4070/README.md)). AMD and Intel profiles await testers. |
 | **M2 Router** | Alias routing, streaming pass-through, schema injection, token caps | Routing tests; OpenCode chats through the router | Done, except the OpenCode chat check (below) |
 | **M3 Guard** | MCP gateway, upstream sessions, breaker, taint, quarantine, approvals, audit log | Injection fixture test passes; breaker trips on scripted loops | Done: unit-level and full-stack fixture tests |
 | **M4 Sandboxes** | code, math-physics, writing workers | Each worker's tests pass; egress test fails to connect, as intended | Done: isolation is checked on every CI run |
@@ -318,7 +318,7 @@ Where they stand in 0.2:
 |---|---|
 | OpenCode walkthrough | Done for OpenCode 1.19.5 and 2.3.0 ([PLATFORMS.md](PLATFORMS.md#opencode-versions)) |
 | GitHub upstream with a real fine-grained token | **Deferred, open.** Not blocking 0.2, by the maintainer's decision. The guard's handling of GitHub content is tested against a fixture server in CI; the hosted endpoint with a real token has never been used |
-| Native Linux run on real hardware | **Deferred, open.** Not blocking 0.2, by the maintainer's decision. CI runs the full stack on Linux with a stub model on every pull request. Native `llama-server` on Linux, and the bridge-address binding that keeps it off the LAN ([§11](#11-risks-and-open-questions)), are unverified |
+| Native Linux run on real hardware | **Done** ([evidence](validation/linux-baremetal-2026-12-08-ubuntu24.04-rtx4070/README.md)): Ubuntu 24.04 with Docker Engine on an RTX 4070, through the release check. The bridge-address binding kept `llama-server` off the LAN ([§11](#11-risks-and-open-questions)). Not run there: E9, E12 and E13, and a test from a second machine |
 | AMD and Intel profile reports | Open, awaiting testers |
 
 Until a deferred item is run and its evidence added under `docs/validation/`, treat it as
@@ -411,7 +411,7 @@ Sizes: S is up to half a day, M one to two days.
     couldn't start. That is fixed, and every walkthrough check passes in Ubuntu.
   - `up` stops as soon as llama-server exits, and `doctor` warns when llama-server lists no GPU.
   - The "native Linux" item is split: the launcher under WSL2 is done; bare-metal Linux with Docker
-    Engine is still open.
+    Engine was done later, in 0.5 ([evidence](validation/linux-baremetal-2026-12-08-ubuntu24.04-rtx4070/README.md)).
 - **W4 is done, with fewer runs than planned:**
   - `nvidia-8gb` fixed 17 of 18 eval runs. Its tier 1 ran at about 49 tokens/s on the GPU
     ([evidence](validation/8gb-and-cpu-2026-11-27-windows11-rtx4070/README.md)).
@@ -491,7 +491,6 @@ Sizes: S is up to half a day, M one to two days, L more than two days.
 #### Needs you, outside the code
 
 - **The GitHub upstream with a real token:** a fine-grained token, or a decision to drop it for good.
-- **Bare-metal Linux with Docker Engine:** a Linux machine.
 - **AMD and Intel reports, and a second person's `nvidia-12gb` numbers:** outside testers.
 
 #### Order
@@ -628,7 +627,7 @@ of the plan.
 
 | Risk or question | Current thinking |
 |---|---|
-| **Linux loopback.** On Linux, `host-gateway` resolves to the bridge address, so a `llama-server` bound to `127.0.0.1` isn't reachable from containers. | `aegis.py` binds to the bridge gateway address on Linux (reachable from host and containers, not the LAN). Not yet tested on real Linux hardware (deferred past 0.2; see §9), including rootless Podman with `pasta`. |
+| **Linux loopback.** On Linux, `host-gateway` resolves to the bridge address, so a `llama-server` bound to `127.0.0.1` isn't reachable from containers. | `aegis.py` binds to the bridge gateway address on Linux (reachable from host and containers, not the LAN). Tested on bare-metal Ubuntu with Docker Engine ([evidence](validation/linux-baremetal-2026-12-08-ubuntu24.04-rtx4070/README.md)); not yet with rootless Podman and `pasta`. |
 | **Podman Desktop on Windows** reaching host loopback | Docker Desktop is known to work via `host.docker.internal`. Podman needs verification, possibly WSL mirrored networking. |
 | **GitHub MCP transport.** The official server is stdio-first; a hosted HTTP endpoint also exists. | Config supports an HTTP upstream with bearer auth. A stdio bridge container is the fallback. |
 | **Extractor quality.** A small model may drop facts while quarantining. | Extraction schema keeps a `verbatim_snippets` field capped in length and clearly marked as untrusted data; the user can widen it per server. |

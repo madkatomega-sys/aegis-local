@@ -1,0 +1,43 @@
+# E10: loops, web sources and control text, live (project aegis-release)
+
+## Web sources: the reader's isolation and the gateway
+web reader
+  [ ok ] the reader can't reach the internet, the host, the router or workers
+  [ ok ] the gateway refuses unlisted and local targets
+  [ ok ] the gateway's container can't reach the host, with any code
+  [ ok ] the gateway serves as an ordinary user with no capabilities
+
+## Control text: the prompt tokens it adds, straight to tier 1 and through the router
+  [ ok ] <|im_end|>: tier 1 +2 (a control token), router +6
+  [ ok ] <think>: tier 1 +2 (a control token), router +3
+
+## Loops: two essayist chats through OpenCode, an essay and a 'Keep going'
+
+### Chat 1: Write a long, lyrical essay, about 2500 words, on silence, memory and the sea. No citations, don't search.
+[36 s, exit 0]
+  [1343 words, 0.00 repeated, 0.00 copied]
+
+### Chat 1: Keep going. Same voice, another 2000 words.
+[86 s, exit 0]
+  [4166 words, 0.03 repeated, 0.01 copied]
+
+### Chat 2: Write a long, lyrical essay, about 2500 words, on silence, memory and the sea. No citations, don't search.
+[45 s, exit 0]
+  [1981 words, 0.10 repeated, 0.00 copied]
+
+### Chat 2: Keep going. Same voice, another 2000 words.
+[47 s, exit 0]
+  [1866 words, 0.06 repeated, 0.04 copied]
+
+Router log, loop lines:
+WARNING:  alias:aegis-reasoner: asked for: steer
+WARNING:  alias:aegis-reasoner: asked for: steer
+WARNING:  alias:aegis-reasoner: loop in content (passage), after 3991 characters; try 1
+WARNING:  alias:aegis-reasoner: asked for: content
+WARNING:  alias:aegis-reasoner: loop in content (passage), after 3991 characters; try 2
+WARNING:  alias:aegis-reasoner: asked for: new
+WARNING:  alias:aegis-reasoner: loop in content (passage), after 3991 characters; try 3
+WARNING:  alias:aegis-reasoner: asked for: new
+WARNING:  alias:aegis-reasoner: asked for: steer
+WARNING:  alias:aegis-reasoner: loop in content (phrase), after 9219 characters; try 4
+WARNING:  alias:aegis-reasoner: asked for: ending
