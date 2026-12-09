@@ -503,15 +503,27 @@ print(json.dumps({k: {"proved": v["proved"], "errors": [(m["line"], m["column"])
 """
 
 
+def service_mem_limit(name: str) -> str:
+    """A service's `mem_limit` in docker-compose.yml, so a probe runs under the same limit."""
+    text = (ROOT / "docker-compose.yml").read_text(encoding="utf-8")
+    block = re.search(rf"^  {re.escape(name)}:\n((?:    .*\n|[ \t]*\n)+)", text, re.MULTILINE)
+    limit = block and re.search(r"^    mem_limit: *(\S+)", block.group(1), re.MULTILINE)
+    if not limit:
+        raise SystemExit(f"docker-compose.yml: no mem_limit for {name}")
+    return limit.group(1)
+
+
 def e12_lean(check: Check) -> None:
     t = check.transcript("E12-lean-worker", "E12: the Lean worker's checks in its image, with no network")
     # Mathlib, if `aegis.py lean mathlib` fetched it for the stack, read-only; otherwise core Lean only.
+    # Under the worker's memory limit: on Linux the files Lean maps count against it.
     volume = "aegis-local_lean-mathlib"
     have = subprocess.run(["docker", "volume", "inspect", volume], capture_output=True, check=False).returncode == 0
     mount = ["-v", f"{volume}:/mathlib:ro"] if have else []
     code, out = t.run(
         ["docker", "run", "--rm", "--network", "none", "--read-only", "--tmpfs", "/tmp:size=256m",  # noqa: S108
-         "--cap-drop", "ALL", "-e", "HOME=/tmp", *mount, "aegis-local/lean-worker:dev", "python", "-c", LEAN_PROBE]
+         "--cap-drop", "ALL", "--memory", service_mem_limit("lean-worker"), "-e", "HOME=/tmp", *mount,
+         "aegis-local/lean-worker:dev", "python", "-c", LEAN_PROBE]
     )  # fmt: skip
     if code != 0:
         check.expect("E12", code, "the Lean probe")
