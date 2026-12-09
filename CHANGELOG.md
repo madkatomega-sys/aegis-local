@@ -6,6 +6,13 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Mathlib on Linux: `lean-worker` and `lean-prepare` allow 8 GB, up from 4. On Linux the page cache
+  of the files Lean maps counts against a container's limit, and `import Mathlib` peaked at 6.2 GB;
+  at 4 GB, `aegis.py lean mathlib` stalled. The release check's E12 now runs its Mathlib probe under
+  the worker's limit, so it would see this.
+
 ## [0.5.0] - 2026-12-07
 
 ### Added
