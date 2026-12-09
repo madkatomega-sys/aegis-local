@@ -10,13 +10,19 @@ code, math, physics, and writing.
 [![Release](https://img.shields.io/github/v/release/madkatomega-sys/aegis-local?include_prereleases)](https://github.com/madkatomega-sys/aegis-local/releases)
 ![Status: alpha](https://img.shields.io/badge/status-alpha-orange.svg)
 
-> **Status: 0.3, alpha.** The router, guard proxy, sandboxes, and launcher work end to end: a
+> **Status: 0.5, alpha.** The router, guard proxy, sandboxes, and launcher work end to end: a
 > real model on a local GPU, routed and schema-constrained, with untrusted content quarantined,
-> mutating calls held for approval, loops stopped, and sandboxes cut off from the network. The
-> builder agent fixed 12 of 12 eval runs on a 12 GB GPU. New in 0.3:
-> - `aegis.py models` picks a profile for your GPU and downloads its models, checked by SHA-256;
-> - `aegis.py opencode --web` opens OpenCode's browser interface, with a guard session per chat;
-> - a [setup guide](docs/GUIDE.md) from a fresh machine to the browser.
+> mutating calls held for approval, loops stopped, and sandboxes cut off from the network. 0.5 is
+> verified on Windows 11 and on bare-metal Ubuntu 24.04, each with a 12 GB GPU. New in 0.5, each
+> optional:
+> - a Lean 4 proof checker, with Mathlib, for the verifier agent;
+> - search by meaning and citation checks in the writing auditor;
+> - tier 1 on vLLM, for NVIDIA GPUs;
+> - an approval mode that holds only the calls that carry untrusted text.
+>
+> Chats now keep their guard state across restarts, the breaker refuses one call instead of
+> locking a chat, and IDEs can connect over ACP (`aegis.py acp`). Aegis now runs with OpenCode 2.x
+> only (checked on 2.4.4).
 >
 > What was verified, on which hardware, is listed in the [release notes](CHANGELOG.md) and
 > [docs/PLATFORMS.md](docs/PLATFORMS.md#verified-configurations). Configuration and APIs may
@@ -42,18 +48,18 @@ coprocessor, and make every decision that matters in deterministic code outside 
 
 | Component | What it does | Why |
 |---|---|---|
-| **Native inference** (`llama-server`) | Runs models on your GPU (CUDA, ROCm, SYCL, Vulkan) with grammar-constrained output | Malformed tool calls become impossible to emit; full native GPU speed on any OS |
+| **Native inference** (`llama-server`) | Runs models on your GPU (CUDA, ROCm, SYCL, Vulkan) with grammar-constrained output; tier 1 can run on vLLM instead, for NVIDIA GPUs | Malformed tool calls become impossible to emit; full native GPU speed on any OS |
 | **Model router** (`:4000`) | OpenAI-compatible endpoint with stable aliases routed to a fast tier and a reasoning tier | Right-size the model per task; swap models without touching your IDE config |
 | **MCP guard proxy** (`:4100/mcp`) | The only tool server your IDE sees. Hashes every call, trips circuit breakers on loops, labels and quarantines untrusted content, holds risky actions for your approval | Safety enforced out of process, where neither the model nor the IDE can bypass it |
 | **Web sources** (off by default) | Headlines, searches and pages from a fixed list of sites, kept apart from your code and notes | Current information without opening the sandbox to the internet |
-| **Sandboxed verifiers** | `code-worker` (tests, types, lint), `math-physics-mcp` (SymPy, pint, SciPy), `writing-auditor` (citation hashes), `lean-worker` (Lean 4 proofs, optional) | Answers are checked by compilers, algebra systems, and source hashes rather than taken on trust |
+| **Sandboxed verifiers** | `code-worker` (tests, types, lint), `math-physics-mcp` (SymPy, pint, SciPy), `writing-auditor` (citation hashes; optional search by meaning and citation checks), `lean-worker` (Lean 4 proofs with Mathlib, optional) | Answers are checked by compilers, algebra systems, and source hashes rather than taken on trust |
 | **OpenCode integration** | Drop-in config, least-privilege agents, and the terminal or browser interface. A plugin sends per-chat status toasts, which the browser page doesn't show | A comfortable daily workflow with diffs, LSP, and GitHub |
 | **Model helper** (`aegis.py models`) | Detects your GPU, suggests a profile, downloads its two models from Hugging Face, and checks each file against a pinned SHA-256 | Get the right files for your card without hand-searching, and refuse a file that changed upstream |
 
 ```text
 OpenCode ──► model-router :4000 ──► llama-server (native GPU, one per tier)
     │
-    └──────► mcp-guard-proxy :4100/mcp ──► code-worker │ math-physics-mcp │ writing-auditor
+    └──────► mcp-guard-proxy :4100/mcp ──► code-worker │ math-physics-mcp │ writing-auditor │ lean-worker
                                             (internal network, no internet route)
 ```
 
