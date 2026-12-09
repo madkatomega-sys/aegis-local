@@ -88,11 +88,13 @@ checked with `evals/acp.py`, including that an IDE's own MCP servers are never c
 
 ## Linux notes
 
-- The launcher and the walkthrough have run under WSL2 with Docker Desktop
-  ([evidence](validation/linux-wsl2-2026-11-30/README.md)). Bare-metal Linux hasn't been run yet; CI covers the
-  container stack on Linux with a stub model. Until a run is reported (see
-  [PLAN.md §9](PLAN.md#9-milestones-and-acceptance-criteria)), check that `llama-server` isn't
-  reachable from another machine on your network before relying on it.
+- Bare-metal Linux has been run: Ubuntu 24.04 with Docker Engine and an RTX 4070, through the release
+  check ([evidence](validation/linux-baremetal-2026-12-08-ubuntu24.04-rtx4070/README.md)). `up` bound both tiers to the bridge gateway, containers reached them, and
+  nothing answered on the machine's LAN address. The launcher and the walkthrough have also run under
+  WSL2 with Docker Desktop ([evidence](validation/linux-wsl2-2026-11-30/README.md)). A test from a
+  second machine on the network hasn't been run.
+- The Lean worker's 4 GB memory limit is too small for Mathlib on Linux, where the files Lean maps
+  count against it: `import Mathlib` needed about 6.2 GB there ([evidence](validation/linux-baremetal-2026-12-08-ubuntu24.04-rtx4070/README.md#what-it-found)).
 - On Linux, containers reach the host through the bridge address, not `127.0.0.1`. `aegis.py`
   binds `llama-server` to the Docker bridge gateway (for example `172.17.0.1`), which is reachable
   from the host and from containers but not from the LAN. Override with `AEGIS_LLAMA_HOST`.
