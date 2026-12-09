@@ -32,7 +32,7 @@ The release check ran three times. The product code was the same in all three (`
 | E1 lint and tests | 2 | pass: `ruff check`, `ruff format`, 1009 tests, none skipped | [E1](E1-lint-and-tests.txt) |
 | E2 image builds | 2 | pass: eight images, each runs as uid 10001 | [E2](E2-image-builds.txt) |
 | E3 stub stack | 2 | pass: 41 of 41 smoke checks | [E3](E3-stack-smoke-stub-model.txt) |
-| E5 walkthrough, live | 2 | **pass: 63 of 63** | [E5](E5-walkthrough-cuda.txt) |
+| E5 walkthrough, live | 2 | **pass: 62 of 62** | [E5](E5-walkthrough-cuda.txt) |
 | E7 evals through OpenCode | 1 | pass: 11 of 12 fixed (slug 1 of 2) | [E7](E7-evals.txt), [summary](E7-evals/summary.md) |
 | E8 browser interface | 1 | pass: every check | [E8](E8-browser.txt) |
 | E10 web sources, control text, essays | 3 | pass: the web reader's isolation, control text, two essay chats | [E10](E10-live.txt) |
