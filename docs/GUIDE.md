@@ -96,15 +96,16 @@ It should print `opencode v2.4.4`.
 ## 3. Get Aegis-Local
 
 ```bash
-git clone --branch v0.4.0 https://github.com/madkatomega-sys/aegis-local.git
+git clone --branch v0.5.0 https://github.com/madkatomega-sys/aegis-local.git
 cd aegis-local
 cp .env.example .env
 ```
 
 On Windows PowerShell, the last line is `Copy-Item .env.example .env`.
 
-This guide is for release 0.4.0, the first with web sources (off by default), the Aegis status in the
-browser, and replies that loop cut and corrected by the router.
+This guide is for release 0.5.0. It adds, each optional: search by meaning and citation checks in the
+writing auditor, a Lean 4 proof checker, tier 1 on vLLM, and an approval mode that holds only the calls
+that carry untrusted text. Chats also keep their guard state across restarts.
 
 In `.env`, set your profile and where llama-server is:
 
@@ -425,6 +426,11 @@ What you get in the app ([evidence](validation/opencode2-plugins-2026-11-27-wind
   (`.opencode/plugins/aegis-status`) shows them, and at start says whether calls are waiting for
   approval. The app has none; use `python aegis.py status` and
   `python aegis.py pending`.
+
+A separate check drives the app's bundled CLI the way its background service does:
+`docs/validation/desktop_check.py`. It isn't part of the release run. The
+[evidence](validation/desktop-client-2026-12-03-windows11/README.md) records a passing run on
+Windows 11.
 
 The token in a user environment variable can be read by any program you run, as
 `.aegis/tokens.env` can.

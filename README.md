@@ -69,7 +69,7 @@ build for your GPU, and [OpenCode](https://github.com/anomalyco/opencode/release
 2.4.4. Platform details are in [docs/PLATFORMS.md](docs/PLATFORMS.md).
 
 ```bash
-git clone --branch v0.4.0 https://github.com/madkatomega-sys/aegis-local.git
+git clone --branch v0.5.0 https://github.com/madkatomega-sys/aegis-local.git
 cd aegis-local
 cp .env.example .env            # then set AEGIS_LLAMA_SERVER
 python aegis.py models suggest  # detects your GPU and picks a profile

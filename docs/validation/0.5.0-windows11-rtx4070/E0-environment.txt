@@ -1,0 +1,59 @@
+# E0: environment for the 0.5.0 validation
+
+$ git log -1 --format=commit %H%ntree %T%n%s
+commit dea76fcad954eaf2e65937f9886d0851e1e5509a
+tree d704cca9d20028eacc0572b12cef5f065b2e4fcc
+Smoke test: read every JSON block of a search result
+[exit 0, 0 s]
+
+$ git status --short
+[exit 0, 0 s]
+
+$ cmd /c ver
+
+Microsoft Windows [Version 10.0.26300.9974]
+[exit 0, 0 s]
+
+$ powershell -NoProfile -Command (Get-CimInstance Win32_Processor).Name; '{0:N1} GB RAM' -f ((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory/1GB)
+Intel(R) Core(TM) i9-9900K CPU @ 3.60GHz
+31.9 GB RAM
+[exit 0, 2 s]
+
+$ nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv,noheader
+NVIDIA GeForce RTX 4070, 12282 MiB, 621.24
+[exit 0, 0 s]
+
+$ docker version --format Engine {{.Server.Version}}
+Engine 29.9.3
+[exit 0, 0 s]
+
+$ docker compose version
+Docker Compose version v5.7.1
+[exit 0, 0 s]
+
+Compose project for every check: aegis-release (new volumes)
+
+$ <repo>\.venv\Scripts\python.exe --version
+Python 3.12.10
+[exit 0, 0 s]
+
+$ <home>\AppData\Local/Programs/opencode/v2.4.4/opencode.exe --version
+opencode v2.4.4
+[exit 0, 0 s]
+
+$ <home>/aegis-models/llama.cpp-cuda/llama-server.exe --version
+version: 1.0.0-dev (build 12361, commit 951d465f5)
+built with Clang 20.1.8 for Windows x86_64
+[exit 0, 0 s]
+
+AEGIS_PROFILE=nvidia-12gb
+AEGIS_TIER0_MODEL=<home>/aegis-models/Qwen3-4B-Q4_K_M.gguf
+AEGIS_TIER1_MODEL=<home>/aegis-models/Qwen3.5-9B-Q6_K.gguf
+AEGIS_WEB_ENABLED=true
+
+$ <repo>\.venv\Scripts\python.exe aegis.py models verify
+tier0: Qwen3-4B-Q4_K_M.gguf matches qwen3-4b-q4_k_m
+tier1: Qwen3.5-9B-Q6_K.gguf matches qwen3.5-9b-q6_k
+auditor embeddings: bge-small-en-v1.5 matches config/models.toml
+auditor nli: nli-deberta-v3-xsmall matches config/models.toml
+[exit 0, 21 s]

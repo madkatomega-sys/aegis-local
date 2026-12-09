@@ -1,0 +1,18 @@
+# E12: the Lean worker's checks in its image, with no network
+
+$ docker run --rm --network none --read-only --tmpfs /tmp:size=256m --cap-drop ALL -e HOME=/tmp -v aegis-local_lean-mathlib:/mathlib:ro aegis-local/lean-worker:dev python -c 
+import json, sys
+sys.path.insert(0, "/app")
+import leancore as L
+cases = {
+    "proved": L.check_theorem("∀ n : Nat, n + 0 = n", "by\n  intro n\n  rfl", [], 120),
+    "wrong": L.check_theorem("∀ a b : Nat, a + b = b + a", "by\n  intro a b\n  rfl", [], 120),
+    "sorry": L.check_theorem("2 + 2 = 5", "by sorry", [], 120),
+}
+if L.mathlib_info()["installed"]:
+    cases["mathlib"] = L.check_theorem("(2 : ℝ) + 2 = 4", "by norm_num", ["Mathlib"], 300)
+print(json.dumps({k: {"proved": v["proved"], "errors": [(m["line"], m["column"]) for m in v["messages"]
+                      if m["severity"] == "error"], "seconds": v["seconds"]} for k, v in cases.items()}))
+
+{"proved": {"proved": true, "errors": [], "seconds": 0.81}, "wrong": {"proved": false, "errors": [[3, 3]], "seconds": 0.18}, "sorry": {"proved": false, "errors": [], "seconds": 0.18}, "mathlib": {"proved": true, "errors": [], "seconds": 39.03}}
+[exit 0, 41 s]
