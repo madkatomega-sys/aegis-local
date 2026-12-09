@@ -768,6 +768,8 @@ def test_the_lean_worker_is_isolated_like_a_sandbox(repo_root):
         "lean-egress" not in s.get("networks", []) for n, s in compose["services"].items() if n != "lean-prepare"
     )
     assert not any("TOKEN" in k or "KEY" in k or "PAT" in k for k in prepare.get("environment", {}))
+    # `import Mathlib` peaked at 6.2 GB on Linux, where the mapped files count against the limit.
+    assert worker["mem_limit"] == prepare["mem_limit"] == "8g"
     dockerfile = (repo_root / "services" / "sandboxes" / "lean-worker" / "Dockerfile").read_text(encoding="utf-8")
     assert len(re.findall(r"ADD --checksum=sha256:[0-9a-f]{64}", dockerfile)) == 2  # both architectures pinned
     assert "\nUSER 10001\n" in dockerfile

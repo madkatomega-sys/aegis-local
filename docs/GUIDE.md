@@ -160,7 +160,7 @@ image is about 4.5 GB), from the next `python aegis.py up`. The verifier agent t
 mathematical claim by proving it in Lean: `lean__check_theorem` says `proved` only if Lean accepts
 the proof with no `sorry` and no extra axiom, and points at the line and column where a proof fails.
 `python aegis.py lean mathlib` adds Mathlib (about 7.3 GB on disk), fetched by a separate container;
-the worker itself has no network. `python aegis.py lean status` shows what it has.
+the worker itself has no network. With Mathlib, the worker can use up to 8 GB of memory. `python aegis.py lean status` shows what it has.
 
 `config/models.toml` pins every file by repository, name, size and SHA-256, so a file that changes
 upstream is refused rather than run. Read each model's license before you use it; all the files
