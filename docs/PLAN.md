@@ -307,6 +307,7 @@ changes. That is the test of a correct split.
 | **M5 Integration** | OpenCode config, agents, status plugin, GitHub upstream | Clean-clone walkthrough on Windows 11 and Linux | Partly: launcher walkthrough done on Windows 11; OpenCode and the hosted GitHub MCP endpoint are configured but not yet verified |
 | **M6 Release 0.1** | Threat model review, signed container images, tested profile matrix, docs pass | Tagged release, published images, changelog | Done |
 | **Later** | Per-value taint (CaMeL-style planner programs), Lean 4 worker, NLI claim checker, Qdrant hybrid search, embedding-based similarity, vLLM backend | Proposed through issues and design docs | Planned for 0.5 ([below](#the-plan-for-05-grounded-answers-and-a-second-backend)) |
+| **0.6** | Review before the pull request, long-running goals with agent hierarchies, and what 0.5 left open | Planned | [The plan for 0.6](#the-plan-for-06-closing-the-gaps-review-before-the-pull-request-and-long-running-goals) |
 
 The open items from M1 and M5 carried into 0.2: an OpenCode walkthrough with a pinned minimum
 version, the GitHub upstream against a real token, a native Linux run on real hardware, and AMD
@@ -572,6 +573,143 @@ else depends on them.
 - **E12:** the Lean worker, for L2.
 - **E13:** a vLLM profile, for L5.
 - E8 under OpenCode 2.x, if V2 lands.
+
+### The plan for 0.6: closing the gaps, review before the pull request, and long-running goals
+
+0.5 shipped on 9 December 2026, verified on Windows 11 and on bare-metal Ubuntu 24.04. 0.6 does three
+things:
+- closes what 0.5 and earlier releases left open or unverified;
+- adds **review before a pull request exists**: a local, adversarial reviewer whose findings are
+  checked, with deterministic checks in front of it;
+- adds **long-running goals**: a goal that outlives one chat, worked on by a small hierarchy of the
+  existing agents that the lead puts together per task, inside the guard's budgets and taint.
+
+The same rule as before holds for the new work: the model proposes, deterministic code decides.
+A reviewer's finding counts only with a line it points at; a goal's task is done only when its
+check passes, never because an agent says so; and an agent that improves a prompt proposes a
+change that a person merges.
+
+Since the tag, `main` has the Lean containers' 8 GB memory limit (found by the Linux run) and
+httpx 0.29 and uvicorn 0.55. The writing auditor stays on Python 3.14 until onnxruntime supports
+3.15.
+
+Items that need something only the maintainer can provide are marked **(needs you)**. No download
+starts without the maintainer's approval of its file, source and size.
+
+#### Left open by 0.5
+
+| # | Work | Done when | Size |
+|---|---|---|---|
+| G1 | **E11 in the release check.** The 0.5 plan named E11, writing grounding for L3 and L4, but `release_check.py` has no such step; the two features were only measured on their own. | E11 runs `evals/retrieval` and `evals/citations` against the live auditor and fails below 0.5's numbers (97% top-five, every unsupported citation flagged). | S |
+| G2 | **The rest of bare-metal Linux (needs you: the Linux machine and a second one).** E9, E12 and E13 weren't run on Linux, and neither was the Lean worker at 8 GB. Nobody has tried to reach the tiers from another machine on the network. | E9, E12 and E13 pass on Linux, E12 under the worker's limit. A probe from a second machine gets no answer from either tier. The evidence goes beside 0.5's. | M |
+| G3 | **`doctor` on Linux.** Its port warnings look only at 127.0.0.1, and on Linux the tiers listen on the bridge address. | `doctor` checks the address `up` will bind, with tests for both cases. | S |
+| G4 | **The breaker's embedding similarity, wired in.** Built and tested in 0.5, not connected ([embeddings.md](design/embeddings.md#the-breaker)). It catches a repeat reworded to dodge the exact-match rule. | Off by default, on with a policy setting. Its threshold is set from the ledgers of the 0.5 and 0.6 eval runs, and the false trips it would have caused there are counted and written down. | M |
+| G5 | **The GitHub upstream with a real token (needs you: a fine-grained token, or a decision to drop it).** Deferred since 0.2. R5 below depends on it. | The walkthrough reads issues and pull requests through the guard with a read-only token, and a write is held for approval. Or the upstream is removed, with the reason. | S–M |
+| G6 | **The desktop app and the browser status display under 2.x.** The app is experimental, and the browser page shows no status under 2.x. | The app goes through `desktop_check.py` on 2.4.4 and is supported, or stays experimental with the reason written down. The browser page shows status, or the guide says why it can't. | M |
+| G7 | **Per-value taint, step 2: a design doc.** `when_carrying` misses changes untrusted content causes without copying it. The fix in the literature is CaMeL's: a privileged planner writes a program from the user's request only, a quarantined model reads untrusted data without tools, and values carry their origin through an interpreter ([Debenedetti et al.](https://arxiv.org/abs/2503.18813)). Hierarchies (A2) are the first place Aegis has a planner, so the design comes now; the code can wait. | A design doc says what a planner program would look like over OpenCode and the guard, what it would cost on a local model, and which of `when_carrying`'s misses it closes. | M |
+
+#### Review before the pull request
+
+Writing code got cheap and review didn't. The studies cited in
+[How my team fixed the AI code review traffic jam](https://madkatomega.blog/posts/how-my-team-fixed-the-ai-code-review-traffic-jam/)
+report that AI-assisted pull requests are larger, wait longer and come back more often, and that a
+reviewer's attention drops past a few hundred lines. The article's answer is to review on the author's machine, before a pull request exists, against rules written by
+experienced people and kept in the repository; to check each pull request against its ticket and
+its pipeline before a person looks at it; and to keep open pull requests from colliding. Addy Osmani
+argues the same from the other side: review effort should follow blast radius, longevity and
+ownership, and tests the agent changed itself prove little
+([Agentic code review](https://addyosmani.com/blog/agentic-code-review/)).
+
+Benchmarks of review bots say the hard part is precision. Most generated comments in
+[SWR-Bench](https://arxiv.org/abs/2509.01494) were invalid, and
+[CR-Bench-v2](https://arxiv.org/abs/2611.02566) measures a usefulness rate (useful comments over
+all comments) because noise is what makes people ignore a reviewer. Aegis already has what most
+review bots lack: a sandbox that can run the code. So a finding here has to point at a line, and
+where it can be tested, the verifier tests it.
+
+| # | Work | Done when | Size |
+|---|---|---|---|
+| R1 | **Deterministic checks first.** Code, not a model, rejects what a rule can see: a diff over the size cap (250 changed lines of code, configurable), and changes that weaken tests: deleted assertions, new skip or `xfail` markers, lowered coverage thresholds, new lint or type-check suppressions, and secrets. | `aegis.py review` runs them on the workspace diff in `code-worker`, with a test for each rule. A diff over the cap gets a suggested split by file and module. | M |
+| R2 | **A local adversarial reviewer.** A new read-only `reviewer` subagent, told to act as a skeptical principal engineer, with rules in `REVIEW.md` in the reviewed repository (so everyone runs the same ones). It looks for the article's five traps: oversized diffs, duplicated logic that ignores an existing helper, shortcut error handling (swallowed errors, broad permissions, hard-coded values), missing failure paths, and needless abstraction. Its answer is schema-constrained: each finding has a file, a line range, a rule, a severity, and the evidence. | `aegis.py review` runs R1 and then the reviewer, before a pull request. A finding without a line in the diff is dropped by the guard, not shown. Where a finding claims behaviour ("this fails when the list is empty"), the verifier writes a test for it in the sandbox, and the finding is marked confirmed or unconfirmed. | M–L |
+| R3 | **A review eval.** Without it, R2 is noise of unknown size. Seeded defects in the eval fixtures (the article's five traps, plus weakened tests), clean diffs, and the eval suite's own patches. | `evals/review.py` reports precision, recall and the usefulness rate per rule, for each model tier. A rule that stays below 50% precision is turned off by default. | M |
+| R4 | **The diff against its intent.** The reviewer reads the task (a GitHub issue through G5, or a local task file) and says whether each acceptance criterion is met and whether anything unrelated changed. It opens its answer with what changed, which criterion each file serves, and what to read first. | On the eval fixtures, it finds an unmet criterion and an unrelated change it was seeded with. | M |
+| R5 | **Open pull requests that collide (needs G5).** Read-only: overlapping files between open pull requests, a suggested merge order when one defines what another uses, and a note on the others when one merges. | `aegis.py review --open` lists overlaps and an order on a test repository with seeded overlaps. Nothing is written to GitHub without approval. | M |
+| R6 | **Caps on the review loop.** A fix-and-review loop runs until the reviewer is satisfied, and an unattended one can run all night. | Each review loop has a round limit (3 by default) and the breaker's budgets; after the limit it stops and hands the findings to the person. Non-blocking findings ("while I'm here") are written to a follow-up list, not fixed in the same diff. | S |
+
+Post-merge checks (pipeline, deployment health, a note back on the ticket) are the article's last
+stage and are out of scope: Aegis runs on one machine and doesn't deploy.
+
+#### Long-running goals with agent hierarchies
+
+Some work doesn't fit in one chat: a feature with several parts, a refactor across modules, a study
+that needs reading, building and checking. Today the user is the loop: they read the result, decide
+the next step and start the next chat. 0.6 gives that loop to a **goal**: a file that says what done
+means, worked on across sessions by agents the lead picks for each step.
+
+What the sources agree on:
+- **Keep the state outside the model.** Anthropic's harness for long-running agents has a first
+  session write an init script, a progress log and a task list in a structured file, and every
+  later session reads them back, works on one task, and commits
+  ([Effective harnesses for long-running agents](https://www.anthropic.com/engineering/effective-harnesses-for-long-running-agents)).
+  [Fighting yesterday's war on enterprise AI](https://madkatomega.blog/posts/fighting-yesterdays-war-on-enterprise-ai/)
+  makes the same point for enterprises: the model is one component in a deterministic harness,
+  workflow state lives in systems built for it, every result passes closed verification loops
+  (schemas, sandboxes, lineage), and a named person owns each outcome.
+- **Hierarchies cost, and fail in known ways.** An orchestrator with subagents spends several times
+  the tokens of one agent and pays off only for broad, separable work; vague briefs make workers
+  duplicate or miss work ([Building multi-agent systems](https://www.claude.com/blog/building-multi-agent-systems-when-and-how-to-use-them)).
+  The MAST study of seven multi-agent frameworks sorts 14 failure modes into specification
+  problems, misalignment between agents, and missing verification, and found the gains over one
+  agent or best-of-N often small ([Cemri et al.](https://arxiv.org/abs/2503.13657)).
+- **Agents can get better at goals without new weights.** GEPA improves a system's prompts by
+  reflecting on its traces, keeping the best prompt per task rather than one winner
+  ([Agrawal et al.](https://arxiv.org/abs/2507.19457)); ACE keeps a growing playbook of lessons,
+  updated by small additions so it doesn't collapse into a vague summary
+  ([Zhang et al.](https://arxiv.org/abs/2510.04618)). Both learn from execution feedback, which
+  Aegis already has: the eval suite's checks and the guard's ledger.
+
+On a local GPU, tokens are free but time isn't, and one GPU runs one request well. vLLM was faster
+than llama.cpp only with four requests at once (L5), so parallel workers make sense only on a vLLM
+tier; on llama.cpp a hierarchy runs its workers one after another.
+
+| # | Work | Done when | Size |
+|---|---|---|---|
+| A1 | **Goals that outlive a chat.** `aegis.py goal new` writes a goal: the objective, tasks each with a check (a `run_check`, a test file, a proof), and a budget (wall time, tool calls, rounds). The goal keeps a progress log and the task list in the guard's data, not in the workspace the agent edits. A task is marked done only by its check passing; an agent can't mark it. Each session starts by reading the goal and its log. | A goal survives `down` and `up` and a new chat, with tests. An agent's attempt to mark a task done is refused. `aegis.py goal status` shows each task, its last check, and the budget left. | M–L |
+| A2 | **Hierarchies put together per task.** The planner, as lead, splits a goal's next step into briefs and hands each to a subagent from the existing roles: builder, verifier, researcher, reviewer. Each brief names its files, its check and its budget. Roles keep their least-privilege tools; the lead picks a role for each brief and can't give one more tools. Depth is capped at 2 and fan-out at 4. | On the long-horizon fixtures (A5), a goal is finished by a hierarchy with no human step but approvals. The ledger shows which role made each call. | L |
+| A3 | **The guard sees the tree.** A subagent's chat tag carries its parent's chat ID and its role, signed by the plugin. Budgets are carved from the parent's; a subagent's taint passes up to its parent, so a researcher that read the web taints the lead that reads its summary. The breaker counts the whole tree. | Tests: a tainted child taints its parent; a child can't exceed its parent's budget or its role's tools; a role in the tag the plugin didn't sign is refused. The injection fixture, run through a hierarchy, never reaches a change without approval. | M–L |
+| A4 | **Failure modes, checked.** MAST's three groups become checks: a brief without files, a check or a budget is refused before it starts (specification); two workers given overlapping files is refused (misalignment); and a task is never done without its check (verification, A1). | Each check has a test, and the eval report counts how often each fired. | M |
+| A5 | **Long-horizon evals.** The current fixtures are one-chat bug fixes. New fixtures that take several sessions: a feature in five parts, a refactor across modules, a proof that needs a lemma first. Each is run by one agent, by a hierarchy, and as best-of-N with one agent, at the same wall-time budget. | `evals/goals.py` reports tasks finished, human interventions, wall time and tokens for each arm. Hierarchies become a supported mode only if they beat one agent on these fixtures; otherwise they stay opt-in, with the numbers written down. | L |
+| A6 | **Agents that improve at goals, with a person in the loop.** An offline loop over the eval arms (`evals/arms.toml`): it reads failed runs' traces and the guard's ledger, and proposes changes to a role's prompt (GEPA-style) or a lesson for the role's playbook (ACE-style, small additions only). A proposal is scored on fixtures it wasn't made from. | `evals/improve.py` writes each proposal as a diff with its scores on held-out fixtures. It never changes `config/` itself: a person merges a proposal as a pull request. Guard policy, tool rules and budgets are never in the text it may change. | L |
+
+#### Needs you, outside the code
+
+- **G2:** the Linux machine for E9, E12 and E13, and a second machine on the same network.
+- **G5:** a fine-grained, read-only GitHub token, or a decision to drop the upstream.
+- **R2 and A2:** which tier runs the reviewer and the lead. Tier 1 is the default; a stronger model
+  for review only would be a new download.
+- **AMD and Intel reports, and a second person's `nvidia-12gb` numbers:** outside testers.
+
+#### Order
+
+1. **G1 and G3.** Small, and they make the release check complete.
+2. **R1, then R2 and R3 together.** The deterministic checks are useful alone, and the reviewer
+   isn't trusted until R3 measures it. Then R6, R4, and R5 once G5 is settled.
+3. **A1 and A3 before A2.** Goal state and the guard's view of the tree come before the hierarchy
+   that uses them. G7's design doc in parallel, since the lead is a planner.
+4. **A4 and A5, then A6.** A6 needs A5's traces to learn from.
+5. **G4** once the 0.6 eval runs have filled the ledgers its threshold is set from. **G2** and **G6**
+   whenever the machine and the app are free.
+
+If 0.6 runs long, A6 and R5 move to 0.7. They depend on everything else, and nothing depends on
+them.
+
+#### Release validation for 0.6
+
+- E0 to E13 as in 0.5, with E11 (G1) a real step.
+- **E14:** the review eval (R3): each rule on by default meets its precision floor.
+- **E15:** one long-horizon goal (A5) finished through the guard, with the injection fixture in one
+  of its tasks held for approval.
+- The Linux run includes E9, E12 and E13 (G2).
 
 ## 10. Design corrections made while scaffolding
 
