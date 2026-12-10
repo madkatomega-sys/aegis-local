@@ -12,12 +12,13 @@ Sandbox containers can reach this service over their networks but hold neither t
 
 from __future__ import annotations
 
+import dataclasses
 import hmac
 import logging
 import os
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
@@ -212,8 +213,10 @@ async def _call_tool(
     state: SessionState,
     params: dict[str, Any],
     save: Callable[[], None] = lambda: None,
+    above: Sequence[SessionState] = (),
 ) -> dict[str, Any]:
-    """`save` keeps the chat's state; it is called before the call reaches its server, too."""
+    """`save` keeps the chat's state; it is called before the call reaches its server, too. `above` are
+    the chats above a subagent's, nearest first: each call is charged to every one of them (A3)."""
     policy: Policy = app.state.policy
     ledger: Ledger = app.state.ledger
     name = str(params.get("name", ""))
@@ -231,6 +234,13 @@ async def _call_tool(
         state.breaker.note_attempt()
         record("deny", reason="unknown tool")
         return _tool_error(f"[AEGIS] Unknown tool: {name}")
+    if state.parent:
+        role = policy.roles.get(state.role)
+        if role is None or not role.allows(name):
+            state.breaker.note_attempt()
+            why = f"a {state.role or 'subagent'} can't use {name}" if role else f"no tools for the role {state.role!r}"
+            record("deny", rule="role", reason=why)
+            return _tool_error(f"[AEGIS] Denied: {why}. Report back to the chat that started you instead.")
     if state.goal:
         why = app.state.goals.spend(state.goal)  # every call from a chat working on a goal counts
         if why:
@@ -271,6 +281,16 @@ async def _call_tool(
             "after that, repeat this exact call once."
         )
 
+    for chat_above in above:  # the tree's calls come out of each budget above, up to the user's chat
+        stop = chat_above.breaker.charge(digest)
+        if stop is not None:
+            state.breaker.note_attempt()
+            record("trip", rule=stop.rule, reason=f"a chat above this one: {stop.reason}")
+            return _tool_error(
+                f"[AEGIS] Paused ({stop.rule}): the chat that started this subagent is stopped: {stop.reason}. "
+                "Stop and report what you did and what is left."
+            )
+
     # Past the hold check, a held call is one the user approved.
     rule = policy.rule_for(name)
     cap = (rule.match, rule.max_per_turn) if rule is not None and rule.max_per_turn else None
@@ -302,7 +322,7 @@ async def _call_tool(
     save()  # so the marks hold even if the guard stops while the call runs
     try:
         if isinstance(upstream, GoalServer):
-            chat_key = session_id.partition(":")[2] or session_id
+            chat_key = state.root or session_id.partition(":")[2] or session_id  # a subagent's tree is one round
             tainted = state.taint.tainted
             result, state.goal, carries = await upstream.call(tool, arguments, chat_key, state.goal, tainted)
             if carries:
@@ -344,6 +364,42 @@ def _chat_state(app: FastAPI, chat_id: str) -> SessionState:
         return live
     saved = app.state.chats.load(chat_id, app.state.breaker_config) if app.state.chats is not None else None
     return saved or SessionState(breaker=CycleBreaker(config=app.state.breaker_config))
+
+
+def _tree_states(app: FastAPI, connection: str, tag: chat.Tag) -> tuple[SessionState, list[SessionState]]:
+    """A tagged chat's state, and for a subagent's chat the states above it, nearest first, ending with the
+    user's chat at the top. A subagent's chat shares its root's taint, and gets its role's budget."""
+    sessions: dict[str, SessionState] = app.state.sessions
+
+    def get(chat_id: str) -> SessionState:
+        key = f"{connection}:{chat_id}"
+        found = sessions[key] = sessions.get(key) or _chat_state(app, chat_id)
+        found.chat_id = chat_id
+        return found
+
+    state = get(tag.chat)
+    state.role = tag.role or ""
+    if not tag.parent:
+        state.parent = state.root = ""
+        return state, []
+    state.parent, state.root = tag.parent, tag.top
+    root = get(tag.top)
+    state.taint = root.taint  # one taint for the whole tree: a child's reading taints its parents, and back
+    state.goal = root.goal
+    role = app.state.policy.roles.get(state.role)
+    budget = role.max_tool_calls if role else app.state.breaker_config.max_tool_calls
+    state.breaker.config = dataclasses.replace(app.state.breaker_config, max_tool_calls=budget)
+    above, seen = [], {tag.chat}
+    current = get(tag.parent)
+    while current.chat_id not in seen and len(above) < 32:
+        seen.add(current.chat_id)
+        above.append(current)
+        if current.chat_id == tag.top:
+            break
+        current = get(current.parent or tag.top)  # a parent the guard hasn't seen hangs from the root
+    if above[-1] is not root:
+        above.append(root)
+    return state, above
 
 
 def _save_chat(app: FastAPI, chat_id: str, state: SessionState) -> None:
@@ -407,7 +463,7 @@ async def mcp_post(request: Request) -> Response:
         return _rpc_result(request_id, {"tools": await _all_tools(request.app)})
     if method == "tools/call":
         # A signed chat tag gives the call its chat's own state within this connection; see chat.py.
-        params, chat_id, turn, problem = chat.split(params, request.app.state.client_token)
+        params, tag, problem = chat.split(params, request.app.state.client_token)
         if problem:
             state.breaker.note_attempt()
             name = str(params.get("name", ""))
@@ -421,19 +477,23 @@ async def mcp_post(request: Request) -> Response:
                 tainted=state.taint.tainted,
             )
             return _rpc_result(request_id, _tool_error(f"[AEGIS] Denied: {problem}."))
-        if chat_id is None:
+        if tag is None:
             return _rpc_result(request_id, await _call_tool(request.app, session_id, state, params))
-        session_id = f"{session_id}:{chat_id}"
-        state = sessions[session_id] = sessions.get(session_id) or _chat_state(request.app, chat_id)
-        if turn is not None and turn != state.turn:
-            # The user wrote to this chat since its last call: a paused chat resumes (taint stays).
-            state.turn = turn
-            state.breaker.new_turn()
+        connection = session_id
+        state, above = _tree_states(request.app, connection, tag)
+        session_id = f"{connection}:{tag.chat}"
+        for chat_state in (state, *above[-1:]):  # the chat, and the user's chat at the top of its tree
+            if tag.turn is not None and tag.turn != chat_state.turn:
+                # The user wrote to this chat since its last call: a paused chat resumes (taint stays).
+                chat_state.turn = tag.turn
+                chat_state.breaker.new_turn()
+        chats = {tag.chat: state, **{s.chat_id: s for s in above}}
 
         def save() -> None:
-            _save_chat(request.app, chat_id, state)
+            for chat_id, chat_state in chats.items():
+                _save_chat(request.app, chat_id, chat_state)
 
-        result = await _call_tool(request.app, session_id, state, params, save)
+        result = await _call_tool(request.app, session_id, state, params, save, above)
         save()
         return _rpc_result(request_id, result)
     return _rpc_error(request_id, -32601, f"method not found: {method}")
@@ -481,6 +541,8 @@ async def status(request: Request) -> Response:
             "read_private": s.taint.private,
             "isolated": s.taint.isolated,
             "goal": s.goal or None,
+            "role": s.role or None,
+            "parent": s.parent or None,
             "tripped": None
             if s.breaker.tripped is None
             else {"rule": s.breaker.tripped.rule, "reason": s.breaker.tripped.reason},

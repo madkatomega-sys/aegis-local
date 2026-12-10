@@ -155,6 +155,14 @@ class CycleBreaker:
             self.progress_digests.add(digest)
             self.epoch_start = len(self.history)
 
+    def charge(self, digest: str) -> BreakerDecision | None:
+        """Count a call a chat below this one makes (A3): the tree's calls come out of this chat's budget.
+        Returns the stop if this chat is stopped, or this call stops it; the call is then refused."""
+        self.attempts += 1
+        if self.tripped is None:
+            self.tripped = self._stop(digest)
+        return self.tripped
+
     def note_attempt(self) -> None:
         """Count an attempt that never reached check() (held for approval, denied by policy)."""
         self.attempts += 1

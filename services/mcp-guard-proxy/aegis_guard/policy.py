@@ -100,10 +100,41 @@ class TaintConfig:
 
 
 @dataclass(frozen=True)
+class Role:
+    """What a subagent may do, by its role (A3): the tools it may call, and its own call budget."""
+
+    name: str
+    tools: tuple[str, ...]
+    max_tool_calls: int
+
+    def allows(self, tool: str) -> bool:
+        return any(fnmatch.fnmatchcase(tool, pattern) for pattern in self.tools)
+
+
+def _roles(raw: Any) -> dict[str, Role]:
+    if raw is None:
+        return {}
+    if not isinstance(raw, dict):
+        raise ValueError("roles must map each subagent role to its tools and max_tool_calls")
+    roles = {}
+    for name, entry in raw.items():
+        if not isinstance(entry, dict) or set(entry) != {"tools", "max_tool_calls"}:
+            raise ValueError(f"roles.{name}: give exactly tools and max_tool_calls")
+        tools, cap = entry["tools"], entry["max_tool_calls"]
+        if not isinstance(tools, list) or not all(isinstance(t, str) and t for t in tools):
+            raise ValueError(f"roles.{name}.tools must be a list of tool patterns")
+        if isinstance(cap, bool) or not isinstance(cap, int) or cap < 1:
+            raise ValueError(f"roles.{name}.max_tool_calls must be a whole number above 0")
+        roles[str(name)] = Role(str(name), tuple(tools), cap)
+    return roles
+
+
+@dataclass(frozen=True)
 class Policy:
     rules: tuple[ToolRule, ...]
     default_for_mutating: Approval
     taint: TaintConfig
+    roles: dict[str, Role] = field(default_factory=dict)  # a subagent's tools, by role (A3)
 
     @classmethod
     def from_dict(cls, raw: dict[str, Any]) -> Policy:
@@ -142,6 +173,7 @@ class Policy:
             raise ValueError(f"default_for_mutating can't be {default}: set when_carrying on a tool rule instead")
         return cls(
             rules=tuple(rules),
+            roles=_roles(raw.get("roles")),
             default_for_mutating=default,
             taint=TaintConfig(
                 quarantine=bool(taint.get("quarantine", True)),

@@ -8,7 +8,8 @@ and applies [`config/policy.yaml`](../../config/policy.yaml) to every call.
 |---|---|
 | [`canonical.py`](aegis_guard/canonical.py) | Canonical JSON and call hashes, so formatting can't hide a repeat |
 | [`breaker.py`](aegis_guard/breaker.py) | Budgets, repeat and retry detection, oscillation, near-miss failure streaks, per-turn caps on a tool |
-| [`policy.py`](aegis_guard/policy.py) | Tool rules, session taint, allow / hold / deny decisions |
+| [`policy.py`](aegis_guard/policy.py) | Tool rules, subagent roles, session taint, allow / hold / deny decisions |
+| [`chat.py`](aegis_guard/chat.py) | The plugin's signed chat tag: a chat, its turn, and for a subagent its parent, root and role |
 | [`quarantine.py`](aegis_guard/quarantine.py) | Turns untrusted output into a schema-checked extraction via the tier 0 extractor |
 | [`ledger.py`](aegis_guard/ledger.py) | SQLite audit log and the one-shot approval queue |
 | [`upstream.py`](aegis_guard/upstream.py) | Minimal Streamable HTTP MCP client for upstream servers |

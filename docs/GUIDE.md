@@ -402,6 +402,20 @@ Low-severity findings are follow-ups: worth doing, but not in this change. They 
 fail the review, and are kept in `.aegis/review/followups.md`, once each. A low finding a test
 confirmed stays a finding.
 
+**Subagents in the guard.** When the planner hands work to the `reviewer` or `verifier`, the guard
+sees the subagent as a child of the chat that started it. The plugin signs the child's place in the
+tree and its role (the agent it runs as), read from OpenCode's own record of the session, so a model
+can't claim another. The guard then:
+- gives the subagent only its role's tools, from the `roles` section of `config/policy.yaml` (keep it
+  in step with the subagents' tools in `config/opencode.json`; a test checks that they match). A
+  subagent whose role isn't listed there gets no tools;
+- gives it its own breaker, with the role's `max_tool_calls`, and counts each of its calls against
+  every chat above it as well, so the tree can't spend more than the chat the user is in;
+- shares one taint across the tree: a subagent that read a GitHub issue taints the lead that reads
+  its report, and a lead that read one taints the subagents it starts.
+
+`aegis.py status` lists each subagent's chat with its role and parent.
+
 **Goals that outlive a chat.** For work longer than one chat, write a goal: an objective, tasks each
 with a check, and a budget ([an example](examples/goal.toml)). The guard keeps it in its own data, not
 in the workspace, so it survives `down`, `up` and every new chat, and nothing the agent edits changes
@@ -491,8 +505,8 @@ Then quit the app completely, including its background `opencode-cli` process (c
 Manager), and start it again. Undo it by setting each variable to `$null` the same way.
 
 What you get in the app ([evidence](validation/opencode2-plugins-2026-11-27-windows11/README.md)):
-- **Per-chat guard sessions.** A forked chat shares its source's guard session, and a subagent its
-  parent's.
+- **Per-chat guard sessions.** A forked chat shares its source's guard session. A subagent gets a
+  session of its own inside its parent's tree (see "Subagents in the guard" below).
 - **The Aegis lockdown, including code mode.** The code-mode tool `execute` runs the agents'
   JavaScript. Inside it, `fetch` is refused, because the config denies `webfetch`. OpenCode's own
   code-mode tools, such as creating Git worktrees, are turned off by name, and so are automations.

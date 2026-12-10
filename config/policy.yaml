@@ -22,6 +22,19 @@ breaker:
     similarity: 0.92                 # difflib ratio between consecutive canonical argument strings
     failing_streak: 3                # this many similar failing calls to the same tool trip the breaker
 
+roles:
+  # A subagent's tools, as the guard enforces them (A3). Its role comes from its chat tag, which the
+  # Aegis plugin signs from OpenCode's own record of the session, so a model can't claim another one.
+  # A subagent whose role isn't listed here gets no tools. max_tool_calls is its own budget for each
+  # of the user's messages; its calls also count against the chat that started it, and that chat's,
+  # up to the one the user is in. Keep these in step with the subagents' tools in config/opencode.json.
+  verifier:
+    tools: ["code__run_check", "code__read_file", "code__list_files", "code__diff", "math__*", "lean__*"]
+    max_tool_calls: 40
+  reviewer:
+    tools: ["code__read_file", "code__list_files", "code__diff", "code__review_checks"]
+    max_tool_calls: 30
+
 taint:
   # Output from servers with trust "untrusted" (see mcp-servers.yaml) marks the session tainted.
   # Taint is a high-water mark: it never clears within a session.

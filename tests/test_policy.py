@@ -457,3 +457,25 @@ def test_review_checks_are_capped_at_three_rounds_and_a_bad_cap_is_refused(polic
     for bad in (-1, "3", True, 1.5):
         with pytest.raises(ValueError, match="max_per_turn"):
             Policy.from_dict({"tools": [{"match": "x__y", "max_per_turn": bad}]})
+
+
+def test_each_subagent_has_a_role_with_the_tools_opencode_gives_it(policy, repo_root):
+    """The guard enforces the subagents' tools itself (A3); its list must match OpenCode's."""
+    import json
+
+    agents = json.loads((repo_root / "config" / "opencode.json").read_text(encoding="utf-8"))["agent"]
+    subagents = {name: a for name, a in agents.items() if a.get("mode") == "subagent"}
+    assert set(subagents) == set(policy.roles)
+    for name, agent in subagents.items():
+        tools = {t.removeprefix("aegis_") for t, on in agent["tools"].items() if on and t.startswith("aegis_")}
+        assert tools == set(policy.roles[name].tools), name
+
+
+@pytest.mark.parametrize(
+    "roles",
+    [["reviewer"], {"reviewer": {"tools": "code__*", "max_tool_calls": 5}}, {"reviewer": {"tools": ["x"]}},
+     {"reviewer": {"tools": ["x"], "max_tool_calls": 0}}],
+)  # fmt: skip
+def test_a_bad_role_is_refused(roles):
+    with pytest.raises(ValueError, match="roles"):
+        Policy.from_dict({"roles": roles})

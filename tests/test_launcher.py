@@ -241,20 +241,22 @@ def test_the_2x_status_plugin_has_a_server_part_and_a_terminal_part_that_agree(r
 def test_the_chat_plugin_signs_what_the_guard_verifies(repo_root):
     """The plugin and aegis_guard.chat must agree on the message they sign and the tag's shape."""
     source = (repo_root / ".opencode" / "plugins" / "aegis-chat.ts").read_text(encoding="utf-8")
-    assert "const signed = turn ? `aegis-chat:${chat}:${turn}` : `aegis-chat:${chat}`" in source
+    assert "const signed = `aegis-chat2:${chat}:${parent}:${root}:${role}:${turn}`" in source
+    assert "args[TAG_ARG] = `v2.${chat}.${parent}.${root}.${role}.${turn}.${mac}`" in source
     assert 'createHmac("sha256", TOKEN).update(signed).digest("hex")' in source
-    assert "args[TAG_ARG] = turn ? `${chat}.${turn}.${mac}` : `${chat}.${mac}`" in source
     # The turn comes from the user's messages and answers, and never from a subagent's chat.
     assert 'ctx.session.hook("prompt"' in source and source.count("await noteTurn(") == 2
     assert "!info.parentID" in source
     # An answer counts only when the question tool completed with one: not cancelled, not empty.
     assert 'ctx.tool.hook("execute.after"' in source
-    assert "if (answered(event)) await noteTurn(event?.sessionID, event?.id, typedByUser, rootOf)" in source
+    assert "if (answered(event)) await noteTurn(event?.sessionID, event?.id, typedByUser, placeOf)" in source
     assert 'event?.tool !== "question" || event?.status !== "completed"' in source
     assert "event?.result?.output?.answers" in source
-    # Every guard call is tagged, and a chat's root follows forks as well as parents.
+    # Every guard call is tagged; a chat's place comes from OpenCode's record of the session: its
+    # parent, the session a fork came from, and the agent it runs as. The turn is the root's.
     assert source.count("await tag(") == 1
-    assert "info.parentID ?? info.fork?.sessionID ?? null" in source
+    assert "parent: info.parentID ?? null, fork: info.fork?.sessionID ?? null, agent: info.agent ?? null" in source
+    assert "const turn = turns.get(root)" in source and "turns.set(place.root, messageID)" in source
     assert 'const TAG_ARG = "_aegis_chat"' in source
 
 
