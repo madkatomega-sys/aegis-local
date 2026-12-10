@@ -8,6 +8,7 @@ Sandboxed MCP worker that holds a copy of the user's repository in the `aegis-wo
 | `replace_in_file` | Replace one exact piece of text in an existing file; the text must appear exactly once, or carry `read_file`'s line numbers, which then say which lines to replace. With Qwen3-4B on OpenCode 1.19.5 and the same prompt, these edits applied far more often than diffs did ([A/B](../../../docs/validation/replace-in-file-2026-11-14-windows11-rtx4070/README.md#r3-ab-four-builder-setups-on-opencode-1195)). Files under `.git` can't be edited |
 | `apply_patch` | Apply a unified diff with `git apply --recount`, only if `--check` passes; a missing final newline is added. For creating or deleting files and multi-file changes |
 | `run_check` | Run `pytest`, `ruff`, `mypy`, or `compileall`; a non-zero exit is a failure. Uses the prepared environment in `/venv` when there is one |
+| `review_checks` | Deterministic review checks on every change, new files included: a diff over the size cap, deleted assertions, newly skipped tests, lowered coverage thresholds, removed security scans, new suppressions, and credentials (`review.py`). Reads the diff only and runs nothing |
 | `reset_workspace` | Return to the loaded commit (always needs approval) |
 
 Moving code in and out:

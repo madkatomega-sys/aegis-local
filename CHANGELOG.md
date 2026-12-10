@@ -8,6 +8,13 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- Review checks before a pull request (R1): `aegis.py review` checks a diff without a model, for a diff over
+  250 changed lines of code (with a split by area), deleted assertions, newly skipped or focused tests,
+  lowered or removed coverage thresholds, security scans removed from CI, new lint or type-check
+  suppressions, and credentials, which are never shown whole. It runs on the sandbox's changes, or with
+  `--repo` on a local checkout against a branch, and exits 1 when something blocks. The code worker offers
+  the same checks as `code__review_checks`, read-only. `.aegis-review.toml` in a repository sets the cap,
+  exclusions and disabled rules; the credential check can't be turned off.
 - Release step E11 (G1): the writing auditor's retrieval and citation evals, run offline in its image with
   the installed models. It fails below 0.5's numbers: the right note in the top five for 39 of 40
   questions, 31 of 35 supported citations passing, and every unsupported one flagged. 0.5 planned E11 but

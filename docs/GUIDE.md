@@ -347,6 +347,21 @@ python aegis.py workspace export
 git -C ../my-project apply ../aegis-local/exports/aegis-<time>.patch
 ```
 
+**Before a pull request, check the change.** `python aegis.py review` checks the sandbox's changes
+against rules a reviewer would apply, without a model: more than 250 changed lines of code (with a
+suggested split), deleted assertions, newly skipped tests, lowered coverage thresholds, removed
+security scans, new lint or type-check suppressions, and credentials. It exits 1 when anything must
+be fixed. The same checks run on your own checkout, before you push:
+
+```bash
+python aegis.py review
+python aegis.py review --repo ../my-project --base main
+```
+
+A repository can raise the cap, exclude paths and turn rules off in `.aegis-review.toml` at its root
+(`max_changed_lines`, `exclude`, `disable`). The credential check can't be turned off or excluded.
+The agents can run the same checks with `code__review_checks`.
+
 **If something is held for approval.** When a chat has read untrusted content (GitHub, if you've
 enabled it), the guard holds its next change and the agent tells you. Decide from a terminal:
 

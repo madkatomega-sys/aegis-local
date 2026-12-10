@@ -53,7 +53,8 @@ def test_always_approval_holds_in_clean_session(policy):
     assert policy.decide("code__reset_workspace", SessionTaint()).action is Action.HOLD
 
 
-CODE_READERS = {"list_files", "read_file", "diff"}
+# review_checks changes no file: it marks new files in Git's index (intent-to-add) so the diff shows them.
+CODE_READERS = {"list_files", "read_file", "diff", "review_checks"}
 
 
 def test_every_code_worker_tool_that_writes_is_mutating(policy, code_worker_tools):

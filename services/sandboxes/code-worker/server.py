@@ -13,6 +13,7 @@ from __future__ import annotations
 import os
 import re
 import subprocess
+import sys
 from pathlib import Path
 
 from mcp.server.mcpserver import MCPServer
@@ -34,6 +35,9 @@ CHECKS: dict[str, list[str]] = {
     "mypy": ["mypy", "--no-incremental", "--cache-dir=/tmp/mypy"],
     "compileall": ["python", "-m", "compileall", "-q"],
 }
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import review  # noqa: E402  (beside this file, in /app in the image)
 
 mcp = MCPServer("code-worker")
 
@@ -336,6 +340,22 @@ def run_check(check: str, path: str | None = None) -> str:
 def diff() -> str:
     """Show all changes in the workspace relative to the loaded commit."""
     return _clip(_run(["git", "diff", "HEAD"]).stdout) or "no changes"
+
+
+@mcp.tool()
+def review_checks() -> str:
+    """Check every change in the workspace, new files included, against rules a person would apply
+    before a pull request: a diff over the size cap (250 changed lines of code), deleted assertions,
+    newly skipped tests, lowered coverage thresholds, removed security scans, new lint or type-check
+    suppressions, and credentials. It reads the diff only and runs nothing. Run it before saying a
+    change is done; "block" findings must be fixed, "warn" ones explained."""
+    _run(["git", "add", "-A", "--intent-to-add"], timeout=60)  # so new files show in the diff
+    changes = _run(["git", "diff", "HEAD"]).stdout
+    try:
+        settings = review.load_settings(WORKSPACE / ".aegis-review.toml")
+    except ValueError as exc:
+        raise ToolError(str(exc)) from exc
+    return _clip(review.report(review.review(changes, settings)))
 
 
 @mcp.tool()
