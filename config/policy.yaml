@@ -96,6 +96,19 @@ tools:
     mutating: false
     private: true
 
+  # Goals (aegis_guard/goals.py): kept by the guard itself. goal__check runs a task's check in the code
+  # worker or the Lean worker, so it is treated like code__run_check.
+  - match: "goal__check"
+    mutating: true
+    private: true
+  - match: "goal__read"             # starts the chat's work on the goal, so earlier failures don't count
+    mutating: false
+    private: true
+    progress: true
+  - match: "goal__*"
+    mutating: false
+    private: true
+
   # Writing auditor.
   - match: "writing__index_vault"
     mutating: true

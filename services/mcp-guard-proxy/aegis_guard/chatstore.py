@@ -52,6 +52,7 @@ class SessionState:
     breaker: CycleBreaker
     taint: SessionTaint = field(default_factory=SessionTaint)
     turn: str | None = None  # the user's latest message in a tagged chat, as its tag last said
+    goal: str = ""  # the goal this chat works on, once it has read one (goals.py)
 
 
 def _strings(value: Any, name: str) -> list[str]:
@@ -88,6 +89,7 @@ def dump(state: SessionState, prints: dict[str, Any] | None = None) -> dict[str,
     return {
         "version": VERSION,
         "turn": state.turn,
+        "goal": state.goal,
         "taint": {
             "tainted": taint.tainted,
             "sources": sorted(taint.sources),
@@ -154,7 +156,8 @@ def load(data: Any, config: BreakerConfig) -> SessionState:
         progress_digests=set(_strings(b["progress_digests"], "progress_digests")),
         rounds={_text(k, "rounds") or "": _count(v, "rounds") for k, v in rounds.items()},
     )
-    return SessionState(breaker=breaker, taint=taint, turn=_text(data["turn"], "turn"))
+    goal = _text(data.get("goal", ""), "goal") or ""  # absent in states saved before goals
+    return SessionState(breaker=breaker, taint=taint, turn=_text(data["turn"], "turn"), goal=goal)
 
 
 def unreadable(config: BreakerConfig) -> SessionState:

@@ -12,6 +12,7 @@ and applies [`config/policy.yaml`](../../config/policy.yaml) to every call.
 | [`quarantine.py`](aegis_guard/quarantine.py) | Turns untrusted output into a schema-checked extraction via the tier 0 extractor |
 | [`ledger.py`](aegis_guard/ledger.py) | SQLite audit log and the one-shot approval queue |
 | [`upstream.py`](aegis_guard/upstream.py) | Minimal Streamable HTTP MCP client for upstream servers |
+| [`goals.py`](aegis_guard/goals.py) | Goals that outlive a chat: their store, budget, and the guard's own `goal__` tools |
 | [`app.py`](aegis_guard/app.py) | The MCP endpoint, status, and admin API |
 
 ## Order of checks for `tools/call`
