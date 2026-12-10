@@ -6,6 +6,13 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Release step E11 (G1): the writing auditor's retrieval and citation evals, run offline in its image with
+  the installed models. It fails below 0.5's numbers: the right note in the top five for 39 of 40
+  questions, 31 of 35 supported citations passing, and every unsupported one flagged. 0.5 planned E11 but
+  measured the two features only on their own.
+
 ### Fixed
 
 - `doctor` checks the tiers' ports where `up` binds them (G3). On Linux with Docker Engine that is the
