@@ -101,7 +101,8 @@ def check_router(base: str, live: bool, schema_runs: int) -> None:
     print("router")
     status, _, body = http(f"{base}/v1/models")
     aliases = {m["id"] for m in body["data"]} if status == 200 else set()
-    expected = {"aegis-reasoner", "aegis-summary", "aegis-fast", "aegis-extractor", "aegis-web-extractor"}
+    expected = {"aegis-reasoner", "aegis-summary", "aegis-fast", "aegis-extractor", "aegis-web-extractor",
+                "aegis-reviewer", "aegis-reviewer-fast", "aegis-review-test"}  # fmt: skip
     check("lists aliases", aliases == expected, str(aliases))
     for alias in ("aegis-fast", "aegis-reasoner"):
         status, headers, body = http(
