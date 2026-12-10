@@ -8,6 +8,12 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- The guard sees the agent tree (A3). A subagent's chat tag now carries its parent, the tree's root
+  and its role, signed by the plugin from OpenCode's record of the session. The guard gives a subagent
+  only its role's tools (a new `roles` section in `config/policy.yaml`) and its own breaker with the
+  role's call budget, charges its calls to every chat above it, and shares one taint across the tree,
+  so a subagent's reading taints its lead. Tags in the old form still verify.
+
 - Goals that outlive a chat (A1): `aegis.py goal new FILE` writes a goal (an objective, tasks each with a
   check, and a budget of hours, tool calls and rounds) into the guard's data, where it survives `down`,
   `up` and new chats. Agents get three guard tools: `goal__read` (the goal, its tasks' last checks, the

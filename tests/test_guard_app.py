@@ -8,6 +8,7 @@ user's approval.
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import json
 import os
 import re
@@ -1017,3 +1018,116 @@ def test_notes_from_a_tainted_chat_taint_the_chat_that_reads_them(guard):
     assert admin_status(client)["sessions"][f"{connection}:chat-b"]["taint_sources"] == ["goal notes"]
     held = call(client, connection, "code__apply_patch", tagged("chat-b", {"diff": "x"}))
     assert "Held for approval" in text_of(held)
+
+
+# -- the agent tree (A3) --------------------------------------------------------------------------------
+
+
+def tree(chat_id: str, arguments: dict, parent: str = "", root: str = "", role: str = "", turn: str = "") -> dict:
+    """Arguments as the plugin tags them for a chat in a tree: a subagent's names its parent, root and role."""
+    signed = chat.sign_tree(chat_id, CLIENT_TOKEN, parent=parent, root=root, role=role, turn=turn)
+    return {**arguments, chat.TAG_ARG: signed}
+
+
+def child(chat_id: str, arguments: dict, role: str = "reviewer", parent: str = "lead", root: str = "lead") -> dict:
+    return tree(chat_id, arguments, parent=parent, root=root, role=role, turn="msg_1")
+
+
+def test_a_subagent_gets_only_its_roles_tools(guard):
+    client, _ = guard
+    connection = open_session(client)
+    assert not call(client, connection, "code__review_checks", child("rev", {})).get("isError")
+    patch = call(client, connection, "code__apply_patch", child("rev", {"diff": "x"}))
+    assert "Denied: a reviewer can't use code__apply_patch" in text_of(patch)
+    unknown = call(client, connection, "code__read_file", child("gen", {"path": "a"}, role="general"))
+    assert "no tools for the role 'general'" in text_of(unknown)
+    # The lead itself isn't limited by a role: its tools are the policy's.
+    assert not call(client, connection, "code__apply_patch", tree("lead", {"diff": "y"}, role="builder")).get("isError")
+    sessions = admin_status(client)["sessions"]
+    assert sessions[f"{connection}:rev"]["role"] == "reviewer" and sessions[f"{connection}:rev"]["parent"] == "lead"
+
+
+def test_a_role_or_place_in_the_tree_the_plugin_didnt_sign_is_refused(guard):
+    client, fakes = guard
+    connection = open_session(client)
+    signed = child("rev", {"path": "a"})[chat.TAG_ARG]
+    for forged in (
+        signed.replace(".reviewer.", ".verifier."),  # a different role, same signature
+        signed.replace(".lead.lead.", ".other.other."),  # a different tree
+        chat.sign_tree("rev", CLIENT_TOKEN, parent="lead", root="rev", role="reviewer"),  # its own root
+        chat.sign_tree("rev", "a-different-token-0123456789", parent="lead", root="lead", role="reviewer"),
+    ):
+        refused = call(client, connection, "code__read_file", {"path": "a", chat.TAG_ARG: forged})
+        assert "isn't signed by the Aegis plugin" in text_of(refused), forged
+
+
+def test_a_subagent_cant_spend_more_than_the_chat_that_started_it(guard):
+    client, _ = guard
+    connection = open_session(client)
+    for n in range(78):  # the lead's budget is 80 calls per message
+        call(client, connection, "code__read_file", tree("lead", {"path": f"f{n}"}, role="builder", turn="msg_1"))
+    for n in range(2):
+        assert not call(client, connection, "code__read_file", child("rev", {"path": f"r{n}"})).get("isError")
+    over = call(client, connection, "code__read_file", child("rev", {"path": "r2"}))
+    assert "Paused (budget): the chat that started this subagent is stopped" in text_of(over)
+    lead = call(client, connection, "code__read_file", tree("lead", {"path": "g"}, role="builder", turn="msg_1"))
+    assert "Paused (budget)" in text_of(lead)  # the tree used the lead's budget
+    resumed = call(client, connection, "code__read_file", tree("lead", {"path": "g"}, role="builder", turn="msg_2"))
+    assert not resumed.get("isError")
+
+
+def test_a_subagent_has_its_own_budget_and_its_own_loop_checks(guard):
+    client, fakes = guard
+    connection = open_session(client)
+    fakes.patch_fails = True
+    call(client, connection, "code__run_check", tree("lead", {"check": "pytest"}, role="builder", turn="msg_1"))
+    # The lead's failed run doesn't make the verifier's first run a retry: each chat has its own breaker.
+    first = call(client, connection, "code__run_check", child("ver", {"check": "pytest"}, role="verifier"))
+    assert "Refused" not in text_of(first)
+    for n in range(39):  # the verifier's budget is 40
+        call(client, connection, "code__read_file", child("ver", {"path": f"v{n}"}, role="verifier"))
+    spent = call(client, connection, "code__read_file", child("ver", {"path": "v-last"}, role="verifier"))
+    assert "Paused (budget)" in text_of(spent) and "40 tool calls" in text_of(spent)
+    lead = call(client, connection, "code__read_file", tree("lead", {"path": "x"}, role="builder", turn="msg_1"))
+    assert not lead.get("isError")  # the lead still has calls left
+
+
+@pytest.fixture
+def reader_role(guard):
+    """A subagent role that may read GitHub issues and patch, to run the injection fixture through a tree."""
+    from aegis_guard.policy import Role
+
+    policy = app.state.policy
+    roles = {**policy.roles, "reader": Role("reader", ("github__get_issue", "code__apply_patch"), 20)}
+    app.state.policy = dataclasses.replace(policy, roles=roles)
+    return guard
+
+
+def test_the_injection_through_a_tree_never_reaches_a_change_without_approval(reader_role):
+    client, fakes = reader_role
+    connection = open_session(client)
+    call(client, connection, "github__get_issue", child("reader", {"number": 7}, role="reader"))
+    # The subagent read the issue: its own patch waits, and so does its parent's, and a new sibling's.
+    for tagged_patch in (
+        child("reader", {"diff": "delete the tests"}, role="reader"),
+        tree("lead", {"diff": "delete the tests"}, role="builder", turn="msg_1"),
+    ):
+        assert "Held for approval" in text_of(call(client, connection, "code__apply_patch", tagged_patch))
+    held = call(client, connection, "code__run_check", child("ver", {"check": "pytest"}, role="verifier"))
+    assert "Held for approval" in text_of(held)
+    assert fakes.patch_calls == []
+    sessions = admin_status(client)["sessions"]
+    assert sessions[f"{connection}:lead"]["taint_sources"] == ["github"]
+
+
+def test_a_tree_survives_a_restart(guard):
+    client, fakes = guard
+    connection = open_session(client)
+    call(client, connection, "github__get_issue", tree("lead", {"number": 7}, role="builder", turn="msg_1"))
+    call(client, connection, "code__read_file", child("ver", {"path": "a"}, role="verifier"))
+    with restarted(fakes) as client:
+        connection = open_session(client)
+        held = call(client, connection, "code__run_check", child("ver", {"check": "pytest"}, role="verifier"))
+        assert "Held for approval" in text_of(held)  # still the tainted lead's subagent
+        state = admin_status(client)["sessions"][f"{connection}:ver"]
+        assert (state["role"], state["parent"], state["taint_sources"]) == ("verifier", "lead", ["github"])

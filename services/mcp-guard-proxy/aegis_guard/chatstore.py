@@ -53,6 +53,10 @@ class SessionState:
     taint: SessionTaint = field(default_factory=SessionTaint)
     turn: str | None = None  # the user's latest message in a tagged chat, as its tag last said
     goal: str = ""  # the goal this chat works on, once it has read one (goals.py)
+    parent: str = ""  # for a subagent's chat: the chat that started it (A3)
+    root: str = ""  # for a subagent's chat: the chat at the top of its tree, whose taint it shares
+    role: str = ""  # the OpenCode agent the chat runs as, from its signed tag
+    chat_id: str = field(default="", compare=False)  # its chat's ID, while the guard holds it in memory
 
 
 def _strings(value: Any, name: str) -> list[str]:
@@ -90,6 +94,7 @@ def dump(state: SessionState, prints: dict[str, Any] | None = None) -> dict[str,
         "version": VERSION,
         "turn": state.turn,
         "goal": state.goal,
+        "tree": {"parent": state.parent, "root": state.root, "role": state.role},
         "taint": {
             "tainted": taint.tainted,
             "sources": sorted(taint.sources),
@@ -157,7 +162,11 @@ def load(data: Any, config: BreakerConfig) -> SessionState:
         rounds={_text(k, "rounds") or "": _count(v, "rounds") for k, v in rounds.items()},
     )
     goal = _text(data.get("goal", ""), "goal") or ""  # absent in states saved before goals
-    return SessionState(breaker=breaker, taint=taint, turn=_text(data["turn"], "turn"), goal=goal)
+    tree = data.get("tree") or {}  # absent in states saved before A3
+    if not isinstance(tree, dict):
+        raise ValueError("tree must be a mapping")
+    links = {k: _text(tree.get(k, ""), k) or "" for k in ("parent", "root", "role")}
+    return SessionState(breaker=breaker, taint=taint, turn=_text(data["turn"], "turn"), goal=goal, **links)
 
 
 def unreadable(config: BreakerConfig) -> SessionState:

@@ -61,6 +61,7 @@ triggers. (The sandbox limits the damage such weights could do, but detecting th
 | A swapped, truncated, or corrupted model download | `aegis.py models get` downloads only the files in `config/models.toml`, over HTTPS from Hugging Face, and checks each one's size and SHA-256 against the catalog. A file that doesn't match is deleted and nothing is written to `.env`. Files already on disk are hash-checked too | `config/models.toml`, `aegis.py` |
 | Other machines, or other users, reaching OpenCode's browser server | `aegis.py opencode --web` binds it to `127.0.0.1` only and requires a generated password (HTTP basic auth, user `opencode`), kept in `.aegis/tokens.env`. It refuses OpenCode 2.x, whose server it hasn't checked | `aegis.py` |
 | A web page in the same browser driving OpenCode's browser server (cross-site requests, DNS rebinding, cross-site WebSockets) | OpenCode listens on a spare loopback port. The port you open is an origin-checking proxy in front of it, which refuses requests whose `Host` isn't this port on a loopback name, whose `Origin` (or, failing that, `Sec-Fetch-Site` or `Referer`) is another site, or that change state without JSON and without a same-origin `Origin`. The browser holds the password only for the proxy's port, so a page reaching OpenCode's port directly gets a 401 | `aegis_web.py`, `aegis.py` |
+| A subagent that read untrusted content handing it to its lead, or a subagent spending past the user's chat | The guard sees the agent tree: one taint for the whole tree, each subagent limited to its role's tools and budget, and its calls charged to every chat above it. Parent, root and role are in the signed chat tag, so a model can't claim another role or leave its tree | `chat.py`, `app.py`, `config/policy.yaml` |
 | Tampered release images | Images built only by the release workflow from owner-only tags, signed with Sigstore, with SBOM and provenance | `.github/workflows/release.yml` |
 
 ## How the defenses are tested
@@ -194,7 +195,11 @@ triggers. (The sandbox limits the damage such weights could do, but detecting th
     token, and the guard refuses a tag that doesn't verify. Without the plugin, calls carry no
     tag and share the connection's session, as in 0.2.
   - **OpenCode 2.x:** the plugin serves both plugin APIs. Under 2.x, a fork shares its source
-    chat's session as well as a subagent its parent's, so forking doesn't shed taint. 2.x's code
+    chat's session, so forking doesn't shed taint. A subagent's chat has a session of its own in its
+    parent's tree (A3): its tag also carries its parent, the tree's root and its role, all signed,
+    and read from OpenCode's record of the session. The tree shares one taint; the subagent gets
+    only its role's tools (`roles` in `config/policy.yaml`, none for a role not listed) and its own
+    breaker, and each of its calls also counts against every chat above it. 2.x's code
     mode calls tools from JavaScript, but each of those calls still goes through the plugin's hook,
     and is tagged
     ([W8](validation/opencode2-plugins-2026-11-27-windows11/README.md#chat-tags)).
