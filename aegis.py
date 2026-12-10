@@ -56,6 +56,8 @@ VERSION = "0.5.0"
 REGISTRY = "ghcr.io/madkatomega-sys/aegis-local"
 ROOT = Path(__file__).resolve().parent
 STATE = ROOT / ".aegis"
+REVIEW_LOOPS = STATE / "review" / "loops.json"  # each change's review rounds and follow-ups (R6)
+REVIEW_FOLLOWUPS = STATE / "review" / "followups.md"
 RUN = STATE / "run"
 RUN_PROFILE = RUN / "profile"  # the profile the tiers were started with
 LOGS = STATE / "logs"
@@ -1413,11 +1415,16 @@ def cmd_review(args: argparse.Namespace) -> int:
     repo: Path | None = None
     untracked: list[str] = []
     base = "HEAD"
+    loop = "sandbox"
     if args.repo:
         repo = Path(args.repo).resolve()
         if not (repo / ".git").exists():
             die(f"{repo} is not a Git repository")
         diff, untracked, base = repo_diff(repo, args.base)
+        branch = subprocess.run(
+            ["git", "-C", str(repo), "rev-parse", "--abbrev-ref", "HEAD"], capture_output=True, text=True, check=False
+        ).stdout.strip()
+        loop = f"{repo.as_posix()} ({branch or 'no branch'})"
         bundle = rv.worker_module("review_context").bundle(repo, diff)  # reads files; runs nothing
     else:
         runtime = detect_runtime(cfg) or die("no container runtime found")
@@ -1431,10 +1438,19 @@ def cmd_review(args: argparse.Namespace) -> int:
 
     review = None
     skipped = ""
+    limit = rv.max_rounds() if args.max_rounds is None else max(0, args.max_rounds)
+    counted = not args.checks_only and bool(bundle["diff"].strip())
+    round_no = rv.next_round(REVIEW_LOOPS, loop, new_loop=args.new_loop) if counted else 0
+    over = bool(limit) and round_no > limit
     if args.checks_only:
         skipped = "skipped (--checks-only)"
     elif not bundle["diff"].strip():
         skipped = "nothing to review"
+    elif over:
+        skipped = (
+            f"round {round_no} is past the limit of {limit}: hand this change and its open findings to a "
+            "person (exit code 3). `--new-loop` starts the count afresh"
+        )
     elif blocked:
         skipped = "skipped until the blocking checks pass" + (
             ": split the change first" if any(f.rule == "diff-size" for f in findings) else ""
@@ -1452,16 +1468,29 @@ def cmd_review(args: argparse.Namespace) -> int:
             runtime = detect_runtime(cfg) or die("no container runtime found")
             for result in confirm_in_sandbox(runtime, env, tests, repo, base):
                 claims[result["id"]].verdict = result["verdict"]
+        rv.set_aside(review)
+        rv.save_followups(REVIEW_LOOPS, REVIEW_FOLLOWUPS, loop, review.followups)
 
     confirmed = review is not None and any(f.verdict == "confirmed" for f in review.findings)
     if args.json:
-        out = {"checks": [vars(f) for f in findings], "reviewer": rv.as_json(review) if review else skipped}
+        out = {
+            "checks": [vars(f) for f in findings],
+            "reviewer": rv.as_json(review) if review else skipped,
+            "round": round_no,
+            "max_rounds": limit,
+        }
         print(json.dumps(out, indent=2))
     else:
         print(checks.report(findings))
         print(rv.report(review) if review else f"reviewer: {skipped}")
+        if review is not None and review.followups:
+            print(f"follow-ups kept in {REVIEW_FOLLOWUPS}")
+        if counted and not over:
+            print(f"review round {round_no}" + (f" of {limit}" if limit else ""))
         if untracked:
             print(f"not checked: {len(untracked)} untracked file(s); `git add` them to include them")
+    if over:
+        return 3
     return 1 if blocked or confirmed else 0
 
 
@@ -1664,6 +1693,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--checks-only", action="store_true", help="only the deterministic checks, no model")
     p.add_argument("--no-tests", action="store_true", help="don't write and run tests for the reviewer's claims")
     p.add_argument("--model", default="aegis-reviewer", help="the router alias the reviewer uses")
+    p.add_argument("--new-loop", action="store_true", help="start this change's count of review rounds afresh")
+    p.add_argument(
+        "--max-rounds", type=int, help="reviews of one change before it goes to a person (config/review.toml: 3)"
+    )
     p.set_defaults(func=cmd_review)
 
     p = sub.add_parser("workspace", help="move code into and out of the sandbox")

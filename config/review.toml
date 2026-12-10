@@ -9,6 +9,10 @@
 
 precision_floor = 0.5
 
+# How many times `aegis.py review` reviews one change (a repository's branch, or the sandbox) before it
+# stops and hands the findings to a person (R6). 0: no limit. `--new-loop` starts a change's count afresh.
+max_rounds = 3
+
 [rules.duplicated-logic]
 on = false
 measured = "40% precision (2 of 5), 22% recall: off until it does better"

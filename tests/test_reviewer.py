@@ -270,3 +270,74 @@ def test_a_test_that_forgot_to_import_pytest_still_runs(repo):
     forgot = CLAIM.removeprefix("import pytest\n")
     (result,) = ctx.confirm(repo, "HEAD", [{"id": 0, "test": forgot}])
     assert result["verdict"] == "confirmed"
+
+
+# -- the review loop (R6) ----------------------------------------------------------------------------
+
+
+def test_a_change_gets_its_rounds_then_goes_to_a_person(repo, no_model, capsys):
+    assert rv.max_rounds() == 3  # the default in config/review.toml
+    for n in (1, 2):
+        assert aegis.main(["review", "--repo", str(repo), "--max-rounds", "2"]) == 0
+        assert f"review round {n} of 2" in capsys.readouterr().out
+    no_model.pop("user")
+    assert aegis.main(["review", "--repo", str(repo), "--max-rounds", "2"]) == 3
+    out = capsys.readouterr().out
+    assert "round 3 is past the limit of 2: hand this change and its open findings to a person" in out
+    assert "review checks: nothing found" in out  # the checks still run; the model doesn't
+    assert "user" not in no_model
+    assert aegis.main(["review", "--repo", str(repo), "--max-rounds", "2", "--new-loop"]) == 0
+    assert "review round 1 of 2" in capsys.readouterr().out
+
+
+def test_checks_only_and_an_empty_change_are_not_rounds(repo, no_model, capsys):
+    aegis.main(["review", "--repo", str(repo), "--checks-only"])
+    git(repo, "commit", "-q", "-m", "stats")
+    aegis.main(["review", "--repo", str(repo)])
+    assert "round" not in capsys.readouterr().out
+    assert not aegis.REVIEW_LOOPS.exists()
+
+
+def test_rounds_are_counted_per_branch(repo, no_model, capsys):
+    aegis.main(["review", "--repo", str(repo), "--max-rounds", "1"])
+    git(repo, "checkout", "-q", "-b", "other")
+    assert aegis.main(["review", "--repo", str(repo), "--max-rounds", "1"]) == 0
+    assert "review round 1 of 1" in capsys.readouterr().out.splitlines()[-1]
+
+
+def test_low_findings_are_follow_ups_kept_for_later_not_failures(repo, no_model, capsys, loop_state):
+    no_model["answer"] = {"notes": "", "findings": [
+        finding(path="stats.py", line_start=1, line_end=1, rule="needless-abstraction", severity="low",
+                evidence="def average(values):", explanation="could live in money.py", failure_case=""),
+        finding(path="stats.py", line_start=2, line_end=2, rule="shortcut-error-handling", severity="medium",
+                failure_case=""),
+    ]}  # fmt: skip
+    for _ in range(2):
+        assert aegis.main(["review", "--repo", str(repo)]) == 0
+    out = capsys.readouterr().out
+    assert "follow-ups, for later and not this change (1):" in out
+    assert "[medium] shortcut-error-handling at stats.py:2" in out.split("follow-ups")[0]
+    checklist = (loop_state / "followups.md").read_text(encoding="utf-8")
+    assert checklist.count("- [ ] `stats.py:1` needless-abstraction: could live in money.py") == 1  # not twice
+    assert f"## {repo.as_posix()} (main)" in checklist
+    json_run = aegis.main(["review", "--repo", str(repo), "--json"])
+    out = json.loads(capsys.readouterr().out)
+    assert json_run == 0 and out["round"] == 3 and out["max_rounds"] == 3
+    assert [f["severity"] for f in out["reviewer"]["followups"]] == ["low"]
+
+
+def test_a_confirmed_low_finding_stays_a_finding():
+    review = rv.Review(model="m", findings=[
+        rv.ModelFinding(**finding(severity="low"), verdict="confirmed"),
+        rv.ModelFinding(**finding(severity="low", evidence="c = 4")),
+    ])  # fmt: skip
+    rv.set_aside(review)
+    assert [f.verdict for f in review.findings] == ["confirmed"]
+    assert [f.evidence for f in review.followups] == ["c = 4"]
+
+
+def test_a_bad_round_limit_is_refused(tmp_path):
+    for bad in ("max_rounds = -1", 'max_rounds = "3"', "max_rounds = true"):
+        (tmp_path / "review.toml").write_text(bad + "\n", encoding="utf-8")
+        with pytest.raises(ValueError, match="max_rounds"):
+            rv.max_rounds(tmp_path / "review.toml")

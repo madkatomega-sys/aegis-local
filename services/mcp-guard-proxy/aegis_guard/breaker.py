@@ -9,6 +9,7 @@ watches the sequence of tool calls from outside and trips when the pattern shows
 - retry:        repeating a call that already failed
 - oscillation:  a short cycle of calls repeating (A,B,A,B or A,B,C,A,B,C)
 - near-miss:    a streak of failing calls to one tool with nearly identical arguments
+- rounds:       more calls to a capped tool than its rule allows per turn (a review loop's rounds)
 
 A successful call to a tool that changes what later calls observe (a "progress" tool, such as
 applying a patch) starts a new epoch: the repeat, retry, oscillation, and near-miss rules look only
@@ -17,6 +18,10 @@ work gets done, not a loop. Repeating a progress call with arguments it already 
 doesn't count, so re-applying the same change can't be used to wipe the history. The budget and
 the consecutive-failure count run from the user's last message, and a progress call doesn't break a
 failure streak: five failed test runs in a row pause the chat even with a different patch before each.
+
+A tool rule's `max_per_turn` caps one kind of call since the user's last message, however its
+arguments change: a fix-and-review loop gets that many reviews, then has to hand its findings to
+the user. Like the loop rules, it refuses only the call.
 
 A loop rule (repeat, retry, oscillation, near-miss) refuses only the call that matches it; the chat
 keeps its tools, and the refusal counts as a failure. The budget and the failure streak stop the
@@ -99,12 +104,15 @@ class CycleBreaker:
     tripped: BreakerDecision | None = None
     epoch_start: int = 0
     progress_digests: set[str] = field(default_factory=set)
+    rounds: dict[str, int] = field(default_factory=dict)  # calls this turn, per capped tool rule
 
-    def check(self, tool: str, arguments: Any, approved: bool = False) -> BreakerDecision:
+    def check(
+        self, tool: str, arguments: Any, approved: bool = False, cap: tuple[str, int] | None = None
+    ) -> BreakerDecision:
         """Decide whether a call may run. Allowed calls are added to the history.
 
         ``approved`` marks a call the user approved: the chat-wide stop doesn't apply to it, but the
-        loop rules still do."""
+        loop rules still do. ``cap`` is the call's tool rule and its `max_per_turn`, when it has one."""
         self.attempts += 1
         if self.tripped is not None and not approved:
             return self.tripped
@@ -117,11 +125,16 @@ class CycleBreaker:
                 self.tripped = stop
                 return stop
         decision = self._loop(tool, args, digest)
+        if decision.allowed and cap is not None and self.rounds.get(cap[0], 0) >= cap[1]:
+            reason = f"{tool} already ran {cap[1]} times since the user's last message, the most its rule allows"
+            decision = self._trip("rounds", reason, digest)
         if not decision.allowed:
             self.consecutive_failures += 1  # a refused call is a failed step, so refusals can't go on forever
             return decision
 
         self.history.append(CallRecord(tool=tool, args=args, digest=digest))
+        if cap is not None:
+            self.rounds[cap[0]] = self.rounds.get(cap[0], 0) + 1
         return BreakerDecision(allowed=True, digest=digest)
 
     def record_result(self, digest: str, ok: bool, progress: bool = False) -> None:
@@ -157,6 +170,7 @@ class CycleBreaker:
         self.tripped = None
         self.epoch_start = 0
         self.progress_digests.clear()
+        self.rounds.clear()
 
     @property
     def remaining_budget(self) -> int:

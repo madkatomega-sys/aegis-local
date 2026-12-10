@@ -51,6 +51,7 @@ class ToolRule:
     private: bool = False  # returns the user's own data: code, notes, repositories
     outbound: bool = False  # sends its arguments off the machine, so they can carry data out
     isolates: bool = False  # after this tool is used, private tools wait for approval
+    max_per_turn: int = 0  # calls allowed since the user's last message (0: no cap); see breaker.py
 
     def matches(self, tool: str) -> bool:
         return fnmatch.fnmatchcase(tool, self.match)
@@ -115,6 +116,9 @@ class Policy:
             allowed = OUTBOUND_APPROVALS if outbound else MUTATING_APPROVALS
             if approval is not None and approval not in allowed:
                 raise ValueError(f"{entry['match']}: approval {approval} doesn't apply to this kind of tool")
+            cap = entry.get("max_per_turn", 0)
+            if isinstance(cap, bool) or not isinstance(cap, int) or cap < 0:
+                raise ValueError(f"{entry['match']}: max_per_turn must be a whole number, 0 for no cap")
             rules.append(
                 ToolRule(
                     match=str(entry["match"]),
@@ -125,6 +129,7 @@ class Policy:
                     private=bool(entry.get("private", False)),
                     outbound=outbound,
                     isolates=bool(entry.get("isolates", False)),
+                    max_per_turn=cap,
                 )
             )
         approvals = raw.get("approvals", {})

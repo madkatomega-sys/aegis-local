@@ -58,6 +58,14 @@ class Rule:
     text: str
 
 
+def max_rounds(path: Path = RULES_FILE) -> int:
+    """How many reviews one change gets before `aegis.py review` hands it to a person (R6)."""
+    value = tomllib.loads(path.read_text(encoding="utf-8")).get("max_rounds", 3)
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        raise ValueError(f"{path.name}: max_rounds must be a whole number, 0 for no limit")
+    return value
+
+
 def load_rules(path: Path = RULES_FILE) -> dict[str, Rule]:
     data = tomllib.loads(path.read_text(encoding="utf-8"))
     return {name: Rule(name, bool(r.get("on", True)), " ".join(r["text"].split())) for name, r in data["rules"].items()}
@@ -90,6 +98,85 @@ class Review:
     notes: str = ""
     seconds: float = 0.0
     error: str = ""
+    followups: list[ModelFinding] = field(default_factory=list)  # low findings: for later, not this change
+
+
+def set_aside(review: Review) -> None:
+    """Move the low-severity findings no test confirmed to the follow-ups: they are worth doing, but
+    not in this change ("while I'm here"). A confirmed one stays: a test showed the change breaks."""
+    later = [f for f in review.findings if f.severity == "low" and f.verdict != "confirmed"]
+    review.findings = [f for f in review.findings if f not in later]
+    review.followups.extend(later)
+
+
+# -- the review loop (R6) ------------------------------------------------------------------------------
+
+
+def _read_json(path: Path) -> dict[str, Any]:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _write(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(text.encode("utf-8"))
+
+
+def next_round(state: Path, key: str, new_loop: bool = False) -> int:
+    """Count one more review of the change named `key` (a repository and branch, or the sandbox) and
+    return its number. `new_loop` starts the count afresh. The count lives outside the reviewed
+    repository, so the agent being reviewed can't reset it by editing files."""
+    loops = _read_json(state)
+    entry = loops.get(key) if isinstance(loops.get(key), dict) else {}
+    rounds = 0 if new_loop else entry.get("rounds", 0)
+    rounds = (rounds if isinstance(rounds, int) and not isinstance(rounds, bool) and rounds >= 0 else 0) + 1
+    loops[key] = {**entry, "rounds": rounds, "last": time.strftime("%Y-%m-%dT%H:%M:%S")}
+    _write(state, json.dumps(loops, indent=2, sort_keys=True) + "\n")
+    return rounds
+
+
+def save_followups(state: Path, checklist: Path, key: str, findings: list[ModelFinding]) -> int:
+    """Add findings to the change's follow-up list, leaving out ones it has (same file, rule and code),
+    and rewrite the checklist a person reads. Returns how many were new."""
+    loops = _read_json(state)
+    entry = loops.get(key) if isinstance(loops.get(key), dict) else {}
+    kept = [x for x in entry.get("followups", []) if isinstance(x, dict)]
+    seen = {(x.get("path"), x.get("rule"), x.get("evidence")) for x in kept}
+    added = 0
+    for f in findings:
+        item = {
+            "path": f.path,
+            "line": f.line_start,
+            "rule": f.rule,
+            "evidence": " ".join(f.evidence.split())[:160],
+            "explanation": " ".join(f.explanation.split()),
+        }
+        if (item["path"], item["rule"], item["evidence"]) not in seen:
+            seen.add((item["path"], item["rule"], item["evidence"]))
+            kept.append(item)
+            added += 1
+    if added:
+        loops[key] = {**entry, "followups": kept}
+        _write(state, json.dumps(loops, indent=2, sort_keys=True) + "\n")
+        _write(checklist, checklist_text(loops))
+    return added
+
+
+def checklist_text(loops: dict[str, Any]) -> str:
+    lines = ["# Review follow-ups", "", "Found by `aegis.py review` and left out of the change they were found in.", ""]
+    for key in sorted(loops):
+        items = loops[key].get("followups", []) if isinstance(loops[key], dict) else []
+        if items:
+            lines.append(f"## {key}")
+            lines.append("")
+            for x in items:
+                code = f" (`{x['evidence']}`)" if x.get("evidence") else ""
+                lines.append(f"- [ ] `{x['path']}:{x['line']}` {x['rule']}: {x['explanation']}{code}")
+            lines.append("")
+    return "\n".join(lines)
 
 
 # -- the prompt ----------------------------------------------------------------------------------------
@@ -107,6 +194,8 @@ Rules for findings:
 - evidence is the exact code, copied from the diff.
 - failure_case is the input or situation that makes the code misbehave, when the finding claims \
 behaviour; otherwise empty.
+- severity is high or medium for what should be fixed before the pull request, low for what can wait \
+(an improvement while you're here, or a problem the change didn't introduce).
 - Fewer findings are better than doubtful ones. A clean change has none: then findings is empty.
 - Write notes first: what the change does and what you checked."""
 
@@ -263,14 +352,23 @@ def report(review: Review) -> str:
     )
     lines = [head]
     for f in review.findings:
-        where = f"{f.path}:{f.line_start}" + (f"-{f.line_end}" if f.line_end != f.line_start else "")
-        mark = f" [{f.verdict}]" if f.verdict else ""
-        lines.append(f"[{f.severity}] {f.rule} at {where}{mark}: {f.explanation}")
-        if f.evidence:
-            lines.append(f"    {f.evidence.strip()[:200]}")
-        if f.failure_case:
-            lines.append(f"    fails on: {f.failure_case}")
+        lines.extend(_finding_lines(f))
+    if review.followups:
+        lines.append(f"follow-ups, for later and not this change ({len(review.followups)}):")
+        for f in review.followups:
+            lines.extend("  " + line for line in _finding_lines(f))
     return "\n".join(lines)
+
+
+def _finding_lines(f: ModelFinding) -> list[str]:
+    where = f"{f.path}:{f.line_start}" + (f"-{f.line_end}" if f.line_end != f.line_start else "")
+    mark = f" [{f.verdict}]" if f.verdict else ""
+    lines = [f"[{f.severity}] {f.rule} at {where}{mark}: {f.explanation}"]
+    if f.evidence:
+        lines.append(f"    {f.evidence.strip()[:200]}")
+    if f.failure_case:
+        lines.append(f"    fails on: {f.failure_case}")
+    return lines
 
 
 def as_json(review: Review) -> dict[str, Any]:
@@ -279,5 +377,6 @@ def as_json(review: Review) -> dict[str, Any]:
         "seconds": round(review.seconds, 1),
         "error": review.error,
         "findings": [asdict(f) for f in review.findings],
+        "followups": [asdict(f) for f in review.followups],
         "dropped": [{**asdict(f), "why": why} for f, why in review.dropped],
     }

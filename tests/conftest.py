@@ -24,3 +24,14 @@ def code_worker(repo_root):
 def code_worker_tools(code_worker) -> set[str]:
     """The tool names the code worker registers, read from its MCP server rather than its source."""
     return {tool.name for tool in asyncio.run(code_worker.mcp.list_tools())}
+
+
+@pytest.fixture(autouse=True)
+def loop_state(tmp_path, monkeypatch):
+    """`aegis.py review`'s rounds and follow-ups (R6), kept out of the real .aegis in every test."""
+    import aegis
+
+    state = tmp_path / "review-state"
+    monkeypatch.setattr(aegis, "REVIEW_LOOPS", state / "loops.json")
+    monkeypatch.setattr(aegis, "REVIEW_FOLLOWUPS", state / "followups.md")
+    return state

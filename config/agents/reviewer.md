@@ -23,3 +23,8 @@ For each finding give the file, the line range in the new file, the rule, the ex
 it matters. Where it claims behaviour ("fails on an empty list"), give the input, so the verifier
 can test it. Fewer findings are better than doubtful ones: if you aren't sure, leave it out. If
 there is nothing to report, say so.
+
+Give each finding a severity: high or medium for what should be fixed before the pull request,
+low for what can wait (a "while I'm here" improvement, or a problem the change didn't introduce).
+Low findings become follow-ups, not fixes in this change. If `code__review_checks` is refused
+(`[AEGIS] Refused (rounds)`), the review loop is over: report what you found without it.

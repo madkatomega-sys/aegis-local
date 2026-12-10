@@ -7,7 +7,7 @@ and applies [`config/policy.yaml`](../../config/policy.yaml) to every call.
 | Module | Responsibility |
 |---|---|
 | [`canonical.py`](aegis_guard/canonical.py) | Canonical JSON and call hashes, so formatting can't hide a repeat |
-| [`breaker.py`](aegis_guard/breaker.py) | Budgets, repeat and retry detection, oscillation, near-miss failure streaks |
+| [`breaker.py`](aegis_guard/breaker.py) | Budgets, repeat and retry detection, oscillation, near-miss failure streaks, per-turn caps on a tool |
 | [`policy.py`](aegis_guard/policy.py) | Tool rules, session taint, allow / hold / deny decisions |
 | [`quarantine.py`](aegis_guard/quarantine.py) | Turns untrusted output into a schema-checked extraction via the tier 0 extractor |
 | [`ledger.py`](aegis_guard/ledger.py) | SQLite audit log and the one-shot approval queue |
@@ -19,7 +19,8 @@ and applies [`config/policy.yaml`](../../config/policy.yaml) to every call.
 1. **Policy.** No matching rule or a deny rule: denied. A mutating tool in a tainted session (or
    one marked `approval: always`): held until `python aegis.py approve <id>`.
 2. **Circuit breaker.** Repeat, retry-after-failure, oscillation and near-miss streak refuse only
-   the call that matches them. The budget and the failure streak pause the session until the
+   the call that matches them, and so does a tool rule's `max_per_turn` once the tool has run that
+   many times since the user's last message (three rounds of `code__review_checks`). The budget and the failure streak pause the session until the
    user's next message in the chat, or their answer to the agent's question (signed into the chat
    tag by the OpenCode plugin), or, for a
    client without the plugin, until `python aegis.py reset <session>`. A call the user approved

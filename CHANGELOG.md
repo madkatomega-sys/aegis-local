@@ -8,6 +8,13 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- Caps on the review loop (R6): `aegis.py review` counts reviews of each change (a repository's branch, or
+  the sandbox) outside the repository, and after three (`max_rounds` in `config/review.toml`) it runs
+  only the checks and exits with code 3, handing the change to a person; `--new-loop` starts afresh. In
+  a chat, the guard allows `code__review_checks` three times per user message, through a new tool-rule
+  setting, `max_per_turn`, and its refusal tells the agent to hand over the open findings. Low-severity
+  findings are follow-ups: shown apart, never failing the review, and kept once each in
+  `.aegis/review/followups.md`, and the reviewer agent is told to mark "while I'm here" findings low.
 - A reviewer before a pull request (R2): when the review checks pass, `aegis.py review` asks tier 1, through
   the router's new `aegis-reviewer` alias and a JSON schema, for findings under five rules (duplicated
   logic, shortcut error handling, a missing failure path, needless abstraction, a weakened test) and the

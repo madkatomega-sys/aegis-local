@@ -71,7 +71,8 @@ class FakeUpstreams:
 
     @staticmethod
     def _tools(host: str) -> list[dict[str, Any]]:
-        names = ["apply_patch", "read_file", "run_check"] if host == "code.test" else ["get_issue", "delete_repository"]
+        code = ["apply_patch", "read_file", "run_check", "review_checks"]
+        names = code if host == "code.test" else ["get_issue", "delete_repository"]
         schemas = {"inputSchema": {"type": "object"}, "outputSchema": {"type": "object"}}
         return [{"name": n, "description": n, **schemas} for n in names]
 
@@ -765,6 +766,28 @@ def test_a_failed_call_is_still_a_retry_after_a_restart(guard):
     with restarted(fakes) as client:
         again = call(client, open_session(client), "code__run_check", pytest_run)
         assert "Refused (retry)" in text_of(again)
+
+
+def test_a_review_loop_gets_three_rounds_per_user_message_even_across_a_restart(guard):
+    """R6: each call to code__review_checks is a round of review. The fourth in one turn is refused with
+    an instruction to hand the findings over; other tools still work, and the user's next message
+    starts the count afresh."""
+    client, fakes = guard
+    connection = open_session(client)
+    for n in range(2):
+        call(client, connection, "code__apply_patch", tagged("chat-a", {"diff": f"fix {n}"}, turn="msg_1"))
+        assert not call(client, connection, "code__review_checks", tagged("chat-a", {}, turn="msg_1")).get("isError")
+    with restarted(fakes) as client:
+        connection = open_session(client)
+        call(client, connection, "code__apply_patch", tagged("chat-a", {"diff": "fix 2"}, turn="msg_1"))
+        assert not call(client, connection, "code__review_checks", tagged("chat-a", {}, turn="msg_1")).get("isError")
+        call(client, connection, "code__apply_patch", tagged("chat-a", {"diff": "fix 3"}, turn="msg_1"))
+        fourth = call(client, connection, "code__review_checks", tagged("chat-a", {}, turn="msg_1"))
+        assert "Refused (rounds)" in text_of(fourth) and "give the user the findings still open" in text_of(fourth)
+        assert not call(client, connection, "code__read_file", tagged("chat-a", {"path": "a"}, turn="msg_1")).get(
+            "isError"
+        )
+        assert not call(client, connection, "code__review_checks", tagged("chat-a", {}, turn="msg_2")).get("isError")
 
 
 def test_the_budget_counts_on_across_a_restart(guard):
