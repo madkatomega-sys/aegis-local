@@ -8,6 +8,13 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- The change against its task (R4): `aegis.py review --task FILE` reads a task's acceptance criteria
+  (under a heading such as "Acceptance criteria" or "Done when", or its checkboxes), and tier 1,
+  through the new `aegis-review-intent` alias and schema, says what changed, what to read first, which
+  criteria each file serves, whether each is met, and which changed lines no criterion needs. Code
+  holds the answer to the diff and the task, and it never fails the review. `evals/intent.py` measures
+  it on seven seeded cases, and release step E14 now fails if it finds no seeded unmet criterion or
+  unrelated change.
 - Caps on the review loop (R6): `aegis.py review` counts reviews of each change (a repository's branch, or
   the sandbox) outside the repository, and after three (`max_rounds` in `config/review.toml`) it runs
   only the checks and exits with code 3, handing the change to a person; `--new-loop` starts afresh. In

@@ -74,6 +74,11 @@ aliases:
     tools: forbidden
     response_schema: review_test
     reasoning: off
+  aegis-review-intent:
+    tier: tier1            # the change against its task's acceptance criteria (R4)
+    tools: forbidden
+    response_schema: review_intent
+    reasoning: off
 
 tasks:
   extract: tier0
@@ -212,6 +217,47 @@ schemas:
               type: string
               maxLength: 200
               description: Inputs or a situation that makes the changed code misbehave, or empty.
+  review_intent:
+    type: object
+    additionalProperties: false
+    required: [summary, criteria, files, unrelated, read_first]
+    properties:  # bounded to fit tier 1's output in characters (tests/test_intent.py)
+      summary: { type: string, maxLength: 400, description: What the change does, in two or three sentences. }
+      criteria:
+        type: array
+        maxItems: 10
+        items:
+          type: object
+          additionalProperties: false
+          required: [n, explanation, evidence, status]
+          properties:  # reasons before the verdict: the model writes them in this order
+            n: { type: integer, minimum: 1, maximum: 10 }
+            explanation: { type: string, maxLength: 220, description: What the changed code does for it, briefly. }
+            evidence: { type: string, maxLength: 100, description: "path:line of the code, or empty." }
+            status: { type: string, enum: [met, unmet, unclear] }
+      files:
+        type: array
+        maxItems: 12
+        items:
+          type: object
+          additionalProperties: false
+          required: [path, serves]
+          properties:
+            path: { type: string, maxLength: 100 }
+            serves: { type: array, maxItems: 6, items: { type: integer, minimum: 1, maximum: 10 } }
+      unrelated:
+        type: array
+        maxItems: 3
+        items:
+          type: object
+          additionalProperties: false
+          required: [path, line_start, line_end, explanation]
+          properties:
+            path: { type: string, maxLength: 100 }
+            line_start: { type: integer, minimum: 1, maximum: 1000000 }
+            line_end: { type: integer, minimum: 1, maximum: 1000000 }
+            explanation: { type: string, maxLength: 200 }
+      read_first: { type: string, maxLength: 100 }
   review_test:
     type: object
     additionalProperties: false

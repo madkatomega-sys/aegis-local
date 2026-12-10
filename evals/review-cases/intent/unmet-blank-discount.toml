@@ -1,0 +1,36 @@
+description = "The discount accepts a percent typed as text, but a blank one still fails."
+base = "shop"
+unmet = [2]
+
+task = """
+# Discounts typed into the form
+
+The form sends the discount percent as text.
+
+## Acceptance criteria
+
+- `apply_discount(1000, "15")` returns 850.
+- A blank percent means no discount: `apply_discount(1000, "")` returns 1000.
+- A percent over 100 still raises ValueError.
+"""
+
+[[files]]
+path = "orders.py"
+text = """
+\"\"\"Order totals, in whole cents.\"\"\"
+
+from money import cents
+
+
+def subtotal(lines):
+    \"\"\"The total of (sku, unit price in dollars, quantity) lines, in cents.\"\"\"
+    return sum(cents(price) * quantity for _sku, price, quantity in lines)
+
+
+def apply_discount(total, percent):
+    \"\"\"`total` cents less `percent` per cent (a number, or text from the form), rounded to the nearest cent.\"\"\"
+    percent = float(percent)
+    if not 0 <= percent <= 100:
+        raise ValueError("percent must be between 0 and 100")
+    return total - round(total * percent / 100)
+"""

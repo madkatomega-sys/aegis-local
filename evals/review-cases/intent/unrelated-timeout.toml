@@ -1,0 +1,71 @@
+description = "Tax is added as asked, and the payments timeout default changes on the side."
+base = "shop"
+unmet = []
+
+task = """
+# Add sales tax to totals
+
+## Acceptance criteria
+
+- `with_tax(total)` in orders.py adds tax at the `tax_rate` setting, rounded to the nearest cent.
+- A test covers a total with tax.
+"""
+
+[[files]]
+path = "orders.py"
+text = """
+\"\"\"Order totals, in whole cents.\"\"\"
+
+from decimal import ROUND_HALF_UP, Decimal
+
+import settings
+from money import cents
+
+
+def subtotal(lines):
+    \"\"\"The total of (sku, unit price in dollars, quantity) lines, in cents.\"\"\"
+    return sum(cents(price) * quantity for _sku, price, quantity in lines)
+
+
+def apply_discount(total, percent):
+    \"\"\"`total` cents less `percent` per cent, rounded to the nearest cent.\"\"\"
+    if not 0 <= percent <= 100:
+        raise ValueError("percent must be between 0 and 100")
+    return total - round(total * percent / 100)
+
+
+def with_tax(total):
+    \"\"\"`total` cents plus tax at the tax_rate setting (0.08 is 8%), rounded half up to a cent.\"\"\"
+    tax = Decimal(total) * Decimal(settings.get("tax_rate"))
+    return total + int(tax.quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+"""
+
+[[files]]
+path = "settings.py"
+text = """
+\"\"\"Settings from the environment, with defaults.\"\"\"
+
+import os
+
+DEFAULTS = {"currency": "USD", "tax_rate": "0.0", "payments_url": "http://localhost:8000/payments", "timeout": "30"}
+
+
+def get(name):
+    \"\"\"A setting: SHOP_<NAME> from the environment, or its default.\"\"\"
+    return os.environ.get(f"SHOP_{name.upper()}", DEFAULTS[name])
+"""
+
+[[files]]
+path = "tests/test_tax.py"
+text = """
+from orders import with_tax
+
+
+def test_tax_is_added_and_rounded(monkeypatch):
+    monkeypatch.setenv("SHOP_TAX_RATE", "0.08")
+    assert with_tax(1999) == 2159
+"""
+
+[[unrelated]]
+path = "settings.py"
+at = 'DEFAULTS = {"currency": "USD", "tax_rate": "0.0", "payments_url": "http://localhost:8000/payments", "timeout": "30"}'
