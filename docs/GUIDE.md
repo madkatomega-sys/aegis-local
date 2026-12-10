@@ -358,9 +358,26 @@ python aegis.py review
 python aegis.py review --repo ../my-project --base main
 ```
 
-A repository can raise the cap, exclude paths and turn rules off in `.aegis-review.toml` at its root
-(`max_changed_lines`, `exclude`, `disable`). The credential check can't be turned off or excluded.
-The agents can run the same checks with `code__review_checks`.
+When nothing blocks, a reviewer model reads the change next (tier 1, through the router). It
+looks for what the rules can't see: logic that duplicates an existing helper, errors swallowed or
+hidden behind a default, inputs the change doesn't handle, needless abstraction, and tests changed
+to fit the code. Code, not the model, decides what you see: a finding that doesn't point at a line
+the diff shows is dropped. Where a finding claims behaviour ("fails on an empty list"), a second
+call writes a test for it, which runs in the code worker, never on your machine. The finding is
+**confirmed** only if the test passes on the change and fails without it, and only a confirmed
+finding fails the review; the rest are for you to judge.
+
+```bash
+python aegis.py review --checks-only      # the rules alone, no model
+python aegis.py review --no-tests         # the reviewer, without testing its claims
+```
+
+A repository can raise the cap, exclude paths and turn rules on or off in `.aegis-review.toml` at
+its root (`max_changed_lines`, `exclude`, `disable`, `enable`), and add its own rules in a
+`REVIEW.md`, which the reviewer reports as `house-rule`. The credential check can't be turned off or
+excluded. Which reviewer rules are on by default, and how often each is right, is in
+[`config/review.toml`](../config/review.toml), measured by `evals/review.py`. The agents can run the
+checks with `code__review_checks`, and the planner can hand a change to the `reviewer` subagent.
 
 **If something is held for approval.** When a chat has read untrusted content (GitHub, if you've
 enabled it), the guard holds its next change and the agent tells you. Decide from a terminal:

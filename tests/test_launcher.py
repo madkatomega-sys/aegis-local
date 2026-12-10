@@ -326,10 +326,10 @@ def test_opencode_host_tools_and_builtin_agents_are_off(repo_root):
     assert set(config["agent"]["compaction"]) == {"model"}  # only its model: OpenCode gives it no tools
     assert config["enabled_providers"] == ["aegis"]
     assert config["default_agent"] == "planner"
-    # Only the planner may delegate, and only to the verifier.
+    # Only the planner may delegate, and only to the read-only verifier and reviewer.
     delegating = {name for name, agent in config["agent"].items() if "task" in agent.get("permission", {})}
     assert delegating == {"planner"}
-    assert config["agent"]["planner"]["permission"]["task"] == {"*": "deny", "verifier": "allow"}
+    assert config["agent"]["planner"]["permission"]["task"] == {"*": "deny", "verifier": "allow", "reviewer": "allow"}
 
 
 OPENCODE2_CODE_MODE_TOOLS = (

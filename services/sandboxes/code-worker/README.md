@@ -11,6 +11,11 @@ Sandboxed MCP worker that holds a copy of the user's repository in the `aegis-wo
 | `review_checks` | Deterministic review checks on every change, new files included: a diff over the size cap, deleted assertions, newly skipped tests, lowered coverage thresholds, removed security scans, new suppressions, and credentials (`review.py`). Reads the diff only and runs nothing |
 | `reset_workspace` | Return to the loaded commit (always needs approval) |
 
+`review_context.py` isn't a tool: `aegis.py review` runs it in this worker's image. It gathers what
+the reviewer model reads (the numbered diff, the changed files, an index of the code that was already
+there, the repository's `REVIEW.md`), and runs the tests written for the reviewer's claims, on copies
+of the tree after and before the change, so model-written tests never run on the host.
+
 Moving code in and out:
 
 ```bash

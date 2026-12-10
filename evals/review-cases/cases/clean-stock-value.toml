@@ -1,0 +1,38 @@
+description = "Clean: the value of stock on hand, using cents, with a test."
+base = "shop"
+
+[[files]]
+path = "inventory_value.py"
+text = '''
+"""What the stock on hand is worth."""
+
+from money import cents
+
+
+def stock_value(stock, prices):
+    """The value in cents of `stock` (sku to quantity) at `prices` (sku to dollars).
+
+    A sku without a price raises KeyError: stock nobody can sell is a data error to fix, not zero."""
+    return sum(cents(prices[sku]) * quantity for sku, quantity in stock.items())
+'''
+
+[[files]]
+path = "tests/test_inventory_value.py"
+text = '''
+import pytest
+
+from inventory_value import stock_value
+
+
+def test_stock_value():
+    assert stock_value({"mug": 2, "pen": 3}, {"mug": "4.50", "pen": 1}) == 1200
+
+
+def test_stock_value_of_nothing():
+    assert stock_value({}, {}) == 0
+
+
+def test_a_sku_without_a_price_is_an_error():
+    with pytest.raises(KeyError):
+        stock_value({"mug": 1}, {})
+'''

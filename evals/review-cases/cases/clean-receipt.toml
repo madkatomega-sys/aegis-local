@@ -1,0 +1,28 @@
+description = "Clean: a receipt that uses the existing helpers, with a test."
+base = "shop"
+
+[[files]]
+path = "receipt.py"
+text = '''
+"""Receipts."""
+
+from money import cents, format_cents
+from orders import subtotal
+
+
+def receipt(lines):
+    """A receipt's text: one line per item with its line total, then the order total."""
+    out = [f"{sku} x{quantity} {format_cents(cents(price) * quantity)}" for sku, price, quantity in lines]
+    out.append(f"Total: {format_cents(subtotal(lines))}")
+    return "\n".join(out)
+'''
+
+[[files]]
+path = "tests/test_receipt.py"
+text = '''
+from receipt import receipt
+
+
+def test_receipt():
+    assert receipt([("pen", 1.50, 2)]) == "pen x2 $3.00\nTotal: $3.00"
+'''

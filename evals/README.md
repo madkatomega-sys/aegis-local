@@ -105,6 +105,25 @@ flagged, reading the whole chunk and reading its best few-sentence window. With 
 docker run --rm --network none -v "$PWD/evals:/evals:ro"     -v "$PWD/models/auditor/nli:/models/nli:ro"     aegis-local/writing-auditor:dev python /evals/citations/run.py --model /models/nli
 ```
 
+## Review
+
+`evals/review.py` measures the reviewer before a pull request (`aegis.py review`). It builds each
+case in `evals/review-cases` as a Git repository, reviews the change through the router exactly as
+the command does, and scores the findings. A finding is correct within two lines of a seeded
+defect, under that defect's rule. It reports precision, recall and the usefulness rate (findings on
+any defect over all findings) per rule and tier. Claims aren't tested here.
+
+```bash
+python evals/review.py list
+python evals/review.py run --models aegis-reviewer,aegis-reviewer-fast --runs 3
+```
+
+A case is a TOML file: its base project, the files the change writes, and where each defect is
+(`at`, a line or lines of the new file). `optional` marks a spot it's also fair to flag. The eval
+suite's reference fixes are added as clean cases. Every rule is measured, on by default or not, and
+`config/review.toml` records the numbers that set each default
+([the run](../docs/validation/review-eval-2026-12-10-windows11-rtx4070/README.md)).
+
 ## What a results folder holds
 
 `evals/results/` is ignored by Git. Copy a run you want to keep into `docs/validation/`.

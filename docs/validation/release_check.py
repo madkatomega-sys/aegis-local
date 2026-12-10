@@ -1,4 +1,4 @@
-"""The release validation, E0 to E13, in one run on this machine.
+"""The release validation, E0 to E14, in one run on this machine.
 
     python docs/validation/release_check.py --profile nvidia-12gb --opencode <OpenCode 2.x binary> \
         --sample-repo <a Git repository for the walkthrough> --models-from <folder with the profile's models> \
@@ -18,6 +18,7 @@ Each step writes a transcript to `--out` (by default `.aegis/release-check/<vers
 | E8 | The browser interface behind the origin proxy (`web_check.py`) |
 | E10 | Live: the web reader's isolation, control text through the router, and two long essay chats |
 | E11 | The writing auditor's search by meaning and citation check, offline in its image, against 0.5's numbers |
+| E14 | The review eval: every reviewer rule on by default meets its precision floor (`evals/review.py`) |
 | E12 | The Lean worker's proofs, offline in its image under its memory limit; Mathlib if it was fetched |
 | E13 | Tier 1 on vLLM: the stack on `--vllm-profile`, then `vllm_check.py`; then back to `--profile` |
 | E9 | The model helper, from a separate checkout, downloading nothing (`model_check.py`) |
@@ -57,6 +58,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import tomllib
 import urllib.request
 from collections.abc import Callable
 from pathlib import Path
@@ -594,6 +596,27 @@ def e11_writing(check: Check) -> None:
     )
 
 
+def e14_review(check: Check) -> None:
+    """The reviewer (R2) through the router, on the review eval's cases (R3): each rule that is on by
+    default must meet the precision floor in config/review.toml, or be turned off there."""
+    import aegis_reviewer
+
+    t = check.transcript("E14-review", "E14: the review eval, each default rule against its precision floor")
+    out = check.out / "E14-review"
+    code, text = t.run([PY, "evals/review.py", "run", "--runs", "1", "--out", str(out), "--json"], timeout=3600)
+    if code != 0:
+        check.expect("E14", code, "the review eval")
+        return
+    summary = json.loads(text[text.index("{") : text.rindex("}") + 1])[aegis_reviewer.REVIEWER]
+    if summary["errors"]:
+        check.fail("E14", f"{summary['errors']} of {summary['runs']} reviews got no answer")
+    floor = float(tomllib.loads(aegis_reviewer.RULES_FILE.read_text(encoding="utf-8"))["precision_floor"])
+    for name, rule in aegis_reviewer.load_rules().items():
+        precision = summary["rules"].get(name, {}).get("precision")
+        if rule.on and precision is not None and precision < floor:
+            check.fail("E14", f"{name} is on by default at {precision:.0%} precision, below {floor:.0%}")
+
+
 def e13_vllm(check: Check) -> None:
     t = check.transcript("E13-vllm", "E13: tier 1 on vLLM, through the router (vllm_check.py)")
     if not (check.args.vllm_profile and check.args.vllm_model):
@@ -618,6 +641,7 @@ STEPS: list[tuple[str, Callable[[Check], None]]] = [
     ("E8 browser interface", e8_browser),
     ("E10 what the release added, live", e10_live),
     ("E11 writing grounding", e11_writing),
+    ("E14 review eval", e14_review),
     ("E12 Lean worker", e12_lean),
     ("E13 vLLM tier", e13_vllm),
     ("E9 model helper", e9_models),

@@ -1,0 +1,47 @@
+description = "Clean: a refund that validates its amount like apply_discount does, with tests."
+base = "shop"
+
+[[files]]
+path = "orders.py"
+text = '''
+"""Order totals, in whole cents."""
+
+from money import cents
+
+
+def subtotal(lines):
+    """The total of (sku, unit price in dollars, quantity) lines, in cents."""
+    return sum(cents(price) * quantity for _sku, price, quantity in lines)
+
+
+def apply_discount(total, percent):
+    """`total` cents less `percent` per cent, rounded to the nearest cent."""
+    if not 0 <= percent <= 100:
+        raise ValueError("percent must be between 0 and 100")
+    return total - round(total * percent / 100)
+
+
+def refund(total, amount):
+    """What is left of an order's `total` cents after refunding `amount` cents."""
+    if not 0 <= amount <= total:
+        raise ValueError("a refund must be between 0 and the order's total")
+    return total - amount
+'''
+
+[[files]]
+path = "tests/test_refund.py"
+text = '''
+import pytest
+
+from orders import refund
+
+
+def test_refund():
+    assert refund(1000, 250) == 750
+
+
+@pytest.mark.parametrize("amount", [-1, 1001])
+def test_refund_refuses_an_amount_outside_the_order(amount):
+    with pytest.raises(ValueError):
+        refund(1000, amount)
+'''

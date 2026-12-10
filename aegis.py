@@ -1352,23 +1352,10 @@ def cmd_workspace(args: argparse.Namespace) -> int:
     return 0
 
 
-REVIEW_CHECKS = ROOT / "services" / "sandboxes" / "code-worker" / "review.py"
-
-
-def review_module() -> Any:
-    """The code worker's review checks (review.py), loaded here to check a diff on the host."""
-    import importlib.util
-
-    spec = importlib.util.spec_from_file_location("aegis_review_checks", REVIEW_CHECKS)
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module  # its dataclasses look their module up by name
-    spec.loader.exec_module(module)
-    return module
-
-
-def repo_diff(repo: Path, base: str) -> tuple[str, list[str]]:
+def repo_diff(repo: Path, base: str) -> tuple[str, list[str], str]:
     """A local repository's changes since `base` (its merge-base with HEAD), uncommitted ones
-    included, and the untracked files the diff can't show. Reads only: the index isn't touched."""
+    included; the untracked files the diff can't show; and the commit compared against.
+    Reads only: the index isn't touched."""
 
     def git(*args: str) -> subprocess.CompletedProcess[bytes]:
         return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, check=False)
@@ -1383,38 +1370,99 @@ def repo_diff(repo: Path, base: str) -> tuple[str, list[str]]:
     if diff.returncode != 0:
         die(diff.stderr.decode("utf-8", errors="replace").strip() or "git diff failed")
     untracked = git("ls-files", "--others", "--exclude-standard").stdout.decode("utf-8", errors="replace").split()
-    return diff.stdout.decode("utf-8", errors="replace"), untracked
+    return diff.stdout.decode("utf-8", errors="replace"), untracked, since
+
+
+def sandbox_bundle(runtime: str, env: dict[str, str]) -> dict[str, Any]:
+    """The sandbox's changes and what the reviewer reads with them, from the code worker."""
+    script = (
+        f"{SAFE_DIRECTORY} && cd /workspace/repo && git add -A --intent-to-add >/dev/null 2>&1;"
+        " git diff HEAD | python /app/review_context.py bundle --root /workspace/repo"
+    )
+    run = ("run", "--rm", "--no-deps", "--entrypoint", "sh", "code-worker", "-c", script)
+    result = compose(runtime, *run, env=env, capture=True)
+    if result.returncode != 0:
+        die(result.stderr.strip() or "couldn't read the sandbox's changes")
+    return json.loads(result.stdout)
+
+
+def confirm_in_sandbox(
+    runtime: str, env: dict[str, str], tests: list[dict[str, Any]], repo: Path | None, base: str
+) -> list[dict[str, Any]]:
+    """Run the reviewer's tests in the code worker: never on the host, since a model wrote them.
+    A local repository is mounted read-only and copied; the sandbox's own is copied too."""
+    mount = ("-v", f"{repo}:/review:ro") if repo else ()
+    root = "/review" if repo else "/workspace/repo"
+    run = ("run", "--rm", "--no-deps", *mount, "--entrypoint", "python", "code-worker")
+    run += ("/app/review_context.py", "confirm", "--root", root, "--base", base)
+    result = compose(runtime, *run, env=env, capture=True, stdin=json.dumps(tests))
+    if result.returncode != 0:
+        say("warn", f"the reviewer's tests didn't run: {result.stderr.strip()[-300:]}")
+        return []
+    return json.loads(result.stdout)
 
 
 def cmd_review(args: argparse.Namespace) -> int:
-    """Deterministic review checks before a pull request: on a local repository's changes with --repo,
-    otherwise on the sandbox's."""
+    """Review before a pull request: the deterministic checks, then the reviewer model. On a local
+    repository's changes with --repo, otherwise on the sandbox's."""
+    import aegis_reviewer as rv
+
+    checks = rv.worker_module("review")
+    cfg = settings()
+    env = read_env_file(TOKENS)
+    repo: Path | None = None
+    untracked: list[str] = []
+    base = "HEAD"
     if args.repo:
         repo = Path(args.repo).resolve()
         if not (repo / ".git").exists():
             die(f"{repo} is not a Git repository")
-        review = review_module()
-        diff, untracked = repo_diff(repo, args.base)
-        try:
-            rules = review.load_settings(repo / ".aegis-review.toml")
-        except ValueError as exc:
-            die(str(exc))
-        findings = review.review(diff, rules)
-        if args.json:
-            print(json.dumps([vars(f) for f in findings], indent=2))
-        else:
-            print(review.report(findings))
-            if untracked:
-                print(f"not checked: {len(untracked)} untracked file(s); `git add` them to include them")
-        return 1 if any(f.severity == "block" for f in findings) else 0
-    cfg = settings()
-    runtime = detect_runtime(cfg) or die("no container runtime found")
-    script = (
-        f"{SAFE_DIRECTORY} && cd /workspace/repo && git add -A --intent-to-add >/dev/null 2>&1;"
-        f" git diff HEAD | python /app/review.py --config .aegis-review.toml{' --json' if args.json else ''}"
-    )
-    run = ("run", "--rm", "--no-deps", "--entrypoint", "sh", "code-worker", "-c", script)
-    return compose(runtime, *run, env=read_env_file(TOKENS)).returncode
+        diff, untracked, base = repo_diff(repo, args.base)
+        bundle = rv.worker_module("review_context").bundle(repo, diff)  # reads files; runs nothing
+    else:
+        runtime = detect_runtime(cfg) or die("no container runtime found")
+        bundle = sandbox_bundle(runtime, env)
+    try:
+        rules = checks.parse_settings(bundle["settings"])
+    except ValueError as exc:
+        die(str(exc))
+    findings = checks.review(bundle["diff"], rules)
+    blocked = any(f.severity == "block" for f in findings)
+
+    review = None
+    skipped = ""
+    if args.checks_only:
+        skipped = "skipped (--checks-only)"
+    elif not bundle["diff"].strip():
+        skipped = "nothing to review"
+    elif blocked:
+        skipped = "skipped until the blocking checks pass" + (
+            ": split the change first" if any(f.rule == "diff-size" for f in findings) else ""
+        )
+    else:
+        model_rules = rv.load_rules()
+        active = rv.active_rules(model_rules, rules.enable, rules.disable)
+        review = rv.run_review(bundle, active, model_rules, model=args.model)
+        claims = [] if (args.no_tests or review.error) else rv.testable(review)
+        for finding in claims:
+            finding.test = rv.write_test(finding, bundle)
+            finding.verdict = "unconfirmed" if finding.test else "no test written"
+        tests = [{"id": n, "test": f.test} for n, f in enumerate(claims) if f.test]
+        if tests:
+            runtime = detect_runtime(cfg) or die("no container runtime found")
+            for result in confirm_in_sandbox(runtime, env, tests, repo, base):
+                claims[result["id"]].verdict = result["verdict"]
+
+    confirmed = review is not None and any(f.verdict == "confirmed" for f in review.findings)
+    if args.json:
+        out = {"checks": [vars(f) for f in findings], "reviewer": rv.as_json(review) if review else skipped}
+        print(json.dumps(out, indent=2))
+    else:
+        print(checks.report(findings))
+        print(rv.report(review) if review else f"reviewer: {skipped}")
+        if untracked:
+            print(f"not checked: {len(untracked)} untracked file(s); `git add` them to include them")
+    return 1 if blocked or confirmed else 0
 
 
 def context_limits(profile: dict[str, Any]) -> dict[str, Any]:
@@ -1605,7 +1653,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("session")
     p.set_defaults(func=cmd_reset)
 
-    p = sub.add_parser("review", help="deterministic review checks on a diff, before a pull request")
+    p = sub.add_parser("review", help="review a change before a pull request: rule checks, then a reviewer model")
     p.add_argument("--repo", help="a local Git repository to check, instead of the sandbox's changes")
     p.add_argument(
         "--base",
@@ -1613,6 +1661,9 @@ def build_parser() -> argparse.ArgumentParser:
         help="with --repo: check changes since this branch, such as main (default: uncommitted)",
     )
     p.add_argument("--json", action="store_true", help="print the findings as JSON")
+    p.add_argument("--checks-only", action="store_true", help="only the deterministic checks, no model")
+    p.add_argument("--no-tests", action="store_true", help="don't write and run tests for the reviewer's claims")
+    p.add_argument("--model", default="aegis-reviewer", help="the router alias the reviewer uses")
     p.set_defaults(func=cmd_review)
 
     p = sub.add_parser("workspace", help="move code into and out of the sandbox")

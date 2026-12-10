@@ -44,6 +44,14 @@ SIZE_EXCLUDED = (
 )  # fmt: skip
 
 RULES = ("diff-size", "deleted-assertion", "skipped-test", "lowered-threshold", "removed-scan", "suppression", "secret")
+# The model reviewer's rules (config/review.toml): named here so .aegis-review.toml can turn them on or off.
+MODEL_RULES = (
+    "duplicated-logic",
+    "shortcut-error-handling",
+    "missing-failure-path",
+    "needless-abstraction",
+    "weakened-test",
+)
 
 
 @dataclass
@@ -75,6 +83,7 @@ class Settings:
     max_changed_lines: int = MAX_CHANGED_LINES
     exclude: tuple[str, ...] = ()
     disable: tuple[str, ...] = ()
+    enable: tuple[str, ...] = ()  # model rules that are off by default
 
 
 # -- reading a diff ------------------------------------------------------------------------------
@@ -433,19 +442,31 @@ def review(diff: str, settings: Settings | None = None) -> list[Finding]:
 def load_settings(path: Path | None) -> Settings:
     if path is None or not path.is_file():
         return Settings()
-    data = tomllib.loads(path.read_text(encoding="utf-8"))
-    unknown = set(data) - {"max_changed_lines", "exclude", "disable"}
+    return parse_settings(path.read_text(encoding="utf-8"), path.name)
+
+
+def parse_settings(text: str, name: str = ".aegis-review.toml") -> Settings:
+    """A repository's .aegis-review.toml. Raises ValueError for anything it doesn't know."""
+    if not text.strip():
+        return Settings()
+    try:
+        data = tomllib.loads(text)
+    except tomllib.TOMLDecodeError as exc:
+        raise ValueError(f"{name}: {exc}") from exc
+    unknown = set(data) - {"max_changed_lines", "exclude", "disable", "enable"}
     if unknown:
-        raise ValueError(f"{path.name}: unknown settings {sorted(unknown)}")
-    bad = set(data.get("disable", [])) - set(RULES)
+        raise ValueError(f"{name}: unknown settings {sorted(unknown)}")
+    known = RULES + MODEL_RULES
+    bad = (set(data.get("disable", [])) | set(data.get("enable", []))) - set(known)
     if bad:
-        raise ValueError(f"{path.name}: unknown rules {sorted(bad)}; the rules are {', '.join(RULES)}")
+        raise ValueError(f"{name}: unknown rules {sorted(bad)}; the rules are {', '.join(known)}")
     # Secrets are never turned off: a repository's own file mustn't be able to hide one.
     disable = tuple(r for r in data.get("disable", []) if r != "secret")
     return Settings(
         max_changed_lines=int(data.get("max_changed_lines", MAX_CHANGED_LINES)),
         exclude=tuple(data.get("exclude", [])),
         disable=disable,
+        enable=tuple(r for r in data.get("enable", []) if r in MODEL_RULES),
     )
 
 
@@ -471,7 +492,7 @@ def main(argv: list[str] | None = None) -> int:
     raw = args.diff.read_bytes() if args.diff else sys.stdin.buffer.read()
     try:
         settings = load_settings(args.config)
-    except (ValueError, tomllib.TOMLDecodeError) as exc:
+    except ValueError as exc:
         print(f"review checks: {exc}", file=sys.stderr)
         return 2
     findings = review(raw.decode("utf-8", errors="replace"), settings)

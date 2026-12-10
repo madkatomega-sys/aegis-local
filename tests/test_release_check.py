@@ -2,6 +2,7 @@
 
 import argparse
 import importlib.util
+import json
 from pathlib import Path
 
 import pytest
@@ -272,3 +273,56 @@ def test_e11_without_the_models_fails_and_runs_nothing(rc, monkeypatch):
 
 def test_e11_is_a_release_step(rc):
     assert ("E11 writing grounding", rc.e11_writing) in rc.STEPS
+
+
+def run_e14(rc, monkeypatch, tmp_path, summary, code=0):
+    """E14 with the review eval replaced by a canned summary; returns the failures and the command."""
+    ran, failures = [], []
+
+    class Transcript:
+        def run(self, argv, timeout=None):
+            ran.append(argv)
+            return code, "[1/1] case on aegis-reviewer: 0 finding(s)\n" + json.dumps({"aegis-reviewer": summary})
+
+    class Check:
+        out = tmp_path
+
+        def transcript(self, *_):
+            return Transcript()
+
+        def fail(self, step, what):
+            failures.append(what)
+
+        def expect(self, step, c, what):
+            if c:
+                failures.append(what)
+
+    rc.e14_review(Check())
+    return failures, ran
+
+
+def e14_summary(**precision):
+    return {"runs": 25, "errors": 0, "rules": {name: {"precision": p} for name, p in precision.items()}}
+
+
+def test_e14_passes_when_every_default_rule_meets_the_floor(rc, monkeypatch, tmp_path):
+    import aegis_reviewer
+
+    rules = {name: 0.5 for name, rule in aegis_reviewer.load_rules().items() if rule.on}
+    failures, ran = run_e14(rc, monkeypatch, tmp_path, e14_summary(**rules))
+    assert failures == []
+    assert ran[0][1:3] == ["evals/review.py", "run"] and "--json" in ran[0]
+
+
+def test_e14_fails_on_a_default_rule_below_the_floor_or_a_missing_answer(rc, monkeypatch, tmp_path):
+    import aegis_reviewer
+
+    on = next(name for name, rule in aegis_reviewer.load_rules().items() if rule.on)
+    failures, _ = run_e14(rc, monkeypatch, tmp_path, {**e14_summary(**{on: 0.4}), "errors": 2})
+    assert failures == ["2 of 25 reviews got no answer", f"{on} is on by default at 40% precision, below 50%"]
+    failures, _ = run_e14(rc, monkeypatch, tmp_path, e14_summary(), code=1)
+    assert failures == ["the review eval"]
+
+
+def test_e14_is_a_release_step(rc):
+    assert ("E14 review eval", rc.e14_review) in rc.STEPS
