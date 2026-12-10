@@ -1294,6 +1294,9 @@ def show_goal(goal: dict[str, Any], log: bool = True) -> None:
             else f"{'passed' if last['ok'] else 'failed'} {time.strftime('%Y-%m-%d %H:%M', time.localtime(last['at']))}"
         )
         print(f"  [{'x' if task['done'] else ' '}] {task['id']}: {task['title']}  ({what}; {when})")
+    fired = goal.get("failure_checks") or {}
+    if any(fired.values()):
+        print("  failure checks fired: " + ", ".join(f"{mode} {n}" for mode, n in fired.items()))
     for brief in goal.get("open_briefs", []):
         taken = "taken" if brief["child"] else "not taken yet"
         print(f"  brief {brief['id']}: {brief['role']} on {brief['task']}, {brief['tool_calls']} tool calls, {taken}")

@@ -58,6 +58,7 @@ class SessionState:
     role: str = ""  # the OpenCode agent the chat runs as, from its signed tag
     brief: str = ""  # for a subagent of a lead on a goal: the brief it works to (A2)
     children: list[str] = field(default_factory=list)  # subagents started since the user's last message
+    scope: list[str] = field(default_factory=list, compare=False)  # its brief's files, set on each call
     chat_id: str = field(default="", compare=False)  # its chat's ID, while the guard holds it in memory
 
 

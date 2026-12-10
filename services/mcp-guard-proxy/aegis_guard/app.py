@@ -32,8 +32,8 @@ from aegis_guard import __version__, chat
 from aegis_guard.breaker import BreakerConfig, CycleBreaker
 from aegis_guard.canonical import call_digest, content_digest
 from aegis_guard.chatstore import ChatStore, SessionState
+from aegis_guard.goals import FAILURE_KEY, GoalError, GoalServer, GoalStore, in_scope, summary, written_paths
 from aegis_guard.goals import SOURCE as GOAL_NOTES
-from aegis_guard.goals import GoalError, GoalServer, GoalStore, summary
 from aegis_guard.ledger import Ledger
 from aegis_guard.policy import Action, Policy, SessionTaint, Trust
 from aegis_guard.quarantine import (
@@ -132,6 +132,10 @@ def _rpc_error(request_id: Any, code: int, message: str, status: int = 200) -> J
     return JSONResponse(
         {"jsonrpc": "2.0", "id": request_id, "error": {"code": code, "message": message}}, status_code=status
     )
+
+
+def _tool_text(result: dict[str, Any]) -> str:
+    return "\n".join(b.get("text", "") for b in result.get("content", []) if b.get("type") == "text")[:500]
 
 
 def _tool_error(text: str) -> dict[str, Any]:
@@ -250,7 +254,23 @@ async def _call_tool(
         if why:
             state.breaker.note_attempt()
             record("deny", rule=why[0], reason=why[1])
+            if why[0] in ("specification", "misalignment") and state.goal:
+                app.state.goals.failure(state.goal, why[0], state.chat_id, why[1])
             return _tool_error(f"[AEGIS] Denied: {why[1]}. Report back to the chat that started you instead.")
+        changes = policy.rule_for(name)
+        if state.brief and server == "code" and changes is not None and changes.mutating:
+            paths = written_paths(name, arguments)
+            outside = [p for p in paths or [] if not in_scope(p, state.scope)]
+            if paths is None or outside:
+                state.breaker.note_attempt()
+                what = ", ".join(outside) if outside else f"what {name} changes"
+                why = f"brief {state.brief} covers {', '.join(state.scope)}, not {what}"
+                record("deny", rule="misalignment", reason=why)
+                app.state.goals.failure(state.goal, "misalignment", state.chat_id, why)
+                return _tool_error(
+                    f"[AEGIS] Denied: {why}. Change only your brief's files; if another file needs a change, "
+                    "report it to the lead."
+                )
     if state.goal:
         why = app.state.goals.spend(state.goal)  # every call from a chat working on a goal counts
         if why:
@@ -337,6 +357,11 @@ async def _call_tool(
             result, state.goal, carries = await upstream.call(
                 tool, arguments, chat_key, state.goal, tainted, brief=state.brief if state.parent else ""
             )
+            failure = result.pop(FAILURE_KEY, None)
+            if failure:  # a failure check fired (A4): recorded under its group, not as an allowed call
+                state.breaker.record_result(digest, ok=False)
+                record("refuse", rule=failure, reason=_tool_text(result), ok=False)
+                return result
             if carries:
                 state.taint.mark(GOAL_NOTES)  # notes from a chat that had read untrusted content
         else:
@@ -433,11 +458,12 @@ def _place_in_tree(app: FastAPI, state: SessionState, above: Sequence[SessionSta
         if brief is None:
             if state.brief:
                 return "brief", f"brief {state.brief} is closed: its check passed, or the lead closed it"
-            return "brief", (
+            return "specification", (
                 f"the lead works on goal {state.goal}, so a {state.role or 'subagent'} needs a brief from it "
                 "(goal__brief) before it starts"
             )
         state.brief = brief["id"]
+        state.scope = list(brief["files"])
         config = state.breaker.config
         state.breaker.config = dataclasses.replace(
             config, max_tool_calls=min(config.max_tool_calls, brief["tool_calls"])

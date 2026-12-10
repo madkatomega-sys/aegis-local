@@ -8,6 +8,13 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- Failure checks on a goal (A4), after MAST's three groups. Specification: an incomplete brief, a
+  brief for a done task or from a subagent, and a subagent without a brief are refused. Misalignment:
+  two builders given overlapping files are refused, and so is a subagent's change outside its brief's
+  files or its check of another task. Verification: marking a task done any way but its check is
+  refused. Each refusal is in the ledger under its group, and the goal counts how often each fired
+  (`aegis.py goal status`).
+
 - Hierarchies on a goal (A2). The planner leads: it hands each step of a goal to a builder, verifier,
   researcher or reviewer subagent with a brief (`goal__brief`: role, task and its check, files, and
   a budget of tool calls no larger than the role's). The guard ties each subagent to a brief, gives it

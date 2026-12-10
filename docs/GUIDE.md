@@ -431,7 +431,16 @@ The guard holds the brief, not the subagent's prompt:
 - at most four briefs are open at once. A brief closes when its task's check passes, or when the
   lead closes it with `goal__close_brief`.
 
-`aegis.py goal status` shows the open briefs. Changes still wait for your approval wherever the
+`aegis.py goal status` shows the open briefs.
+
+The guard also checks for the three ways multi-agent work commonly fails (the MAST groups), refuses
+the call, and counts each time one fires on the goal (`aegis.py goal status` shows the counts):
+- **Specification:** a brief without files or a budget, a brief for a task already done, a brief from
+  a subagent, or a subagent with no brief.
+- **Misalignment:** a second writing subagent (a builder) given files that overlap an open writing
+  brief, a subagent changing a file outside its brief's files (or a change whose files can't be
+  told, such as resetting the workspace), or a subagent checking a task that isn't its brief's.
+- **Verification:** any attempt to mark a task done other than its check passing. Changes still wait for your approval wherever the
 policy says so, and a researcher's lookup taints the whole tree, so after one the builders' changes
 wait for you too.
 
