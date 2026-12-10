@@ -275,13 +275,18 @@ def test_e11_is_a_release_step(rc):
     assert ("E11 writing grounding", rc.e11_writing) in rc.STEPS
 
 
-def run_e14(rc, monkeypatch, tmp_path, summary, code=0):
-    """E14 with the review eval replaced by a canned summary; returns the failures and the command."""
+INTENT_OK = {"runs": 7, "errors": 0, "unmet_seeded": 3, "unmet_found": 2, "unrelated_seeded": 3, "unrelated_found": 3}
+
+
+def run_e14(rc, monkeypatch, tmp_path, summary, code=0, intent=INTENT_OK):
+    """E14 with the two evals replaced by canned summaries; returns the failures and the commands."""
     ran, failures = [], []
 
     class Transcript:
         def run(self, argv, timeout=None):
             ran.append(argv)
+            if argv[1] == "evals/intent.py":
+                return 0, json.dumps({"aegis-review-intent": intent})
             return code, "[1/1] case on aegis-reviewer: 0 finding(s)\n" + json.dumps({"aegis-reviewer": summary})
 
     class Check:
@@ -312,6 +317,16 @@ def test_e14_passes_when_every_default_rule_meets_the_floor(rc, monkeypatch, tmp
     failures, ran = run_e14(rc, monkeypatch, tmp_path, e14_summary(**rules))
     assert failures == []
     assert ran[0][1:3] == ["evals/review.py", "run"] and "--json" in ran[0]
+    assert ran[1][1:3] == ["evals/intent.py", "run"] and "--json" in ran[1]
+
+
+def test_e14_fails_when_the_task_check_misses_what_was_seeded(rc, monkeypatch, tmp_path):
+    import aegis_reviewer
+
+    rules = {name: 0.5 for name, rule in aegis_reviewer.load_rules().items() if rule.on}
+    missed = {**INTENT_OK, "errors": 1, "unrelated_found": 0}
+    failures, _ = run_e14(rc, monkeypatch, tmp_path, e14_summary(**rules), intent=missed)
+    assert failures == ["1 of 7 task checks got no answer", "the task check found no seeded unrelated change"]
 
 
 def test_e14_fails_on_a_default_rule_below_the_floor_or_a_missing_answer(rc, monkeypatch, tmp_path):

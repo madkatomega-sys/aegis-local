@@ -379,6 +379,18 @@ excluded. Which reviewer rules are on by default, and how often each is right, i
 [`config/review.toml`](../config/review.toml), measured by `evals/review.py`. The agents can run the
 checks with `code__review_checks`, and the planner can hand a change to the `reviewer` subagent.
 
+**The change against its task.** With `--task`, the reviewer also reads what the change was for: a
+Markdown file, such as an issue's text, whose acceptance criteria are listed under a heading like
+`## Acceptance criteria` or `Done when:`, or as checkboxes. Its answer opens with what changed, what
+to read first, and which criteria each file serves; then it says whether each criterion is met, and
+lists changed lines no criterion needs. Code holds the answer to the diff and the task: a criterion it
+skips is "unclear", and a file it says serves none is reported as unrelated. This part never fails
+the review; it tells you where to look.
+
+```bash
+python aegis.py review --repo ../my-project --base main --task issue-42.md
+```
+
 **Review loops stop.** A fix-and-review loop could run all night, so each change gets three reviews.
 `aegis.py review` counts them per repository and branch (or for the sandbox), outside the repository;
 the fourth runs the checks but not the model, and exits with code 3: the change and its open

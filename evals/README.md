@@ -124,6 +124,17 @@ suite's reference fixes are added as clean cases. Every rule is measured, on by 
 `config/review.toml` records the numbers that set each default
 ([the run](../docs/validation/review-eval-2026-12-10-windows11-rtx4070/README.md)).
 
+`evals/intent.py` measures the task check (`aegis.py review --task`) the same way. Each case in
+`evals/review-cases/intent` is a task with acceptance criteria and a change to the same base project:
+`unmet` lists the criteria the change doesn't meet, and each `[[unrelated]]` is a change no criterion
+needs, located by its code. It reports, per model, how many seeded unmet criteria and unrelated
+changes were found (recall), how many of each call were right (precision), and how often a clean case
+got a false alarm ([the run](../docs/validation/intent-eval-2026-12-10-windows11-rtx4070/README.md)).
+
+```bash
+python evals/intent.py run --runs 3
+```
+
 ## What a results folder holds
 
 `evals/results/` is ignored by Git. Copy a run you want to keep into `docs/validation/`.

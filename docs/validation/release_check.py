@@ -18,7 +18,7 @@ Each step writes a transcript to `--out` (by default `.aegis/release-check/<vers
 | E8 | The browser interface behind the origin proxy (`web_check.py`) |
 | E10 | Live: the web reader's isolation, control text through the router, and two long essay chats |
 | E11 | The writing auditor's search by meaning and citation check, offline in its image, against 0.5's numbers |
-| E14 | The review eval: every reviewer rule on by default meets its precision floor (`evals/review.py`) |
+| E14 | The review evals: each default rule meets its floor; the task check finds what was seeded |
 | E12 | The Lean worker's proofs, offline in its image under its memory limit; Mathlib if it was fetched |
 | E13 | Tier 1 on vLLM: the stack on `--vllm-profile`, then `vllm_check.py`; then back to `--profile` |
 | E9 | The model helper, from a separate checkout, downloading nothing (`model_check.py`) |
@@ -598,7 +598,8 @@ def e11_writing(check: Check) -> None:
 
 def e14_review(check: Check) -> None:
     """The reviewer (R2) through the router, on the review eval's cases (R3): each rule that is on by
-    default must meet the precision floor in config/review.toml, or be turned off there."""
+    default must meet the precision floor in config/review.toml, or be turned off there. Then the task
+    check (R4) on its cases: it must find a seeded unmet criterion and a seeded unrelated change."""
     import aegis_reviewer
 
     t = check.transcript("E14-review", "E14: the review eval, each default rule against its precision floor")
@@ -615,6 +616,20 @@ def e14_review(check: Check) -> None:
         precision = summary["rules"].get(name, {}).get("precision")
         if rule.on and precision is not None and precision < floor:
             check.fail("E14", f"{name} is on by default at {precision:.0%} precision, below {floor:.0%}")
+
+    import aegis_intent
+
+    code, text = t.run([PY, "evals/intent.py", "run", "--runs", "1", "--out", str(out / "intent"), "--json"],
+                       timeout=1800)  # fmt: skip
+    if code != 0:
+        check.expect("E14", code, "the task-check eval")
+        return
+    intent = json.loads(text[text.index("{") : text.rindex("}") + 1])[aegis_intent.INTENT]
+    if intent["errors"]:
+        check.fail("E14", f"{intent['errors']} of {intent['runs']} task checks got no answer")
+    for kind, what in (("unmet", "unmet criterion"), ("unrelated", "unrelated change")):
+        if intent[f"{kind}_seeded"] and not intent[f"{kind}_found"]:
+            check.fail("E14", f"the task check found no seeded {what}")
 
 
 def e13_vllm(check: Check) -> None:

@@ -75,6 +75,7 @@ def test_models_lists_aliases(router):
         "aegis-reviewer",
         "aegis-reviewer-fast",
         "aegis-review-test",
+        "aegis-review-intent",
     }
 
 

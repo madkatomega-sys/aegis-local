@@ -1405,10 +1405,17 @@ def confirm_in_sandbox(
 
 
 def cmd_review(args: argparse.Namespace) -> int:
-    """Review before a pull request: the deterministic checks, then the reviewer model. On a local
-    repository's changes with --repo, otherwise on the sandbox's."""
+    """Review before a pull request: the deterministic checks, then the reviewer model, and with --task
+    the change against its task. On a local repository's changes with --repo, otherwise on the sandbox's."""
+    import aegis_intent as ai
     import aegis_reviewer as rv
 
+    task = None
+    if args.task:
+        try:
+            task = ai.parse_task(Path(args.task).read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            die(f"--task {args.task}: {exc}")
     checks = rv.worker_module("review")
     cfg = settings()
     env = read_env_file(TOKENS)
@@ -1437,6 +1444,7 @@ def cmd_review(args: argparse.Namespace) -> int:
     blocked = any(f.severity == "block" for f in findings)
 
     review = None
+    intent = None
     skipped = ""
     limit = rv.max_rounds() if args.max_rounds is None else max(0, args.max_rounds)
     counted = not args.checks_only and bool(bundle["diff"].strip())
@@ -1456,6 +1464,7 @@ def cmd_review(args: argparse.Namespace) -> int:
             ": split the change first" if any(f.rule == "diff-size" for f in findings) else ""
         )
     else:
+        intent = ai.check(task, bundle) if task else None
         model_rules = rv.load_rules()
         active = rv.active_rules(model_rules, rules.enable, rules.disable)
         review = rv.run_review(bundle, active, model_rules, model=args.model)
@@ -1476,12 +1485,15 @@ def cmd_review(args: argparse.Namespace) -> int:
         out = {
             "checks": [vars(f) for f in findings],
             "reviewer": rv.as_json(review) if review else skipped,
+            "task": ai.as_json(intent) if intent else (skipped if task else None),
             "round": round_no,
             "max_rounds": limit,
         }
         print(json.dumps(out, indent=2))
     else:
         print(checks.report(findings))
+        if task:
+            print(ai.report(intent) if intent else f"task check: {skipped}")
         print(rv.report(review) if review else f"reviewer: {skipped}")
         if review is not None and review.followups:
             print(f"follow-ups kept in {REVIEW_FOLLOWUPS}")
@@ -1693,6 +1705,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--checks-only", action="store_true", help="only the deterministic checks, no model")
     p.add_argument("--no-tests", action="store_true", help="don't write and run tests for the reviewer's claims")
     p.add_argument("--model", default="aegis-reviewer", help="the router alias the reviewer uses")
+    p.add_argument(
+        "--task", help="a Markdown file with the change's task and acceptance criteria, to check the change against"
+    )
     p.add_argument("--new-loop", action="store_true", help="start this change's count of review rounds afresh")
     p.add_argument(
         "--max-rounds", type=int, help="reviews of one change before it goes to a person (config/review.toml: 3)"
