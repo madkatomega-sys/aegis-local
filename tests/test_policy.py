@@ -449,3 +449,11 @@ def test_a_ledger_without_the_carrying_column_is_migrated(tmp_path):
     ledger = Ledger(tmp_path / "ledger.sqlite")
     assert [p.carrying for p in ledger.pending()] == [{}]
     ledger.close()
+
+
+def test_review_checks_are_capped_at_three_rounds_and_a_bad_cap_is_refused(policy):
+    assert policy.rule_for("code__review_checks").max_per_turn == 3
+    assert policy.rule_for("code__read_file").max_per_turn == 0
+    for bad in (-1, "3", True, 1.5):
+        with pytest.raises(ValueError, match="max_per_turn"):
+            Policy.from_dict({"tools": [{"match": "x__y", "max_per_turn": bad}]})

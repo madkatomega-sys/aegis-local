@@ -99,6 +99,7 @@ def dump(state: SessionState, prints: dict[str, Any] | None = None) -> dict[str,
             "attempts": breaker.attempts,
             "consecutive_failures": breaker.consecutive_failures,
             "progress_digests": sorted(breaker.progress_digests),
+            "rounds": dict(sorted(breaker.rounds.items())),
             "recent": [{"tool": r.tool, "digest": r.digest, "ok": r.ok} for r in breaker.history[keep_from:]],
             "tripped": None
             if tripped is None
@@ -141,6 +142,9 @@ def load(data: Any, config: BreakerConfig) -> SessionState:
             digest=_text(d["digest"], "digest"),
             stops_chat=_flag(d["stops_chat"], "stops_chat"),
         )
+    rounds = b.get("rounds", {})  # absent in states saved before the cap existed
+    if not isinstance(rounds, dict):
+        raise ValueError("rounds must be a mapping")
     breaker = CycleBreaker(
         config=config,
         history=recent,
@@ -148,6 +152,7 @@ def load(data: Any, config: BreakerConfig) -> SessionState:
         consecutive_failures=_count(b["consecutive_failures"], "consecutive_failures"),
         tripped=tripped,
         progress_digests=set(_strings(b["progress_digests"], "progress_digests")),
+        rounds={_text(k, "rounds") or "": _count(v, "rounds") for k, v in rounds.items()},
     )
     return SessionState(breaker=breaker, taint=taint, turn=_text(data["turn"], "turn"))
 

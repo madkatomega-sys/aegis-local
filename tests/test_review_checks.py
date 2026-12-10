@@ -225,9 +225,10 @@ def test_the_worker_offers_the_checks_as_a_read_only_tool(code_worker_tools, rep
     import yaml
 
     assert "review_checks" in code_worker_tools
-    # No rule of its own: the code__* catch-all, which is read-only, covers it.
+    # A rule of its own for the round cap (R6), read-only like the code__* catch-all.
     policy = yaml.safe_load((repo_root / "config" / "policy.yaml").read_text(encoding="utf-8"))
-    assert not any(r["match"] == "code__review_checks" for r in policy["tools"])
+    (rule,) = [r for r in policy["tools"] if r["match"] == "code__review_checks"]
+    assert rule == {"match": "code__review_checks", "mutating": False, "private": True, "max_per_turn": 3}
     dockerfile = (repo_root / "services" / "sandboxes" / "code-worker" / "Dockerfile").read_text(encoding="utf-8")
     assert "review.py" in dockerfile
 

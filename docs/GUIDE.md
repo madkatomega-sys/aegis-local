@@ -379,6 +379,17 @@ excluded. Which reviewer rules are on by default, and how often each is right, i
 [`config/review.toml`](../config/review.toml), measured by `evals/review.py`. The agents can run the
 checks with `code__review_checks`, and the planner can hand a change to the `reviewer` subagent.
 
+**Review loops stop.** A fix-and-review loop could run all night, so each change gets three reviews.
+`aegis.py review` counts them per repository and branch (or for the sandbox), outside the repository;
+the fourth runs the checks but not the model, and exits with code 3: the change and its open
+findings go to a person. `--new-loop` starts the count afresh, and `max_rounds` in
+`config/review.toml` (or `--max-rounds`) changes the limit. In a chat, the guard allows
+`code__review_checks` three times per message you send (`max_per_turn` in `config/policy.yaml`).
+
+Low-severity findings are follow-ups: worth doing, but not in this change. They are listed apart, don't
+fail the review, and are kept in `.aegis/review/followups.md`, once each. A low finding a test
+confirmed stays a finding.
+
 **If something is held for approval.** When a chat has read untrusted content (GitHub, if you've
 enabled it), the guard holds its next change and the agent tells you. Decide from a terminal:
 

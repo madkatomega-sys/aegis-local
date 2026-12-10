@@ -257,12 +257,21 @@ async def _call_tool(
         )
 
     # Past the hold check, a held call is one the user approved.
-    gate = state.breaker.check(name, arguments, approved=verdict.action is Action.HOLD)
+    rule = policy.rule_for(name)
+    cap = (rule.match, rule.max_per_turn) if rule is not None and rule.max_per_turn else None
+    gate = state.breaker.check(name, arguments, approved=verdict.action is Action.HOLD, cap=cap)
     if not gate.allowed and gate.stops_chat:
         record("trip", rule=gate.rule, reason=gate.reason)
         return _tool_error(
             f"[AEGIS] Paused ({gate.rule}): {gate.reason}. Tool calls in this chat are paused until the user's "
             "next message. Summarize what you tried and what failed, and ask the user how to proceed."
+        )
+    if not gate.allowed and gate.rule == "rounds":
+        record("refuse", rule=gate.rule, reason=gate.reason)
+        return _tool_error(
+            f"[AEGIS] Refused (rounds): {gate.reason}. This loop has had its rounds: stop fixing, and give "
+            "the user the findings still open, with what you changed for each one so far. They decide what "
+            "happens next, and their next message starts the count afresh."
         )
     if not gate.allowed:
         record("refuse", rule=gate.rule, reason=gate.reason)
@@ -273,7 +282,6 @@ async def _call_tool(
         )
 
     # Marked before the call, so a second call sent while this one runs is already judged by it.
-    rule = policy.rule_for(name)
     state.taint.private |= rule is not None and rule.private
     state.taint.isolated |= rule is not None and rule.isolates
     save()  # so the marks hold even if the guard stops while the call runs

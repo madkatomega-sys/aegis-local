@@ -251,3 +251,16 @@ def test_embeddings_catch_a_reworded_loop_that_difflib_misses(name):
 
 def test_embeddings_leave_different_requests_alone():
     assert run_chain("different", 0).allowed
+
+
+def test_a_capped_tool_is_refused_past_its_rounds_whatever_its_arguments():
+    breaker = CycleBreaker(BreakerConfig())
+    cap = ("code__review_checks", 2)
+    for n in range(2):
+        assert breaker.check("code__review_checks", {"n": n}, cap=cap).allowed
+        breaker.record_result(call_digest("code__review_checks", {"n": n}), ok=True)
+    third = breaker.check("code__review_checks", {"n": 9}, cap=cap)
+    assert not third.allowed and third.rule == "rounds" and not third.stops_chat
+    assert breaker.check("code__read_file", {"path": "a"}).allowed  # only the capped tool is refused
+    breaker.new_turn()
+    assert breaker.check("code__review_checks", {"n": 9}, cap=cap).allowed

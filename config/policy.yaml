@@ -58,6 +58,7 @@ sessions:
 # private  : the tool returns your own data (code, notes, repositories)
 # outbound : the tool's arguments leave this machine, so they could carry that data out
 # isolates : once this tool is used, private tools in the session wait for approval
+# max_per_turn: calls allowed since the user's last message, however the arguments change (0: no cap)
 tools:
   # Math and physics: pure computation, no side effects.
   - match: "math__*"
@@ -85,6 +86,12 @@ tools:
   - match: "code__run_check"
     mutating: true                    # runs code from the workspace
     private: true
+  # Each call is one round of review. A fix-and-review loop gets three per user message, then has to
+  # hand the open findings to the user rather than run all night (see breaker.py).
+  - match: "code__review_checks"
+    mutating: false
+    private: true
+    max_per_turn: 3
   - match: "code__*"
     mutating: false
     private: true
