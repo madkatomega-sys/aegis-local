@@ -31,6 +31,8 @@ from aegis_guard import __version__, chat
 from aegis_guard.breaker import BreakerConfig, CycleBreaker
 from aegis_guard.canonical import call_digest, content_digest
 from aegis_guard.chatstore import ChatStore, SessionState
+from aegis_guard.goals import SOURCE as GOAL_NOTES
+from aegis_guard.goals import GoalError, GoalServer, GoalStore, summary
 from aegis_guard.ledger import Ledger
 from aegis_guard.policy import Action, Policy, SessionTaint, Trust
 from aegis_guard.quarantine import (
@@ -91,6 +93,9 @@ async def lifespan(app: FastAPI):
     app.state.ledger.expire(note="the guard restarted, and the chat that asked is gone", before=time.time())
     app.state.http = httpx.AsyncClient(timeout=httpx.Timeout(connect=5.0, read=300.0, write=30.0, pool=5.0))
     app.state.upstreams = {spec.name: UpstreamClient(spec, app.state.http) for spec in ServerSpec.load_all(raw_servers)}
+    app.state.goals = GoalStore(os.environ.get("AEGIS_GOALS", "/data/goals.sqlite"))
+    goal_spec = ServerSpec(name="goal", url="internal", trust=Trust.TRUSTED)
+    app.state.upstreams["goal"] = GoalServer(goal_spec, app.state.goals, app.state.upstreams)
     app.state.sessions: dict[str, SessionState] = {}
     keep_days = _keep_days(raw_policy)
     chats_path = os.environ.get("AEGIS_CHATS", "/data/chats.sqlite")
@@ -99,6 +104,7 @@ async def lifespan(app: FastAPI):
     yield
     await app.state.http.aclose()
     app.state.ledger.close()
+    app.state.goals.close()
     if app.state.chats is not None:
         app.state.chats.close()
 
@@ -225,6 +231,15 @@ async def _call_tool(
         state.breaker.note_attempt()
         record("deny", reason="unknown tool")
         return _tool_error(f"[AEGIS] Unknown tool: {name}")
+    if state.goal:
+        why = app.state.goals.spend(state.goal)  # every call from a chat working on a goal counts
+        if why:
+            state.breaker.note_attempt()
+            record("refuse", rule="goal_budget", reason=why)
+            return _tool_error(
+                f"[AEGIS] Refused (goal budget): {why}. Stop here: tell the user what is done and what is left. "
+                f"They can add to the budget with `python aegis.py goal extend {state.goal}`."
+            )
 
     verdict = policy.decide(name, state.taint, arguments)
     if verdict.action is Action.DENY:
@@ -286,7 +301,14 @@ async def _call_tool(
     state.taint.isolated |= rule is not None and rule.isolates
     save()  # so the marks hold even if the guard stops while the call runs
     try:
-        result = await upstream.call_tool(tool, arguments)
+        if isinstance(upstream, GoalServer):
+            chat_key = session_id.partition(":")[2] or session_id
+            tainted = state.taint.tainted
+            result, state.goal, carries = await upstream.call(tool, arguments, chat_key, state.goal, tainted)
+            if carries:
+                state.taint.mark(GOAL_NOTES)  # notes from a chat that had read untrusted content
+        else:
+            result = await upstream.call_tool(tool, arguments)
     except UpstreamError as exc:
         state.breaker.record_result(digest, ok=False)
         if upstream.spec.trust is Trust.UNTRUSTED:
@@ -365,7 +387,8 @@ async def mcp_post(request: Request) -> Response:
                 "capabilities": {"tools": {"listChanged": False}},
                 "serverInfo": {"name": "aegis-guard", "version": __version__},
                 "instructions": (
-                    "Tools are prefixed by server (math__, lean__, code__, writing__, github__, web__). "
+                    "Tools are prefixed by server (math__, lean__, code__, writing__, github__, web__, goal__). "
+                    "When the user names a goal, call goal__read with its ID first. "
                     "Calls are recorded; repeated failing calls are refused; "
                     "some calls are held for the user's approval."
                 ),
@@ -457,6 +480,7 @@ async def status(request: Request) -> Response:
             "taint_sources": sorted(s.taint.sources),
             "read_private": s.taint.private,
             "isolated": s.taint.isolated,
+            "goal": s.goal or None,
             "tripped": None
             if s.breaker.tripped is None
             else {"rule": s.breaker.tripped.rule, "reason": s.breaker.tripped.reason},
@@ -505,3 +529,48 @@ async def reset_session(request: Request, session_id: str) -> Response:
     if chat_id:
         _save_chat(request.app, chat_id, state)
     return JSONResponse({"id": session_id, "reset": True})
+
+
+@app.get("/admin/goals")
+async def list_goals(request: Request) -> Response:
+    if not _authorized(request, request.app.state.admin_token):
+        return JSONResponse({"error": "unauthorized"}, status_code=401)
+    store: GoalStore = request.app.state.goals
+    return JSONResponse({"goals": [summary(i, g, entries=0) for i in store.ids() if (g := store.get(i))]})
+
+
+@app.post("/admin/goals")
+async def create_goal(request: Request) -> Response:
+    """A goal from the user (`aegis.py goal new`). Only the admin token can write one: an agent can't."""
+    if not _authorized(request, request.app.state.admin_token):
+        return JSONResponse({"error": "unauthorized"}, status_code=401)
+    try:
+        goal_id = request.app.state.goals.create(await request.json())
+    except (GoalError, ValueError) as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    return JSONResponse(summary(goal_id, request.app.state.goals.get(goal_id)))
+
+
+@app.get("/admin/goals/{goal_id}")
+async def goal_status(request: Request, goal_id: str) -> Response:
+    if not _authorized(request, request.app.state.admin_token):
+        return JSONResponse({"error": "unauthorized"}, status_code=401)
+    goal = request.app.state.goals.get(goal_id)
+    if goal is None:
+        return JSONResponse({"error": f"no goal {goal_id}"}, status_code=404)
+    return JSONResponse(summary(goal_id, goal, entries=int(request.query_params.get("log", "20") or 20)))
+
+
+@app.post("/admin/goals/{goal_id}/extend")
+async def extend_goal(request: Request, goal_id: str) -> Response:
+    if not _authorized(request, request.app.state.admin_token):
+        return JSONResponse({"error": "unauthorized"}, status_code=401)
+    try:
+        body = await request.json()
+        if not isinstance(body, dict):
+            raise GoalError("send hours, tool_calls and rounds to add")
+        goal = request.app.state.goals.extend(goal_id, body.get("hours", 0), body.get("tool_calls", 0),
+                                              body.get("rounds", 0))  # fmt: skip
+    except (GoalError, ValueError) as exc:
+        return JSONResponse({"error": str(exc)}, status_code=404 if "no goal" in str(exc) else 400)
+    return JSONResponse(summary(goal_id, goal))

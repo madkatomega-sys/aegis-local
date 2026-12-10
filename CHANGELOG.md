@@ -8,6 +8,14 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- Goals that outlive a chat (A1): `aegis.py goal new FILE` writes a goal (an objective, tasks each with a
+  check, and a budget of hours, tool calls and rounds) into the guard's data, where it survives `down`,
+  `up` and new chats. Agents get three guard tools: `goal__read` (the goal, its tasks' last checks, the
+  budget left and the progress log), `goal__note` and `goal__check`, which runs a task's check (pytest on
+  a file, another `run_check`, or a Lean proof) in the workers and is the only way a task is marked
+  done. Every call from a chat working on a goal counts against its budget, and the guard stops those
+  chats when it is spent; `aegis.py goal status`, `list` and `extend` show and add to it. Notes from a
+  chat that had read untrusted content taint the chat that reads them.
 - The change against its task (R4): `aegis.py review --task FILE` reads a task's acceptance criteria
   (under a heading such as "Acceptance criteria" or "Done when", or its checkboxes), and tier 1,
   through the new `aegis-review-intent` alias and schema, says what changed, what to read first, which

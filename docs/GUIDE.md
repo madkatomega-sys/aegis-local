@@ -402,6 +402,26 @@ Low-severity findings are follow-ups: worth doing, but not in this change. They 
 fail the review, and are kept in `.aegis/review/followups.md`, once each. A low finding a test
 confirmed stays a finding.
 
+**Goals that outlive a chat.** For work longer than one chat, write a goal: an objective, tasks each
+with a check, and a budget ([an example](examples/goal.toml)). The guard keeps it in its own data, not
+in the workspace, so it survives `down`, `up` and every new chat, and nothing the agent edits changes
+it.
+
+```bash
+python aegis.py goal new docs/examples/goal.toml   # prints its ID, such as g-1a2b3c
+python aegis.py goal status g-1a2b3c                # tasks, their last checks, budget left, the log
+python aegis.py goal extend g-1a2b3c --hours 4      # or --tool-calls, --rounds
+python aegis.py goal list
+```
+
+Then ask in a new chat: "Work on goal g-1a2b3c." The agent reads it with `goal__read`, which shows the
+progress log earlier chats left, adds to the log with `goal__note`, and runs a task's check with
+`goal__check`. A task is done only when its check passes there; there is no other way to mark it,
+and a check that fails later reopens it. Each chat that reads the goal is a round, and every tool call
+it makes counts against the goal's budget; when the hours, calls or rounds are spent, the guard stops
+those chats until you extend it. A note written by a chat that had read untrusted content marks the
+chat that reads it as having read untrusted content too.
+
 **If something is held for approval.** When a chat has read untrusted content (GitHub, if you've
 enabled it), the guard holds its next change and the agent tells you. Decide from a terminal:
 

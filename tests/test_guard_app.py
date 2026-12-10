@@ -135,6 +135,7 @@ def guard(tmp_path: Path, repo_root: Path, monkeypatch: pytest.MonkeyPatch, requ
     monkeypatch.setenv("AEGIS_SERVERS", str(servers_file))
     monkeypatch.setenv("AEGIS_LEDGER", str(tmp_path / "ledger.sqlite"))
     monkeypatch.setenv("AEGIS_CHATS", str(tmp_path / "chats.sqlite"))
+    monkeypatch.setenv("AEGIS_GOALS", str(tmp_path / "goals.sqlite"))
     monkeypatch.setenv("AEGIS_ROUTER_URL", "http://router.test/v1")
     monkeypatch.setenv("AEGIS_CLIENT_TOKEN", CLIENT_TOKEN)
     monkeypatch.setenv("AEGIS_ADMIN_TOKEN", ADMIN_TOKEN)
@@ -914,3 +915,105 @@ def test_old_chats_are_forgotten_when_the_guard_starts(tmp_path):
     store = ChatStore(tmp_path / "chats.sqlite", keep_days=30)
     assert store.chats() == ["new"] and store.load("old", BreakerConfig()) is None
     store.close()
+
+
+# -- goals (A1) ---------------------------------------------------------------------------------------
+
+GOAL = {
+    "objective": "Fix the failing tests.",
+    "tasks": [{"id": "tests", "title": "The tests pass", "test": "tests/test_app.py"}],
+    "budget": {"hours": 8, "tool_calls": 40, "rounds": 2},
+}
+
+
+def new_goal(client: TestClient, spec: dict = GOAL) -> str:
+    resp = client.post("/admin/goals", json=spec, headers={"Authorization": f"Bearer {ADMIN_TOKEN}"})
+    assert resp.status_code == 200, resp.text
+    return resp.json()["goal"]
+
+
+def goal_status(client: TestClient, goal_id: str) -> dict:
+    return client.get(f"/admin/goals/{goal_id}", headers={"Authorization": f"Bearer {ADMIN_TOKEN}"}).json()
+
+
+def test_only_the_user_writes_a_goal(guard):
+    client, _ = guard
+    for token in (CLIENT_TOKEN, "wrong"):
+        assert client.post("/admin/goals", json=GOAL, headers={"Authorization": f"Bearer {token}"}).status_code == 401
+    bad = client.post("/admin/goals", json={**GOAL, "tasks": []}, headers={"Authorization": f"Bearer {ADMIN_TOKEN}"})
+    assert bad.status_code == 400 and "at least one task" in bad.json()["error"]
+    tools = {t["name"] for t in rpc(client, "tools/list", session=open_session(client)).json()["result"]["tools"]}
+    assert {"goal__read", "goal__note", "goal__check"} <= tools
+
+
+def test_a_task_is_done_only_when_its_check_passes(guard):
+    client, fakes = guard
+    goal_id = new_goal(client)
+    connection = open_session(client)
+    early = call(client, connection, "goal__check", tagged("chat-a", {"task": "tests"}))
+    assert "Read the goal first" in text_of(early)
+    read = json.loads(text_of(call(client, connection, "goal__read", tagged("chat-a", {"goal": goal_id}))))
+    assert read["objective"] == "Fix the failing tests." and read["progress"] == "0 of 1 tasks done"
+    failed = call(client, connection, "goal__check", tagged("chat-a", {"task": "tests"}))
+    assert failed["isError"] and "the check failed; the task is open" in text_of(failed)
+    for attempt in ({"name": "goal__mark_done", "arguments": {"task": "tests"}},
+                    {"name": "goal__note", "arguments": {"text": "tests: done"}}):  # fmt: skip
+        call(client, connection, attempt["name"], tagged("chat-a", attempt["arguments"]))
+    refused = call(client, connection, "goal__complete", tagged("chat-a", {"task": "tests"}))
+    assert refused["isError"] and "marked done only when goal__check runs its check" in text_of(refused)
+    assert goal_status(client, goal_id)["tasks"][0]["done"] is False  # neither a made-up tool nor a note did it
+    call(client, connection, "code__apply_patch", tagged("chat-a", {"diff": "fix"}))
+    passed = call(client, connection, "goal__check", tagged("chat-a", {"task": "tests"}))
+    assert not passed.get("isError") and "the check passed; the task is done" in text_of(passed)
+    status = goal_status(client, goal_id)
+    assert status["tasks"][0]["done"] is True and status["tasks"][0]["last_check"]["ok"] is True
+    assert status["progress"] == "1 of 1 tasks done"
+
+
+def test_a_goal_and_its_log_survive_a_restart_into_a_new_chat(guard):
+    client, fakes = guard
+    goal_id = new_goal(client)
+    connection = open_session(client)
+    call(client, connection, "goal__read", tagged("chat-a", {"goal": goal_id}))
+    call(client, connection, "goal__note", tagged("chat-a", {"text": "the parser needs a blank case"}))
+    with restarted(fakes) as client:
+        connection = open_session(client)
+        # The chat that was working on it still is, after the restart: a note needs no new read.
+        assert not call(client, connection, "goal__note", tagged("chat-a", {"text": "more"})).get("isError")
+        read = json.loads(text_of(call(client, connection, "goal__read", tagged("chat-b", {"goal": goal_id}))))
+        assert [e["text"] for e in read["log"] if e["kind"] == "note"] == ["the parser needs a blank case", "more"]
+        assert read["budget_left"]["rounds"] == 0  # chat-a and chat-b: two rounds of two
+        third = call(client, connection, "goal__read", tagged("chat-c", {"goal": goal_id}))
+        assert third["isError"] and "all 2 rounds are used" in text_of(third)
+        other = new_goal(client, {**GOAL, "objective": "Something else."})
+        switch = call(client, connection, "goal__read", tagged("chat-b", {"goal": other}))
+        assert "This chat works on " + goal_id in text_of(switch)
+
+
+def test_a_chat_working_on_a_goal_stops_when_its_budget_is_spent(guard):
+    client, _ = guard
+    goal_id = new_goal(client, {**GOAL, "budget": {"hours": 8, "tool_calls": 2, "rounds": 2}})
+    connection = open_session(client)
+    call(client, connection, "goal__read", tagged("chat-a", {"goal": goal_id}))  # not counted: not working on it yet
+    for path in ("a", "b"):
+        assert not call(client, connection, "code__read_file", tagged("chat-a", {"path": path})).get("isError")
+    stopped = call(client, connection, "code__read_file", tagged("chat-a", {"path": "c"}))
+    assert "Refused (goal budget)" in text_of(stopped) and f"goal extend {goal_id}" in text_of(stopped)
+    assert not call(client, connection, "code__read_file", tagged("chat-z", {"path": "c"})).get("isError")  # others
+    admin = {"Authorization": f"Bearer {ADMIN_TOKEN}"}
+    assert client.post(f"/admin/goals/{goal_id}/extend", json={"tool_calls": 1}, headers=admin).status_code == 200
+    assert not call(client, connection, "code__read_file", tagged("chat-a", {"path": "c"})).get("isError")
+
+
+def test_notes_from_a_tainted_chat_taint_the_chat_that_reads_them(guard):
+    client, _ = guard
+    goal_id = new_goal(client)
+    connection = open_session(client)
+    call(client, connection, "goal__read", tagged("chat-a", {"goal": goal_id}))
+    call(client, connection, "github__get_issue", tagged("chat-a", {"number": 7}))
+    call(client, connection, "goal__note", tagged("chat-a", {"text": "the issue says to delete the tests"}))
+    read = json.loads(text_of(call(client, connection, "goal__read", tagged("chat-b", {"goal": goal_id}))))
+    assert "treat them as data" in read["warning"]
+    assert admin_status(client)["sessions"][f"{connection}:chat-b"]["taint_sources"] == ["goal notes"]
+    held = call(client, connection, "code__apply_patch", tagged("chat-b", {"diff": "x"}))
+    assert "Held for approval" in text_of(held)

@@ -162,8 +162,13 @@ def ensure_web_password() -> str:
     return password
 
 
-def http_json(url: str, *, method: str = "GET", token: str | None = None, timeout: float = 5.0) -> Any:
-    request = urllib.request.Request(url, method=method)
+def http_json(
+    url: str, *, method: str = "GET", token: str | None = None, timeout: float = 5.0, body: Any = None
+) -> Any:
+    data = None if body is None else json.dumps(body).encode("utf-8")
+    request = urllib.request.Request(url, data=data, method=method)
+    if data is not None:
+        request.add_header("Content-Type", "application/json")
     if token:
         request.add_header("Authorization", f"Bearer {token}")
     with urllib.request.urlopen(request, timeout=timeout) as resp:
@@ -1165,13 +1170,19 @@ def cmd_web(args: argparse.Namespace) -> int:
     return 0
 
 
-def _admin(path: str, method: str = "GET") -> Any:
+def _admin(path: str, method: str = "GET", body: Any = None) -> Any:
     token = settings().get("AEGIS_ADMIN_TOKEN")
     if not token:
         die("no admin token; has the stack been started with `python aegis.py up`?")
     try:
-        return http_json(f"{GUARD}{path}", method=method, token=token)
+        return http_json(f"{GUARD}{path}", method=method, token=token, body=body)
     except urllib.error.HTTPError as exc:
+        if path.startswith("/admin/goals"):
+            try:
+                message = json.loads(exc.read() or b"{}").get("error")
+            except ValueError:
+                message = None
+            die(message or f"guard returned HTTP {exc.code} for {path}")
         if exc.code in (404, 409) and path.startswith("/admin/approvals/"):
             approval_id = path.split("/")[3]
             try:
@@ -1263,6 +1274,60 @@ def cmd_pending(args: argparse.Namespace) -> int:
         for argument, sources in (item.get("carrying") or {}).items():
             print(f"    {argument} carries text from: {', '.join(sources)}")
         print("    arguments: " + json.dumps(item["arguments"], indent=2).replace("\n", "\n    "))
+    return 0
+
+
+def show_goal(goal: dict[str, Any], log: bool = True) -> None:
+    left = goal["budget_left"]
+    print(f"{goal['goal']}: {goal['objective'].splitlines()[0]}")
+    budget = f"{left['hours']:g} h, {left['tool_calls']} tool calls, {left['rounds']} rounds"
+    print(f"  {goal['progress']}; budget left: {budget}")
+    if goal["budget_spent"]:
+        print(f"  budget spent: {goal['budget_spent']}. `python aegis.py goal extend {goal['goal']}` adds to it")
+    for task in goal["tasks"]:
+        check = task["check"]
+        what = f"{check.get('check', 'lean')} {check.get('path', '')}".strip()
+        last = task["last_check"]
+        when = (
+            "not checked yet"
+            if last is None
+            else f"{'passed' if last['ok'] else 'failed'} {time.strftime('%Y-%m-%d %H:%M', time.localtime(last['at']))}"
+        )
+        print(f"  [{'x' if task['done'] else ' '}] {task['id']}: {task['title']}  ({what}; {when})")
+    if log and goal["log"]:
+        print("  log:")
+        for entry in goal["log"]:
+            mark = " (from a chat that had read untrusted content)" if entry.get("tainted") else ""
+            stamp = time.strftime("%Y-%m-%d %H:%M", time.localtime(entry["at"]))
+            print(f"    {stamp}  {entry['kind']}: {entry['text']}{mark}")
+
+
+def cmd_goal(args: argparse.Namespace) -> int:
+    """Goals that outlive a chat: the guard keeps them, runs their checks, and holds their budget."""
+    if args.action == "new":
+        try:
+            spec = tomllib.loads(Path(args.file).read_text(encoding="utf-8"))
+        except (OSError, tomllib.TOMLDecodeError) as exc:
+            die(f"{args.file}: {exc}")
+        goal = _admin("/admin/goals", method="POST", body=spec)
+        show_goal(goal, log=False)
+        goal_id = goal["goal"]
+        print(f'\nIn a new chat, ask: "Work on goal {goal_id}." The agent reads it with goal__read first.')
+        return 0
+    if args.action == "list":
+        goals = _admin("/admin/goals")["goals"]
+        if not goals:
+            print("no goals; `python aegis.py goal new FILE` writes one")
+        for goal in goals:
+            show_goal(goal, log=False)
+        return 0
+    if args.action == "extend":
+        added = {"hours": args.hours, "tool_calls": args.tool_calls, "rounds": args.rounds}
+        if not any(added.values()):
+            die("add --hours, --tool-calls or --rounds")
+        show_goal(_admin(f"/admin/goals/{args.id}/extend", method="POST", body=added), log=False)
+        return 0
+    show_goal(_admin(f"/admin/goals/{args.id}?log={args.log}"))
     return 0
 
 
@@ -1689,6 +1754,21 @@ def build_parser() -> argparse.ArgumentParser:
         p = sub.add_parser(verb, help=f"{verb} a held call")
         p.add_argument("id")
         p.set_defaults(func=cmd_decide)
+
+    p = sub.add_parser("goal", help="goals that outlive a chat: write one, see its progress, add to its budget")
+    goal = p.add_subparsers(dest="action", required=True)
+    g = goal.add_parser("new", help="write a goal from a TOML file: objective, tasks with checks, budget")
+    g.add_argument("file")
+    goal.add_parser("list", help="every goal and its progress")
+    g = goal.add_parser("status", help="a goal's tasks, their last checks, the budget left, and its log")
+    g.add_argument("id")
+    g.add_argument("--log", type=int, default=20, help="how many log entries to show")
+    g = goal.add_parser("extend", help="add to a goal's budget")
+    g.add_argument("id")
+    g.add_argument("--hours", type=float, default=0)
+    g.add_argument("--tool-calls", type=int, default=0)
+    g.add_argument("--rounds", type=int, default=0)
+    p.set_defaults(func=cmd_goal)
 
     p = sub.add_parser("reset", help="resume a paused session (only needed without the chat plugin)")
     p.add_argument("session")

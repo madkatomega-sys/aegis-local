@@ -1,0 +1,28 @@
+# A goal for `python aegis.py goal new docs/examples/goal.toml`. The guard keeps it, outside the workspace.
+# Each task has exactly one check, run in the sandbox: `test` (pytest on a file), `run_check` (pytest,
+# ruff, mypy or compileall, with an optional `path`), or `proof` (a Lean file; needs the Lean worker).
+# A task is done only when goal__check runs its check and it passes.
+
+objective = """
+Parse the order form: quantities, discounts and coupon codes, each with tests.
+"""
+
+[budget]
+hours = 8          # from the first chat that reads the goal
+tool_calls = 400   # every call from the chats working on it
+rounds = 5         # chats that may work on it
+
+[[tasks]]
+id = "quantity"
+title = "Quantities parse, and a blank one means 1"
+test = "tests/test_quantity.py"
+
+[[tasks]]
+id = "discount"
+title = "Discounts typed as text apply"
+test = "tests/test_discount.py"
+
+[[tasks]]
+id = "lint"
+title = "The code is lint-clean"
+run_check = "ruff"
