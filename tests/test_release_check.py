@@ -207,3 +207,68 @@ def test_the_lean_probe_runs_under_the_workers_memory_limit(rc, monkeypatch):
     rc.e12_lean(Check())
     argv = ran[0]
     assert argv[argv.index("--memory") + 1] == compose["services"]["lean-worker"]["mem_limit"]
+
+
+def run_e11(rc, monkeypatch, outputs, installed=("embeddings", "nli")):
+    """E11 with the auditor's image replaced by canned outputs; returns the failures and the commands."""
+    monkeypatch.setattr(rc.aegis, "auditor_installed", lambda use: {"use": use} if use in installed else None)
+    ran = []
+
+    class Transcript:
+        def write(self, *_):
+            pass
+
+        def run(self, argv):
+            ran.append(argv)
+            return 0, outputs[len(ran) - 1]
+
+    failures = []
+
+    class Check:
+        def transcript(self, *_):
+            return Transcript()
+
+        def fail(self, step, what):
+            failures.append(what)
+
+        def expect(self, step, code, what):
+            if code:
+                failures.append(what)
+
+    rc.e11_writing(Check())
+    return failures, ran
+
+
+RETRIEVAL_OK = 'search table\n{"hit@1": 0.75, "recall@5": 0.975, "mrr": 0.84}\n[W:onnxruntime] telemetry'
+CITATIONS_OK = '72 citations\n{"threshold": 0.5, "supported_pass": 0.8857142857142857, "unsupported_flagged": 1.0}'
+
+
+def test_e11_passes_at_05s_numbers_and_runs_offline(rc, monkeypatch):
+    failures, ran = run_e11(rc, monkeypatch, [RETRIEVAL_OK, CITATIONS_OK])
+    assert failures == []
+    for argv in ran:  # the auditor's image, offline and read-only, with the models mounted read-only
+        assert argv[argv.index("--network") + 1] == "none" and "--read-only" in argv
+        assert any(a.endswith(":/models/embeddings:ro") for a in argv)
+        assert any(a.endswith(":/models/nli:ro") for a in argv)
+
+
+@pytest.mark.parametrize(
+    ("retrieval", "citations", "complaint"),
+    [
+        ('{"recall@5": 0.95}', CITATIONS_OK, "retrieval recall@5"),
+        (RETRIEVAL_OK, '{"supported_pass": 0.9, "unsupported_flagged": 0.97}', "an unsupported citation passed"),
+        (RETRIEVAL_OK, '{"supported_pass": 0.85, "unsupported_flagged": 1.0}', "supported citations passing"),
+    ],
+)
+def test_e11_fails_below_05s_numbers(rc, monkeypatch, retrieval, citations, complaint):
+    failures, _ = run_e11(rc, monkeypatch, [retrieval, citations])
+    assert len(failures) == 1 and failures[0].startswith(complaint)
+
+
+def test_e11_without_the_models_fails_and_runs_nothing(rc, monkeypatch):
+    failures, ran = run_e11(rc, monkeypatch, [], installed=("embeddings",))
+    assert ran == [] and len(failures) == 1 and "models auditor" in failures[0]
+
+
+def test_e11_is_a_release_step(rc):
+    assert ("E11 writing grounding", rc.e11_writing) in rc.STEPS

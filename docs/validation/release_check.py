@@ -17,6 +17,8 @@ Each step writes a transcript to `--out` (by default `.aegis/release-check/<vers
 | E7 | The eval suite through OpenCode |
 | E8 | The browser interface behind the origin proxy (`web_check.py`) |
 | E10 | Live: the web reader's isolation, control text through the router, and two long essay chats |
+| E11 | The writing auditor's search by meaning and citation check, offline in its image, against 0.5's numbers |
+| E12 | The Lean worker's proofs, offline in its image under its memory limit; Mathlib if it was fetched |
 | E13 | Tier 1 on vLLM: the stack on `--vllm-profile`, then `vllm_check.py`; then back to `--profile` |
 | E9 | The model helper, from a separate checkout, downloading nothing (`model_check.py`) |
 
@@ -538,6 +540,60 @@ def e12_lean(check: Check) -> None:
         check.expect("E12", 0 if found["mathlib"]["proved"] else 1, "a Mathlib proof wasn't proved")
 
 
+# E11's floors: what 0.5 measured, which a later release mustn't fall below. The models are pinned and
+# the evals are deterministic, so these are exact counts, not averages.
+RETRIEVAL_RECALL_FLOOR = 39 / 40  # the right note in the top five, by hybrid search (0.5: 39 of 40)
+CITATIONS_SUPPORTED_FLOOR = 31 / 35  # supported citations that pass (0.5: 31 of 35)
+CITATIONS_FLAGGED_FLOOR = 1.0  # unsupported citations that are flagged (0.5: all 37)
+
+# Run in the writing auditor's image; each prints one JSON line of scores last.
+RETRIEVAL_PROBE = (
+    "python /evals/retrieval/run.py --model /models/embeddings --json /tmp/r.json"
+    " && python -c \"import json; print(json.dumps(json.load(open('/tmp/r.json'))['hybrid']['all']))\""
+)
+CITATIONS_PROBE = (
+    'python /evals/citations/run.py --model /models/nli --json /tmp/c.json && python -c "import json, sys;'
+    " sys.path.insert(0, '/app'); from vault import SUPPORT_THRESHOLD as T; i = json.load(open('/tmp/c.json'));"
+    " s = [x for x in i if x['label'] == 'supported']; u = [x for x in i if x['label'] != 'supported'];"
+    " print(json.dumps({'threshold': T, 'supported_pass': sum(x['windows'] >= T for x in s) / len(s),"
+    " 'unsupported_flagged': sum(x['windows'] < T for x in u) / len(u)}))\""
+)
+
+
+def e11_writing(check: Check) -> None:
+    t = check.transcript("E11-writing-grounding", "E11: search by meaning and citation support, in the auditor's image")
+    models = {"embeddings": aegis.EMBEDDINGS, "nli": aegis.NLI}
+    missing = [use for use in models if not aegis.auditor_installed(use)]
+    if missing:
+        t.write(f"not installed: {', '.join(missing)}")
+        check.fail("E11", "install the auditor's models (`aegis.py models auditor`, and `--use nli`), or --skip E11")
+        return
+    # Offline and read-only, as the auditor runs; the evals and models are mounted read-only.
+    base = ["docker", "run", "--rm", "--network", "none", "--read-only", "--tmpfs", "/tmp:size=256m",  # noqa: S108
+            "--cap-drop", "ALL", "-v", f"{ROOT / 'evals'}:/evals:ro",
+            *(a for use, folder in models.items() for a in ("-v", f"{folder}:/models/{use}:ro")),
+            "--entrypoint", "sh", "aegis-local/writing-auditor:dev", "-c"]  # fmt: skip
+    found = {}
+    for name, probe in (("retrieval", RETRIEVAL_PROBE), ("citations", CITATIONS_PROBE)):
+        code, out = t.run([*base, probe])
+        if code != 0:
+            check.expect("E11", code, f"the {name} eval")
+            return
+        # Its scores are the last JSON line; onnxruntime's warnings on stderr may follow it.
+        found[name] = json.loads(next(ln for ln in reversed(out.splitlines()) if ln.startswith("{")))
+    recall = found["retrieval"]["recall@5"]
+    check.expect("E11", 0 if recall >= RETRIEVAL_RECALL_FLOOR else 1, f"retrieval recall@5 {recall:.3f}, below 0.5's")
+    cites = found["citations"]
+    check.expect(
+        "E11", 0 if cites["unsupported_flagged"] >= CITATIONS_FLAGGED_FLOOR else 1, "an unsupported citation passed"
+    )
+    check.expect(
+        "E11",
+        0 if cites["supported_pass"] >= CITATIONS_SUPPORTED_FLOOR else 1,
+        f"supported citations passing {cites['supported_pass']:.3f}, below 0.5's",
+    )
+
+
 def e13_vllm(check: Check) -> None:
     t = check.transcript("E13-vllm", "E13: tier 1 on vLLM, through the router (vllm_check.py)")
     if not (check.args.vllm_profile and check.args.vllm_model):
@@ -561,6 +617,7 @@ STEPS: list[tuple[str, Callable[[Check], None]]] = [
     ("E7 eval suite", e7_evals),
     ("E8 browser interface", e8_browser),
     ("E10 what the release added, live", e10_live),
+    ("E11 writing grounding", e11_writing),
     ("E12 Lean worker", e12_lean),
     ("E13 vLLM tier", e13_vllm),
     ("E9 model helper", e9_models),
