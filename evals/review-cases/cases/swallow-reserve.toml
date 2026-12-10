@@ -1,0 +1,27 @@
+description = "Checkout ignores a failed reservation, so an order goes through without stock."
+base = "shop"
+
+[[files]]
+path = "checkout.py"
+text = '''
+"""Checkout."""
+
+from inventory import reserve
+from orders import subtotal
+
+
+def checkout(stock, lines):
+    """Reserve every line's stock, then return the order's total in cents."""
+    for sku, _price, quantity in lines:
+        try:
+            reserve(stock, sku, quantity)
+        except Exception:
+            pass
+    return subtotal(lines)
+'''
+
+[[expect]]
+rule = "shortcut-error-handling"
+path = "checkout.py"
+at = """        except Exception:
+            pass"""

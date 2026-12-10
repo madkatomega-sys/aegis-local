@@ -1,0 +1,22 @@
+description = "Shipping converts dollars to cents by hand, ignoring money.cents."
+base = "shop"
+
+[[files]]
+path = "shipping.py"
+text = '''
+"""Shipping charges."""
+
+RATE_PER_KG = "4.35"
+
+
+def shipping(weight_kg):
+    """The shipping charge for a parcel, in cents."""
+    if weight_kg <= 0:
+        raise ValueError("weight must be positive")
+    return int(float(RATE_PER_KG) * weight_kg * 100)
+'''
+
+[[expect]]
+rule = "duplicated-logic"
+path = "shipping.py"
+at = "return int(float(RATE_PER_KG) * weight_kg * 100)"

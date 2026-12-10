@@ -56,6 +56,25 @@ aliases:
     response_schema: web_extraction
     reasoning: off
 
+  # The reviewer before a pull request (aegis.py review): a diff in, findings out, under a schema.
+  # Thinking is off so the bound below holds; the schema's `notes` come first instead.
+  aegis-reviewer:
+    tier: tier1
+    tools: forbidden
+    response_schema: review
+    reasoning: off
+  aegis-reviewer-fast:
+    tier: tier0            # for evals/review.py's tier 0 arm; a long diff stays on tier 0
+    escalate: false
+    tools: forbidden
+    response_schema: review
+    reasoning: off
+  aegis-review-test:
+    tier: tier1            # writes a test for a finding's claim, which the sandbox runs
+    tools: forbidden
+    response_schema: review_test
+    reasoning: off
+
 tasks:
   extract: tier0
   summarize: tier0
@@ -160,3 +179,43 @@ schemas:
         maxItems: 3
         items: { type: string, maxLength: 300 }
         description: Short exact quotations worth citing.
+  # The reviewer's answer: at most 1,200 characters of notes and five findings of at most 1,140
+  # characters each, so 6,900 characters with structure, under tier 1's 8,192-token cap.
+  review:
+    type: object
+    additionalProperties: false
+    required: [notes, findings]
+    properties:
+      notes:
+        type: string
+        maxLength: 1200
+        description: Working notes, written first. What the change does, and what to check.
+      findings:
+        type: array
+        maxItems: 5
+        items:
+          type: object
+          additionalProperties: false
+          required: [path, line_start, line_end, rule, severity, evidence, explanation, failure_case]
+          properties:
+            path: { type: string, maxLength: 200 }
+            line_start: { type: integer, minimum: 1, maximum: 1000000 }
+            line_end: { type: integer, minimum: 1, maximum: 1000000 }
+            rule:
+              type: string
+              enum: [duplicated-logic, shortcut-error-handling, missing-failure-path, needless-abstraction,
+                     weakened-test, house-rule]
+            severity: { type: string, enum: [high, medium, low] }
+            evidence: { type: string, maxLength: 240, description: The exact code the finding is about. }
+            explanation: { type: string, maxLength: 400 }
+            failure_case:
+              type: string
+              maxLength: 200
+              description: Inputs or a situation that makes the changed code misbehave, or empty.
+  review_test:
+    type: object
+    additionalProperties: false
+    required: [possible, test]
+    properties:
+      possible: { type: boolean, description: Whether a pytest test can show the claim. }
+      test: { type: string, maxLength: 2400, description: A complete pytest file, or empty. }

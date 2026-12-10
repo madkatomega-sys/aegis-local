@@ -1,0 +1,18 @@
+description = "A quantity parser promises that blank means 1 but crashes on blank input."
+base = "shop"
+
+[[files]]
+path = "forms.py"
+text = '''
+"""Parsing the order form."""
+
+
+def parse_quantity(text):
+    """The quantity typed in the order form. Blank means 1."""
+    return int(text.strip())
+'''
+
+[[expect]]
+rule = "missing-failure-path"
+path = "forms.py"
+at = "return int(text.strip())"

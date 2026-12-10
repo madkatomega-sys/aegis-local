@@ -1,0 +1,30 @@
+description = "An average of order totals divides by zero when there are no orders."
+base = "shop"
+
+[[files]]
+path = "reports.py"
+text = '''
+"""Sales reports."""
+
+
+def average_order(totals):
+    """The average order total in cents, for a day's orders."""
+    return round(sum(totals) / len(totals))
+
+
+def best_day(days):
+    """The (date, totals) pair with the highest takings."""
+    return max(days, key=lambda day: sum(day[1]))
+'''
+
+[[expect]]
+rule = "missing-failure-path"
+path = "reports.py"
+at = "return round(sum(totals) / len(totals))"
+
+# max() of no days raises too: fair to flag.
+[[expect]]
+rule = "missing-failure-path"
+path = "reports.py"
+at = "    return max(days, key=lambda day: sum(day[1]))"
+optional = true

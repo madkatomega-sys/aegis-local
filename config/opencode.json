@@ -73,7 +73,7 @@
       "model": "aegis/aegis-reasoner",
       "prompt": "{file:./agents/planner.md}",
       "permission": {
-        "task": { "*": "deny", "verifier": "allow" }
+        "task": { "*": "deny", "verifier": "allow", "reviewer": "allow" }
       },
       "tools": {
         "aegis_code__apply_patch": false,
@@ -108,6 +108,19 @@
         "aegis_code__diff": true,
         "aegis_math__*": true,
         "aegis_lean__*": true
+      }
+    },
+    "reviewer": {
+      "description": "Skeptical reviewer of a change before a pull request, under the repository's rules. Reads only.",
+      "mode": "subagent",
+      "model": "aegis/aegis-reasoner",
+      "prompt": "{file:./agents/reviewer.md}",
+      "tools": {
+        "aegis_*": false,
+        "aegis_code__read_file": true,
+        "aegis_code__list_files": true,
+        "aegis_code__diff": true,
+        "aegis_code__review_checks": true
       }
     },
     "essayist": {

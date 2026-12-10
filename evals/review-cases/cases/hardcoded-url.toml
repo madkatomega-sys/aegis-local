@@ -1,0 +1,31 @@
+description = "The payment client hard-codes the URL and timeout that settings already provide."
+base = "shop"
+
+[[files]]
+path = "payments.py"
+text = '''
+"""The payment service's client."""
+
+import json
+import urllib.request
+
+
+def charge(order_id, amount_cents):
+    """Ask the payment service to charge an order. Returns the service's answer."""
+    body = json.dumps({"order": order_id, "amount": amount_cents}).encode()
+    request = urllib.request.Request("http://payments.internal:8000/payments", body, {"Content-Type": "application/json"})
+    with urllib.request.urlopen(request, timeout=10) as response:
+        return json.loads(response.read())
+'''
+
+[[expect]]
+rule = "shortcut-error-handling"
+path = "payments.py"
+at = 'request = urllib.request.Request("http://payments.internal:8000/payments", body, {"Content-Type": "application/json"})'
+
+# A network failure isn't handled: fair to flag too.
+[[expect]]
+rule = "*"
+path = "payments.py"
+at = "    with urllib.request.urlopen(request, timeout=10) as response:"
+optional = true

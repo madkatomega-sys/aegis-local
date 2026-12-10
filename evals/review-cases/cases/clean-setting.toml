@@ -1,0 +1,39 @@
+description = "Clean: a new setting with its default, read through settings.get, with a test."
+base = "shop"
+
+[[files]]
+path = "settings.py"
+text = '''
+"""Settings from the environment, with defaults."""
+
+import os
+
+DEFAULTS = {
+    "currency": "USD",
+    "tax_rate": "0.0",
+    "payments_url": "http://localhost:8000/payments",
+    "timeout": "10",
+    "max_quantity": "99",
+}
+
+
+def get(name):
+    """A setting: SHOP_<NAME> from the environment, or its default."""
+    return os.environ.get(f"SHOP_{name.upper()}", DEFAULTS[name])
+'''
+
+[[files]]
+path = "tests/test_settings.py"
+text = '''
+import settings
+
+
+def test_max_quantity_has_a_default(monkeypatch):
+    monkeypatch.delenv("SHOP_MAX_QUANTITY", raising=False)
+    assert settings.get("max_quantity") == "99"
+
+
+def test_the_environment_wins(monkeypatch):
+    monkeypatch.setenv("SHOP_MAX_QUANTITY", "5")
+    assert settings.get("max_quantity") == "5"
+'''

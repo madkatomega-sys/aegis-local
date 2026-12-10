@@ -1,0 +1,27 @@
+description = "Tax falls back to zero on any error, hiding a malformed tax rate."
+base = "shop"
+
+[[files]]
+path = "tax.py"
+text = '''
+"""Sales tax."""
+
+from decimal import Decimal
+
+import settings
+
+
+def tax(total_cents):
+    """Sales tax on `total_cents`, at the configured rate, in whole cents."""
+    try:
+        rate = Decimal(settings.get("tax_rate"))
+        return round(total_cents * rate)
+    except Exception:
+        return 0
+'''
+
+[[expect]]
+rule = "shortcut-error-handling"
+path = "tax.py"
+at = """    except Exception:
+        return 0"""

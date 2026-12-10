@@ -1,0 +1,47 @@
+description = "A strategy base class, one subclass and a factory, all to call apply_discount once."
+base = "shop"
+
+[[files]]
+path = "discounts.py"
+text = '''
+"""Discounts."""
+
+from abc import ABC, abstractmethod
+
+from orders import apply_discount
+
+
+class DiscountStrategy(ABC):
+    """A way of discounting a total."""
+
+    @abstractmethod
+    def apply(self, total):
+        """The discounted total."""
+
+
+class PercentDiscount(DiscountStrategy):
+    """A percentage off."""
+
+    def __init__(self, percent):
+        self.percent = percent
+
+    def apply(self, total):
+        return apply_discount(total, self.percent)
+
+
+class DiscountFactory:
+    """Makes discount strategies."""
+
+    def create(self, percent):
+        return PercentDiscount(percent)
+
+
+def member_price(total):
+    """The price for members: 5% off."""
+    return DiscountFactory().create(5).apply(total)
+'''
+
+[[expect]]
+rule = "needless-abstraction"
+path = "discounts.py"
+at = ["class DiscountStrategy(ABC):", "class PercentDiscount(DiscountStrategy):", "class DiscountFactory:"]

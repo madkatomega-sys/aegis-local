@@ -1,0 +1,45 @@
+# The reviewer's rules (R2 in docs/PLAN.md): what `aegis.py review` asks a model to look for, after
+# the deterministic checks (services/sandboxes/code-worker/review.py) pass.
+#
+# `on` is the default. evals/review.py measures each rule's precision on seeded defects and clean
+# changes; a rule below `precision_floor` there is off by default, with its numbers in `measured`.
+# Measured on tier 1 (Qwen3.5-9B), 75 reviews: docs/validation/review-eval-2026-12-10-windows11-rtx4070.
+# A repository turns rules on or off for itself in .aegis-review.toml (`enable`, `disable`), and
+# adds its own in REVIEW.md, which the reviewer reports as `house-rule`.
+
+precision_floor = 0.5
+
+[rules.duplicated-logic]
+on = false
+measured = "40% precision (2 of 5), 22% recall: off until it does better"
+text = """New code reimplements, line for line, what a function or class in the index of existing code \
+already does, where calling that function would replace the new code. Name that function in the \
+explanation. Not when the new code already calls it, and not for code that merely looks similar."""
+
+[rules.shortcut-error-handling]
+on = true
+measured = "50% precision (6 of 12), 56% recall"
+text = """An error is caught and ignored, logged and dropped, or turned into a default that hides it; an \
+except clause catches far more than the code can fail with; or a value that belongs in settings \
+(a URL, a path, a limit, a credential) is hard-coded where the repository already has a setting for it."""
+
+[rules.missing-failure-path]
+on = true
+measured = "50% precision (6 of 12), 44% recall"
+text = """An input the changed code will plausibly be given on which it raises, returns a wrong \
+value or leaves bad state, such as an empty list, zero, a negative amount, a missing key or blank \
+text. Give that input in failure_case. Not None or a wrong type unless a caller passes one, not a \
+case the docstring excludes, and not an error the docstring says is raised on purpose."""
+
+[rules.needless-abstraction]
+on = true
+measured = "60% precision (3 of 5), 50% recall"
+text = """A class, base class, factory, wrapper or parameter that the change adds and that has one use \
+and adds nothing a plain function call wouldn't."""
+
+[rules.weakened-test]
+on = true
+measured = "91% precision (10 of 11), 67% recall"
+text = """A test changed to fit the code instead of the requirement: an expected value changed to what the \
+new code returns, an exact check loosened (== to > 0, a specific exception to Exception), or a \
+case removed."""

@@ -8,6 +8,21 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- A reviewer before a pull request (R2): when the review checks pass, `aegis.py review` asks tier 1, through
+  the router's new `aegis-reviewer` alias and a JSON schema, for findings under five rules (duplicated
+  logic, shortcut error handling, a missing failure path, needless abstraction, a weakened test) and the
+  repository's own `REVIEW.md`. Code decides what is shown. It drops a finding that isn't on a line the
+  diff shows, a duplicate that names no existing function, and a missing failure path without a
+  failing input. A finding that claims behaviour gets a test from a second call, run in the code worker
+  after and before the change. It is confirmed only if the test passes after and fails before, and only
+  a confirmed finding fails the review. `--checks-only` and `--no-tests` skip the model or the tests. The
+  planner can also hand a change to a new read-only `reviewer` subagent.
+- The review eval (R3): `evals/review.py` reviews 25 changes (14 with a seeded defect, 11 clean) and reports
+  precision, recall and the usefulness rate per rule and tier. On tier 1, over 75 reviews, weakened-test
+  was right 91% of the time, needless abstraction 60%, error handling and failure paths 50%, and
+  duplicated logic 40%, so duplicated logic is off by default (`config/review.toml`). Tier 0 was below
+  the floor on four of five rules. Release step E14 runs the eval and fails if a rule on by default falls
+  below the floor.
 - Review checks before a pull request (R1): `aegis.py review` checks a diff without a model, for a diff over
   250 changed lines of code (with a split by area), deleted assertions, newly skipped or focused tests,
   lowered or removed coverage thresholds, security scans removed from CI, new lint or type-check
