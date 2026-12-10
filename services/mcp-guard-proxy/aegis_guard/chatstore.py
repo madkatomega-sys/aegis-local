@@ -56,6 +56,8 @@ class SessionState:
     parent: str = ""  # for a subagent's chat: the chat that started it (A3)
     root: str = ""  # for a subagent's chat: the chat at the top of its tree, whose taint it shares
     role: str = ""  # the OpenCode agent the chat runs as, from its signed tag
+    brief: str = ""  # for a subagent of a lead on a goal: the brief it works to (A2)
+    children: list[str] = field(default_factory=list)  # subagents started since the user's last message
     chat_id: str = field(default="", compare=False)  # its chat's ID, while the guard holds it in memory
 
 
@@ -94,7 +96,13 @@ def dump(state: SessionState, prints: dict[str, Any] | None = None) -> dict[str,
         "version": VERSION,
         "turn": state.turn,
         "goal": state.goal,
-        "tree": {"parent": state.parent, "root": state.root, "role": state.role},
+        "tree": {
+            "parent": state.parent,
+            "root": state.root,
+            "role": state.role,
+            "brief": state.brief,
+            "children": state.children,
+        },
         "taint": {
             "tainted": taint.tainted,
             "sources": sorted(taint.sources),
@@ -165,7 +173,11 @@ def load(data: Any, config: BreakerConfig) -> SessionState:
     tree = data.get("tree") or {}  # absent in states saved before A3
     if not isinstance(tree, dict):
         raise ValueError("tree must be a mapping")
-    links = {k: _text(tree.get(k, ""), k) or "" for k in ("parent", "root", "role")}
+    links = {k: _text(tree.get(k, ""), k) or "" for k in ("parent", "root", "role", "brief")}
+    children = tree.get("children", [])
+    if not isinstance(children, list) or not all(isinstance(c, str) for c in children):
+        raise ValueError("children must be a list of chat IDs")
+    links["children"] = children
     return SessionState(breaker=breaker, taint=taint, turn=_text(data["turn"], "turn"), goal=goal, **links)
 
 

@@ -28,11 +28,22 @@ roles:
   # A subagent whose role isn't listed here gets no tools. max_tool_calls is its own budget for each
   # of the user's messages; its calls also count against the chat that started it, and that chat's,
   # up to the one the user is in. Keep these in step with the subagents' tools in config/opencode.json.
+  #
+  # A lead on a goal hands work out with goal__brief (A2): its subagent's budget is then the brief's,
+  # at most the role's. A subagent starts no subagents of its own, and a chat starts at most four for
+  # each of the user's messages (on a goal, at most four briefs are open at once). goal__brief and
+  # goal__close_brief are the lead's alone; a subagent's goal__check is its own brief's task.
+  builder:
+    tools: ["code__*", "github__*", "math__*", "lean__*", "goal__*"]
+    max_tool_calls: 60
   verifier:
-    tools: ["code__run_check", "code__read_file", "code__list_files", "code__diff", "math__*", "lean__*"]
+    tools: ["code__run_check", "code__read_file", "code__list_files", "code__diff", "math__*", "lean__*", "goal__*"]
+    max_tool_calls: 40
+  researcher:
+    tools: ["web__*", "math__*"]  # no goal tools: they return your own data, and this role has the web
     max_tool_calls: 40
   reviewer:
-    tools: ["code__read_file", "code__list_files", "code__diff", "code__review_checks"]
+    tools: ["code__read_file", "code__list_files", "code__diff", "code__review_checks", "goal__*"]
     max_tool_calls: 30
 
 taint:
@@ -115,6 +126,10 @@ tools:
     mutating: true
     private: true
   - match: "goal__read"             # starts the chat's work on the goal, so earlier failures don't count
+    mutating: false
+    private: true
+    progress: true
+  - match: "goal__close_brief"      # frees a lead's place for a new brief, so a refused one may be tried again
     mutating: false
     private: true
     progress: true

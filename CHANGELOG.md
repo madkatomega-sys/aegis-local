@@ -8,6 +8,14 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- Hierarchies on a goal (A2). The planner leads: it hands each step of a goal to a builder, verifier,
+  researcher or reviewer subagent with a brief (`goal__brief`: role, task and its check, files, and
+  a budget of tool calls no larger than the role's). The guard ties each subagent to a brief, gives it
+  the brief's budget and its role's tools, lets it check only its own task, and keeps at most four
+  briefs open. A subagent starts no subagents of its own, and a chat starts at most four for each of
+  the user's messages. The builder and researcher can now run as subagents. The ledger records the
+  role that made each call.
+
 - The guard sees the agent tree (A3). A subagent's chat tag now carries its parent, the tree's root
   and its role, signed by the plugin from OpenCode's record of the session. The guard gives a subagent
   only its role's tools (a new `roles` section in `config/policy.yaml`) and its own breaker with the

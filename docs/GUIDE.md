@@ -414,7 +414,26 @@ can't claim another. The guard then:
 - shares one taint across the tree: a subagent that read a GitHub issue taints the lead that reads
   its report, and a lead that read one taints the subagents it starts.
 
-`aegis.py status` lists each subagent's chat with its role and parent.
+`aegis.py status` lists each subagent's chat with its role and parent, and the guard's ledger
+records the role that made each call.
+
+A subagent starts no subagents of its own, and a chat starts at most four for each of your messages.
+The planner may start any of the four roles; the builder and the researcher are still agents you can
+pick yourself, too.
+
+**A hierarchy on a goal.** Ask the planner to work on a goal (see the next item) and it leads: for each
+step it writes a brief with `goal__brief`, naming the role, the task (whose check is the brief's
+check), the files, a budget of tool calls and what to do, and then starts a subagent of that role.
+The guard holds the brief, not the subagent's prompt:
+- a subagent of a lead on a goal can't make a call until it has taken a brief for its role;
+- its budget is the brief's, which can't be more than its role's, and its tools are its role's;
+- it may check only its own brief's task;
+- at most four briefs are open at once. A brief closes when its task's check passes, or when the
+  lead closes it with `goal__close_brief`.
+
+`aegis.py goal status` shows the open briefs. Changes still wait for your approval wherever the
+policy says so, and a researcher's lookup taints the whole tree, so after one the builders' changes
+wait for you too.
 
 **Goals that outlive a chat.** For work longer than one chat, write a goal: an objective, tasks each
 with a check, and a budget ([an example](examples/goal.toml)). The guard keeps it in its own data, not

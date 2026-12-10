@@ -12,6 +12,7 @@ import dataclasses
 import json
 import os
 import re
+import sqlite3
 import time
 from pathlib import Path
 from typing import Any
@@ -1131,3 +1132,95 @@ def test_a_tree_survives_a_restart(guard):
         assert "Held for approval" in text_of(held)  # still the tainted lead's subagent
         state = admin_status(client)["sessions"][f"{connection}:ver"]
         assert (state["role"], state["parent"], state["taint_sources"]) == ("verifier", "lead", ["github"])
+
+
+# -- hierarchies (A2) -----------------------------------------------------------------------------------
+
+
+def lead(arguments: dict, turn: str = "msg_1") -> dict:
+    return tree("lead", arguments, role="planner", turn=turn)
+
+
+TWO_TASKS = {
+    **GOAL,
+    "tasks": [
+        {"id": "tests", "title": "The tests pass", "test": "tests/test_app.py"},
+        {"id": "lint", "title": "Lint is clean", "run_check": "ruff"},
+    ],
+    "budget": {"hours": 8, "tool_calls": 200, "rounds": 2},
+}
+
+
+def brief(role: str = "builder", task: str = "tests", calls: int = 10, files: list | None = None) -> dict:
+    return {"role": role, "task": task, "files": files or ["src/app.py"], "tool_calls": calls, "text": "Fix it."}
+
+
+def test_a_hierarchy_finishes_a_goal_and_the_ledger_shows_each_role(guard):
+    client, _ = guard
+    goal_id = new_goal(client)
+    connection = open_session(client)
+    call(client, connection, "goal__read", lead({"goal": goal_id}))
+    opened = call(client, connection, "goal__brief", lead(brief()))
+    assert "Brief b1 is open" in text_of(opened)
+    read = text_of(call(client, connection, "goal__read", child("bld", {"goal": goal_id}, role="builder")))
+    assert read.startswith("Your brief:") and '"task": "tests"' in read
+    patched = call(client, connection, "code__apply_patch", child("bld", {"diff": "fix"}, role="builder"))
+    assert not patched.get("isError")
+    passed = call(client, connection, "goal__check", child("bld", {"task": "tests"}, role="builder"))
+    assert "the task is done" in text_of(passed)
+    status = goal_status(client, goal_id)
+    assert status["progress"] == "1 of 1 tasks done" and status["open_briefs"] == []
+    assert status["budget_left"]["rounds"] == 1  # the tree is one round
+    with sqlite3.connect(os.environ["AEGIS_LEDGER"]) as db:
+        roles = dict(db.execute("SELECT tool, role FROM events WHERE decision = 'allow'"))
+    assert roles["goal__brief"] == "planner" and roles["code__apply_patch"] == "builder"
+
+
+def test_a_lead_on_a_goal_hands_out_work_only_by_brief(guard):
+    client, _ = guard
+    goal_id = new_goal(client, TWO_TASKS)
+    connection = open_session(client)
+    call(client, connection, "goal__read", lead({"goal": goal_id}))
+    unbriefed = call(client, connection, "code__read_file", child("ver", {"path": "a"}, role="verifier"))
+    assert "needs a brief from it (goal__brief)" in text_of(unbriefed)
+    for bad, why in (
+        (brief(role="general"), "role must be one of builder, researcher, reviewer, verifier"),
+        (brief(task="docs"), "task must be one of tests, lint"),
+        (brief(files=["/etc/passwd"]), "must be a path inside the workspace"),
+        (brief(calls=61), "a builder has at most 60"),
+    ):
+        assert why in text_of(call(client, connection, "goal__brief", lead(bad))), why
+    call(client, connection, "goal__brief", lead(brief(calls=3)))
+    still = call(client, connection, "code__read_file", child("ver", {"path": "a"}, role="verifier"))
+    assert "needs a brief" in text_of(still)  # b1 is for a builder
+    # The builder takes b1: it checks only its own task, writes no briefs, and has the brief's 3 calls.
+    other_task = call(client, connection, "goal__check", child("bld", {"task": "lint"}, role="builder"))
+    assert "Your brief is for task tests" in text_of(other_task)
+    assert "Only the lead" in text_of(call(client, connection, "goal__brief", child("bld", brief(), role="builder")))
+    call(client, connection, "code__read_file", child("bld", {"path": "a"}, role="builder"))
+    spent = call(client, connection, "code__read_file", child("bld", {"path": "b"}, role="builder"))
+    assert "Paused (budget)" in text_of(spent) and "3 tool calls" in text_of(spent)
+    # At most four briefs are open.
+    for _ in range(3):
+        assert "is open" in text_of(call(client, connection, "goal__brief", lead(brief(role="verifier", task="lint"))))
+    assert "4 briefs are open" in text_of(call(client, connection, "goal__brief", lead(brief(task="lint"))))
+    assert "is closed" in text_of(call(client, connection, "goal__close_brief", lead({"brief": "b1"})))
+    closed = call(client, connection, "code__read_file", child("bld", {"path": "c"}, role="builder"))
+    assert "brief b1 is closed" in text_of(closed)
+    assert "is open" in text_of(call(client, connection, "goal__brief", lead(brief(task="lint"))))
+
+
+def test_a_subagent_starts_no_subagents_and_a_chat_starts_at_most_four(guard):
+    client, _ = guard
+    connection = open_session(client)
+    deep = tree("deep", {"path": "a"}, parent="rev", root="lead", role="reviewer", turn="msg_1")
+    call(client, connection, "code__read_file", child("rev", {"path": "a"}))
+    assert "at most 2 levels deep" in text_of(call(client, connection, "code__read_file", deep))
+    for n in range(2, 5):
+        assert not call(client, connection, "code__read_file", child(f"rev{n}", {"path": "a"})).get("isError")
+    fifth = call(client, connection, "code__read_file", child("rev5", {"path": "a"}))
+    assert "at most 4 subagents for each of the user's messages" in text_of(fifth)
+    call(client, connection, "code__read_file", lead({"path": "a"}, turn="msg_2"))  # the user wrote again
+    later = call(client, connection, "code__read_file", tree("rev5", {"path": "a"}, parent="lead", root="lead",
+                                                              role="reviewer", turn="msg_2"))  # fmt: skip
+    assert not later.get("isError")
