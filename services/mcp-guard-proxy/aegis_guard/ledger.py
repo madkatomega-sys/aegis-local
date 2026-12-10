@@ -35,7 +35,8 @@ CREATE TABLE IF NOT EXISTS events (
     reason TEXT,
     ok INTEGER,
     result_digest TEXT,
-    tainted INTEGER NOT NULL DEFAULT 0
+    tainted INTEGER NOT NULL DEFAULT 0,
+    role TEXT
 );
 CREATE TABLE IF NOT EXISTS approvals (
     id TEXT PRIMARY KEY,
@@ -108,6 +109,8 @@ class Ledger:
         columns = {r[1] for r in self._db.execute("PRAGMA table_info(approvals)")}
         if "carrying" not in columns:  # ledgers from before per-value taint
             self._db.execute("ALTER TABLE approvals ADD COLUMN carrying TEXT")
+        if "role" not in {r[1] for r in self._db.execute("PRAGMA table_info(events)")}:  # from before A2
+            self._db.execute("ALTER TABLE events ADD COLUMN role TEXT")
 
     def close(self) -> None:
         self._db.close()
@@ -124,11 +127,13 @@ class Ledger:
         ok: bool | None = None,
         result_digest: str | None = None,
         tainted: bool = False,
+        role: str | None = None,
     ) -> None:
+        """`role`: the agent the chat runs as, from its signed tag (A2: the ledger shows which role made a call)."""
         with self._lock:
             self._db.execute(
-                "INSERT INTO events (ts, session, tool, digest, decision, rule, reason, ok, result_digest, tainted) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO events (ts, session, tool, digest, decision, rule, reason, ok, result_digest, tainted, "
+                "role) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     time.time(),
                     session,
@@ -140,6 +145,7 @@ class Ledger:
                     None if ok is None else int(ok),
                     result_digest,
                     int(tainted),
+                    role or None,
                 ),
             )
 

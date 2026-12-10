@@ -17,6 +17,14 @@ The guard offers it to agents as a server of its own, `goal`:
 When the budget is spent (wall time from the first round, tool calls, or rounds), every call from a
 chat working on the goal is refused until the user adds to it with `aegis.py goal extend`.
 
+A goal can be worked by a hierarchy (A2): the chat the user is in is the lead, and hands each step to a
+subagent with `goal__brief`: a role (builder, verifier, researcher or reviewer), the task it serves,
+whose check is the brief's check, the files it may work in, and a budget of tool calls no larger than
+the role's own. A subagent of a lead on a goal needs a brief: its first call takes the oldest open
+brief for its role, and the brief's budget becomes its own. The role, not the brief, sets its tools, so
+a lead can't give a subagent more. A lead has at most four briefs open at once; a brief closes when
+its task's check passes or the lead closes it with `goal__close_brief`.
+
 A note is text an agent wrote. A note from a chat that had read untrusted content is marked, and
 reading it marks the reader too, so a goal's log can't carry an injection from one chat into the next
 unnoticed.
@@ -42,6 +50,9 @@ MAX_LOG = 400  # entries kept per goal; the oldest go first
 SHOWN_LOG = 20  # entries goal__read shows
 TASK_ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
 GOAL_ID = re.compile(r"^g-[0-9a-f]{6}$")
+MAX_OPEN_BRIEFS = 4  # a lead's fan-out
+MAX_BRIEF = 2000
+MAX_FILES = 20
 SOURCE = "goal notes"  # the taint source a tainted chat's notes pass on
 
 SCHEMA = """
@@ -90,7 +101,40 @@ TOOLS = [
             "required": ["task"],
         },
     },
+    {
+        "name": "brief",
+        "description": (
+            "For the lead of a goal: hand one step to a subagent. Name its role, the task it serves (the "
+            "task's check is the brief's check), the files it works in, its budget of tool calls, and what "
+            "to do. Then start the subagent of that role: its first call takes this brief. At most four "
+            "briefs are open at once; a brief closes when its task's check passes, or with goal__close_brief."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "role": {"type": "string", "description": "builder, verifier, researcher or reviewer"},
+                "task": {"type": "string", "description": "The task's ID, from goal__read."},
+                "files": {"type": "array", "items": {"type": "string"}, "maxItems": MAX_FILES},
+                "tool_calls": {"type": "integer", "minimum": 1},
+                "text": {"type": "string", "maxLength": MAX_BRIEF},
+            },
+            "required": ["role", "task", "files", "tool_calls", "text"],
+        },
+    },
+    {
+        "name": "close_brief",
+        "description": "For the lead of a goal: close an open brief, for example once its subagent has reported.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"brief": {"type": "string", "description": "The brief's ID, such as b1."}},
+            "required": ["brief"],
+        },
+    },
 ]
+
+
+def open_briefs(goal: dict[str, Any], lead: str) -> list[dict[str, Any]]:
+    return [b for b in goal.get("briefs", []) if b["lead"] == lead and b["open"]]
 
 
 class GoalError(ValueError):
@@ -184,6 +228,7 @@ def new_goal(spec: Any, now: float | None = None) -> dict[str, Any]:
         },  # fmt: skip
         "used": {"tool_calls": 0, "rounds": 0, "started": None},
         "chats": [],
+        "briefs": [],
         "log": [{"at": now or time.time(), "kind": "created", "text": "goal created by the user"}],
     }
 
@@ -292,8 +337,14 @@ def summary(goal_id: str, goal: dict[str, Any], entries: int = SHOWN_LOG) -> dic
         ],  # fmt: skip
         "budget_left": left(goal),
         "budget_spent": spent(goal),
+        "open_briefs": [_shown_brief(b) for b in goal.get("briefs", []) if b["open"]],
         "log": goal["log"][-entries:],
     }
+
+
+def _shown_brief(brief: dict[str, Any]) -> dict[str, Any]:
+    keys = ("id", "role", "task", "files", "tool_calls", "text", "child")
+    return {k: brief[k] for k in keys}
 
 
 def _text_result(data: Any, error: bool = False) -> dict[str, Any]:
@@ -323,26 +374,47 @@ def _first_text(result: dict[str, Any], limit: int = 600) -> str:
 class GoalServer:
     """The guard's own `goal` server, called in place of an upstream one."""
 
-    def __init__(self, spec: Any, store: GoalStore, upstreams: dict[str, Any]) -> None:
+    def __init__(self, spec: Any, store: GoalStore, upstreams: dict[str, Any], roles: Any = dict) -> None:
         self.spec = spec  # a trusted ServerSpec named "goal"
         self.store = store
         self.upstreams = upstreams  # the guard's servers, which run the checks
+        self.roles = roles  # () -> the policy's subagent roles, by name
 
     async def list_tools(self) -> list[dict[str, Any]]:
         return TOOLS
 
     async def call(self, tool: str, arguments: dict[str, Any], chat: str, working_on: str,
-                   tainted: bool) -> tuple[dict[str, Any], str, bool]:  # fmt: skip
-        """The result, the goal the chat now works on, and whether the result carries tainted notes."""
+                   tainted: bool, brief: str = "") -> tuple[dict[str, Any], str, bool]:  # fmt: skip
+        """The result, the goal the chat now works on, and whether the result carries tainted notes.
+
+        `chat` is the tree's root (the lead); `brief` is the calling subagent's brief, "" for the lead."""
         if tool == "read":
-            return self._read(str(arguments.get("goal", "")).strip(), chat, working_on)
-        if tool not in ("note", "check"):
+            result, goal_id, carries = self._read(str(arguments.get("goal", "")).strip(), chat, working_on)
+            if brief and not result["isError"]:
+                shown = self.store.get(goal_id)
+                mine = next((b for b in shown.get("briefs", []) if b["id"] == brief), None)
+                if mine:
+                    result["content"].insert(
+                        0, {"type": "text", "text": "Your brief:\n" + json.dumps(_shown_brief(mine), indent=2)}
+                    )
+            return result, goal_id, carries
+        if tool not in ("note", "check", "brief", "close_brief"):
             return _text_result(
                 f"There is no goal__{tool}. A task is marked done only when goal__check runs its check and it "
                 "passes; nothing else changes a task.", error=True), working_on, False  # fmt: skip
         goal = self.store.get(working_on) if working_on else None
         if goal is None:
             return _text_result("Read the goal first: goal__read with its ID.", error=True), working_on, False
+        if tool in ("brief", "close_brief"):
+            if brief or not working_on:
+                return (
+                    _text_result("Only the lead, the chat the user is in, writes briefs.", error=True),
+                    working_on,
+                    False,
+                )
+            if tool == "brief":
+                return self._brief(working_on, goal, arguments, chat), working_on, False
+            return self._close(working_on, goal, str(arguments.get("brief", "")), chat), working_on, False
         if tool == "note":
             text = arguments.get("text")
             if not isinstance(text, str) or not text.strip() or len(text) > MAX_NOTE:
@@ -351,7 +423,75 @@ class GoalServer:
                                 "tainted": tainted})  # fmt: skip
             self.store.put(working_on, goal)
             return _text_result("noted"), working_on, False
-        return await self._check(working_on, goal, str(arguments.get("task", "")), chat), working_on, False
+        task = str(arguments.get("task", ""))
+        mine = next((b for b in goal.get("briefs", []) if b["id"] == brief), None) if brief else None
+        if mine and task != mine["task"]:
+            return (
+                _text_result(f"Your brief is for task {mine['task']}; check that one.", error=True),
+                working_on,
+                False,
+            )
+        return await self._check(working_on, goal, task, chat), working_on, False
+
+    def _brief(self, goal_id: str, goal: dict[str, Any], arguments: dict[str, Any], lead: str) -> dict[str, Any]:
+        roles = self.roles()
+        try:
+            role = roles.get(arguments.get("role"))
+            if role is None:
+                raise GoalError(f"role must be one of {', '.join(sorted(roles))}")
+            task = next((t for t in goal["tasks"] if t["id"] == arguments.get("task")), None)
+            if task is None:
+                raise GoalError(f"task must be one of {', '.join(t['id'] for t in goal['tasks'])}")
+            files = arguments.get("files")
+            if not isinstance(files, list) or not files or len(files) > MAX_FILES:
+                raise GoalError(f"files must list 1 to {MAX_FILES} paths the subagent works in")
+            files = [_path(f, "files") for f in files]
+            calls = _count(arguments.get("tool_calls"), "tool_calls")
+            if calls > role.max_tool_calls:
+                raise GoalError(f"tool_calls: a {role.name} has at most {role.max_tool_calls}")
+            if calls > left(goal)["tool_calls"]:
+                raise GoalError(f"tool_calls: the goal has {left(goal)['tool_calls']} left")
+            text = _text(arguments.get("text"), "text", MAX_BRIEF)
+            if len(open_briefs(goal, lead)) >= MAX_OPEN_BRIEFS:
+                raise GoalError(f"{MAX_OPEN_BRIEFS} briefs are open; close one with goal__close_brief first")
+        except GoalError as exc:
+            return _text_result(f"Brief refused: {exc}.", error=True)
+        brief_id = f"b{len(goal.get('briefs', [])) + 1}"
+        goal.setdefault("briefs", []).append({"id": brief_id, "lead": lead, "role": role.name, "task": task["id"],
+                                              "check": task["check"], "files": files, "tool_calls": calls,
+                                              "text": text, "child": None, "open": True})  # fmt: skip
+        goal["log"].append({"at": time.time(), "kind": "brief", "chat": lead,
+                            "text": f"{brief_id}: {role.name} on {task['id']}, {calls} tool calls"})  # fmt: skip
+        self.store.put(goal_id, goal)
+        return _text_result(f"Brief {brief_id} is open. Start a {role.name} subagent now; its first call takes it.")
+
+    def _close(self, goal_id: str, goal: dict[str, Any], brief_id: str, lead: str) -> dict[str, Any]:
+        brief = next((b for b in open_briefs(goal, lead) if b["id"] == brief_id), None)
+        if brief is None:
+            return _text_result(f"No open brief {brief_id!r}.", error=True)
+        brief["open"] = False
+        goal["log"].append(
+            {"at": time.time(), "kind": "brief", "chat": lead, "text": f"{brief_id}: closed by the lead"}
+        )
+        self.store.put(goal_id, goal)
+        return _text_result(f"Brief {brief_id} is closed.")
+
+    def claim(self, goal_id: str, lead: str, child: str, role: str) -> dict[str, Any] | None:
+        """The brief a lead's subagent works to: the one it took, or the oldest open one for its role."""
+        goal = self.store.get(goal_id)
+        if goal is None:
+            return None
+        briefs = open_briefs(goal, lead)
+        mine = next((b for b in briefs if b["child"] == child), None)
+        if mine is None:
+            mine = next((b for b in briefs if b["child"] is None and b["role"] == role), None)
+            if mine is None:
+                return None
+            mine["child"] = child
+            goal["log"].append({"at": time.time(), "kind": "brief", "chat": child,
+                                "text": f"{mine['id']}: taken by a {role}"})  # fmt: skip
+            self.store.put(goal_id, goal)
+        return mine
 
     def _read(self, goal_id: str, chat: str, working_on: str) -> tuple[dict[str, Any], str, bool]:
         def refuse(text: str) -> tuple[dict[str, Any], str, bool]:
@@ -388,6 +528,9 @@ class GoalServer:
         task["last"] = {"at": time.time(), "ok": ok, "chat": chat, "output": detail}
         was = task["done"]
         task["done"] = ok
+        for brief in goal.get("briefs", []):
+            if ok and brief["open"] and brief["task"] == task_id:
+                brief["open"] = False  # its check passed
         change = "done" if ok and not was else ("reopened" if was and not ok else ("passed" if ok else "failed"))
         goal["log"].append({"at": time.time(), "kind": "check", "chat": chat, "task": task_id,
                             "text": f"{task_id}: check {'passed' if ok else 'failed'} ({change})"})  # fmt: skip

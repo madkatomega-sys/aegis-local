@@ -167,7 +167,8 @@ def test_the_reviewer_agent_reads_only_and_knows_the_rules(repo_root):
     agent = config["agent"]["reviewer"]
     assert agent["mode"] == "subagent"
     assert {k for k, v in agent["tools"].items() if v} == {
-        "aegis_code__read_file", "aegis_code__list_files", "aegis_code__diff", "aegis_code__review_checks"
+        "aegis_code__read_file", "aegis_code__list_files", "aegis_code__diff", "aegis_code__review_checks",
+        "aegis_goal__*",
     }  # fmt: skip
     prompt = (repo_root / "config" / "agents" / "reviewer.md").read_text(encoding="utf-8")
     assert all(f"**{rule}:**" in prompt for rule in checks.MODEL_RULES)

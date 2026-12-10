@@ -451,6 +451,25 @@ def test_a_ledger_without_the_carrying_column_is_migrated(tmp_path):
     ledger.close()
 
 
+def test_a_ledger_without_the_role_column_is_migrated(tmp_path):
+    import sqlite3
+
+    ledger = Ledger(tmp_path / "ledger.sqlite")
+    ledger.log(session="s1", tool="code__read_file", digest="d", decision="allow")
+    ledger.close()
+    db = sqlite3.connect(tmp_path / "ledger.sqlite")
+    db.execute("ALTER TABLE events DROP COLUMN role")
+    db.commit()
+    db.close()
+    ledger = Ledger(tmp_path / "ledger.sqlite")
+    ledger.log(session="s1", tool="code__diff", digest="e", decision="allow", role="verifier")
+    ledger.close()
+    with sqlite3.connect(tmp_path / "ledger.sqlite") as db:
+        assert db.execute("SELECT tool, role FROM events ORDER BY id").fetchall() == [
+            ("code__read_file", None), ("code__diff", "verifier")
+        ]  # fmt: skip
+
+
 def test_review_checks_are_capped_at_three_rounds_and_a_bad_cap_is_refused(policy):
     assert policy.rule_for("code__review_checks").max_per_turn == 3
     assert policy.rule_for("code__read_file").max_per_turn == 0
@@ -464,10 +483,15 @@ def test_each_subagent_has_a_role_with_the_tools_opencode_gives_it(policy, repo_
     import json
 
     agents = json.loads((repo_root / "config" / "opencode.json").read_text(encoding="utf-8"))["agent"]
-    subagents = {name: a for name, a in agents.items() if a.get("mode") == "subagent"}
+    subagents = {name: a for name, a in agents.items() if a.get("mode") in ("subagent", "all")}
     assert set(subagents) == set(policy.roles)
+    servers = {"code", "github", "web", "writing", "math", "lean", "goal"}
     for name, agent in subagents.items():
-        tools = {t.removeprefix("aegis_") for t, on in agent["tools"].items() if on and t.startswith("aegis_")}
+        switches = {t.removeprefix("aegis_"): on for t, on in agent["tools"].items() if t.startswith("aegis_")}
+        if switches.get("*") is False:  # an allow-list
+            tools = {t for t, on in switches.items() if on}
+        else:  # every server's tools but those turned off
+            tools = {f"{s}__*" for s in servers if switches.get(f"{s}__*", True)}
         assert tools == set(policy.roles[name].tools), name
 
 

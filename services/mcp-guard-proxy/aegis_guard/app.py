@@ -96,7 +96,9 @@ async def lifespan(app: FastAPI):
     app.state.upstreams = {spec.name: UpstreamClient(spec, app.state.http) for spec in ServerSpec.load_all(raw_servers)}
     app.state.goals = GoalStore(os.environ.get("AEGIS_GOALS", "/data/goals.sqlite"))
     goal_spec = ServerSpec(name="goal", url="internal", trust=Trust.TRUSTED)
-    app.state.upstreams["goal"] = GoalServer(goal_spec, app.state.goals, app.state.upstreams)
+    app.state.upstreams["goal"] = GoalServer(
+        goal_spec, app.state.goals, app.state.upstreams, roles=lambda: app.state.policy.roles
+    )
     app.state.sessions: dict[str, SessionState] = {}
     keep_days = _keep_days(raw_policy)
     chats_path = os.environ.get("AEGIS_CHATS", "/data/chats.sqlite")
@@ -228,7 +230,10 @@ async def _call_tool(
     upstream: UpstreamClient | None = app.state.upstreams.get(server)
 
     def record(decision: str, **kw: Any) -> None:
-        ledger.log(session=session_id, tool=name, digest=digest, decision=decision, tainted=state.taint.tainted, **kw)
+        ledger.log(
+            session=session_id, tool=name, digest=digest, decision=decision, tainted=state.taint.tainted,
+            role=state.role, **kw,
+        )  # fmt: skip
 
     if upstream is None or not tool:
         state.breaker.note_attempt()
@@ -241,6 +246,11 @@ async def _call_tool(
             why = f"a {state.role or 'subagent'} can't use {name}" if role else f"no tools for the role {state.role!r}"
             record("deny", rule="role", reason=why)
             return _tool_error(f"[AEGIS] Denied: {why}. Report back to the chat that started you instead.")
+        why = _place_in_tree(app, state, above)
+        if why:
+            state.breaker.note_attempt()
+            record("deny", rule=why[0], reason=why[1])
+            return _tool_error(f"[AEGIS] Denied: {why[1]}. Report back to the chat that started you instead.")
     if state.goal:
         why = app.state.goals.spend(state.goal)  # every call from a chat working on a goal counts
         if why:
@@ -324,7 +334,9 @@ async def _call_tool(
         if isinstance(upstream, GoalServer):
             chat_key = state.root or session_id.partition(":")[2] or session_id  # a subagent's tree is one round
             tainted = state.taint.tainted
-            result, state.goal, carries = await upstream.call(tool, arguments, chat_key, state.goal, tainted)
+            result, state.goal, carries = await upstream.call(
+                tool, arguments, chat_key, state.goal, tainted, brief=state.brief if state.parent else ""
+            )
             if carries:
                 state.taint.mark(GOAL_NOTES)  # notes from a chat that had read untrusted content
         else:
@@ -400,6 +412,42 @@ def _tree_states(app: FastAPI, connection: str, tag: chat.Tag) -> tuple[SessionS
     if above[-1] is not root:
         above.append(root)
     return state, above
+
+
+MAX_DEPTH = 2  # the user's chat and its subagents: a subagent starts none of its own (A2)
+MAX_FAN_OUT = 4  # subagents a chat starts for each of the user's messages, or briefs open at once on a goal
+
+
+def _place_in_tree(app: FastAPI, state: SessionState, above: Sequence[SessionState]) -> tuple[str, str] | None:
+    """Whether a subagent's chat may make calls here: (rule, why) if not. A subagent of a subagent is
+    refused; so is a fifth subagent of the same message. A subagent of a lead on a goal needs a brief,
+    whose budget becomes its own."""
+    if len(above) >= MAX_DEPTH:
+        return "depth", f"the tree is at most {MAX_DEPTH} levels deep: a subagent doesn't start subagents"
+    lead = above[-1] if above else None
+    if lead is None:
+        return None
+    if state.goal:
+        goals: GoalServer = app.state.upstreams["goal"]
+        brief = goals.claim(state.goal, state.root, state.chat_id, state.role)
+        if brief is None:
+            if state.brief:
+                return "brief", f"brief {state.brief} is closed: its check passed, or the lead closed it"
+            return "brief", (
+                f"the lead works on goal {state.goal}, so a {state.role or 'subagent'} needs a brief from it "
+                "(goal__brief) before it starts"
+            )
+        state.brief = brief["id"]
+        config = state.breaker.config
+        state.breaker.config = dataclasses.replace(
+            config, max_tool_calls=min(config.max_tool_calls, brief["tool_calls"])
+        )
+        return None
+    if state.chat_id not in lead.children:
+        if len(lead.children) >= MAX_FAN_OUT:
+            return "fan_out", f"a chat starts at most {MAX_FAN_OUT} subagents for each of the user's messages"
+        lead.children.append(state.chat_id)
+    return None
 
 
 def _save_chat(app: FastAPI, chat_id: str, state: SessionState) -> None:
@@ -487,6 +535,7 @@ async def mcp_post(request: Request) -> Response:
                 # The user wrote to this chat since its last call: a paused chat resumes (taint stays).
                 chat_state.turn = tag.turn
                 chat_state.breaker.new_turn()
+                chat_state.children = []
         chats = {tag.chat: state, **{s.chat_id: s for s in above}}
 
         def save() -> None:

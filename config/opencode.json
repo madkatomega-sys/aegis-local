@@ -73,7 +73,7 @@
       "model": "aegis/aegis-reasoner",
       "prompt": "{file:./agents/planner.md}",
       "permission": {
-        "task": { "*": "deny", "verifier": "allow", "reviewer": "allow" }
+        "task": { "*": "deny", "builder": "allow", "verifier": "allow", "researcher": "allow", "reviewer": "allow" }
       },
       "tools": {
         "aegis_code__apply_patch": false,
@@ -87,7 +87,7 @@
     },
     "builder": {
       "description": "Implements changes inside the sandboxed workspace and proves them with checks.",
-      "mode": "primary",
+      "mode": "all",
       "model": "aegis/aegis-reasoner",
       "prompt": "{file:./agents/builder.md}",
       "tools": {
@@ -107,7 +107,8 @@
         "aegis_code__list_files": true,
         "aegis_code__diff": true,
         "aegis_math__*": true,
-        "aegis_lean__*": true
+        "aegis_lean__*": true,
+        "aegis_goal__*": true
       }
     },
     "reviewer": {
@@ -120,7 +121,8 @@
         "aegis_code__read_file": true,
         "aegis_code__list_files": true,
         "aegis_code__diff": true,
-        "aegis_code__review_checks": true
+        "aegis_code__review_checks": true,
+        "aegis_goal__*": true
       }
     },
     "essayist": {
@@ -138,7 +140,7 @@
     },
     "researcher": {
       "description": "Looks things up in the listed web sources. Each lookup waits for your approval.",
-      "mode": "primary",
+      "mode": "all",
       "model": "aegis/aegis-reasoner",
       "prompt": "{file:./agents/researcher.md}",
       "tools": {
