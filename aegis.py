@@ -962,6 +962,7 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         say("warn", "llama-server lists no GPU, so it would run on the CPU; a CUDA build also needs its runtime files")
 
     if not problems:
+        host = None  # where `up` would bind llama-server: the bridge address on Linux with Docker Engine
         for tier in TIERS:
             backend = tier_backend(profile["tiers"][tier])
             model = model_path(cfg, profile, tier)
@@ -980,8 +981,9 @@ def cmd_doctor(args: argparse.Namespace) -> int:
                 failures += not gpu
                 continue
             port = profile["tiers"][tier]["port"]
-            if port_in_use("127.0.0.1", port):
-                say("warn", f"port {port} for {tier} is already in use")
+            host = host or llama_bind_host(cfg, runtime)
+            if port_in_use(host, port):
+                say("warn", f"port {port} for {tier} is already in use on {host}")
 
     for port, what in ((4000, "router"), (4100, "guard")):
         if port_in_use("127.0.0.1", port):

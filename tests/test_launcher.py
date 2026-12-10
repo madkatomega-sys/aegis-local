@@ -944,3 +944,33 @@ def test_down_stops_the_vllm_tier_too(fake_up, monkeypatch):
     assert aegis.main(["down"]) == 0
     down = next(a for a, _ in fake_up if "down" in a)
     assert "vllm" in down
+
+
+# -- doctor ------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("bind", ["172.17.0.1", "127.0.0.1"])
+def test_doctor_checks_the_tier_ports_where_up_binds_them(monkeypatch, capsys, bind):
+    # On Linux with Docker Engine the tiers listen on the bridge address, so a port taken there
+    # is the one that matters; 0.5's doctor only looked at loopback.
+    monkeypatch.setattr(aegis, "settings", lambda: {"AEGIS_PROFILE": "nvidia-12gb"})
+    monkeypatch.setattr(aegis, "detect_runtime", lambda cfg: "docker")
+    monkeypatch.setattr(aegis, "llama_binary", lambda cfg: "llama-server")
+    monkeypatch.setattr(aegis, "sees_no_gpu", lambda binary: False)
+    monkeypatch.setattr(aegis, "model_path", lambda cfg, profile, tier: f"{tier}.gguf")
+    monkeypatch.setattr(aegis, "model_ready", lambda model, backend: True)
+    binds = []
+    monkeypatch.setattr(aegis, "llama_bind_host", lambda cfg, runtime: binds.append(runtime) or bind)
+    asked = []
+    monkeypatch.setattr(aegis, "port_in_use", lambda host, port: asked.append((host, port)) or host == bind)
+    aegis.main(["doctor"])
+    profile = aegis.load_profile("nvidia-12gb")
+    ports = [profile["tiers"][tier]["port"] for tier in aegis.TIERS]
+    assert [(h, p) for h, p in asked if p in ports] == [(bind, p) for p in ports]
+    assert binds == ["docker"]  # worked out once, not per tier
+    out = capsys.readouterr().out
+    assert all(
+        f"port {p} for {tier} is already in use on {bind}" in out for p, tier in zip(ports, aegis.TIERS, strict=True)
+    )
+    # The router and the guard publish on loopback whatever the OS, so those are still checked there.
+    assert ("127.0.0.1", 4000) in asked and ("127.0.0.1", 4100) in asked
