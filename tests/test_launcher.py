@@ -370,7 +370,7 @@ def test_planner_cannot_change_the_workspace(repo_root, code_worker_tools):
 
     The tools come from the worker's MCP registry, so a new writer is caught whatever its policy rule says."""
     config = json.loads((repo_root / "config" / "opencode.json").read_text(encoding="utf-8"))
-    allowed = {"list_files", "read_file", "diff", "run_check"}
+    allowed = {"list_files", "read_file", "diff", "run_check", "review_checks"}
     assert allowed.issubset(code_worker_tools)
     planner = config["agent"]["planner"]["tools"]
     left_on = {tool for tool in code_worker_tools - allowed if planner.get(f"aegis_code__{tool}") is not False}

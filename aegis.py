@@ -1352,6 +1352,71 @@ def cmd_workspace(args: argparse.Namespace) -> int:
     return 0
 
 
+REVIEW_CHECKS = ROOT / "services" / "sandboxes" / "code-worker" / "review.py"
+
+
+def review_module() -> Any:
+    """The code worker's review checks (review.py), loaded here to check a diff on the host."""
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("aegis_review_checks", REVIEW_CHECKS)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module  # its dataclasses look their module up by name
+    spec.loader.exec_module(module)
+    return module
+
+
+def repo_diff(repo: Path, base: str) -> tuple[str, list[str]]:
+    """A local repository's changes since `base` (its merge-base with HEAD), uncommitted ones
+    included, and the untracked files the diff can't show. Reads only: the index isn't touched."""
+
+    def git(*args: str) -> subprocess.CompletedProcess[bytes]:
+        return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, check=False)
+
+    since = "HEAD"
+    if base != "HEAD":
+        found = git("merge-base", base, "HEAD")
+        if found.returncode != 0:
+            die(f"no common history between {base} and HEAD in {repo}")
+        since = found.stdout.decode().strip()
+    diff = git("diff", since)
+    if diff.returncode != 0:
+        die(diff.stderr.decode("utf-8", errors="replace").strip() or "git diff failed")
+    untracked = git("ls-files", "--others", "--exclude-standard").stdout.decode("utf-8", errors="replace").split()
+    return diff.stdout.decode("utf-8", errors="replace"), untracked
+
+
+def cmd_review(args: argparse.Namespace) -> int:
+    """Deterministic review checks before a pull request: on a local repository's changes with --repo,
+    otherwise on the sandbox's."""
+    if args.repo:
+        repo = Path(args.repo).resolve()
+        if not (repo / ".git").exists():
+            die(f"{repo} is not a Git repository")
+        review = review_module()
+        diff, untracked = repo_diff(repo, args.base)
+        try:
+            rules = review.load_settings(repo / ".aegis-review.toml")
+        except ValueError as exc:
+            die(str(exc))
+        findings = review.review(diff, rules)
+        if args.json:
+            print(json.dumps([vars(f) for f in findings], indent=2))
+        else:
+            print(review.report(findings))
+            if untracked:
+                print(f"not checked: {len(untracked)} untracked file(s); `git add` them to include them")
+        return 1 if any(f.severity == "block" for f in findings) else 0
+    cfg = settings()
+    runtime = detect_runtime(cfg) or die("no container runtime found")
+    script = (
+        f"{SAFE_DIRECTORY} && cd /workspace/repo && git add -A --intent-to-add >/dev/null 2>&1;"
+        f" git diff HEAD | python /app/review.py --config .aegis-review.toml{' --json' if args.json else ''}"
+    )
+    run = ("run", "--rm", "--no-deps", "--entrypoint", "sh", "code-worker", "-c", script)
+    return compose(runtime, *run, env=read_env_file(TOKENS)).returncode
+
+
 def context_limits(profile: dict[str, Any]) -> dict[str, Any]:
     """How much each tier of this profile holds, as OpenCode config.
 
@@ -1539,6 +1604,16 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("reset", help="resume a paused session (only needed without the chat plugin)")
     p.add_argument("session")
     p.set_defaults(func=cmd_reset)
+
+    p = sub.add_parser("review", help="deterministic review checks on a diff, before a pull request")
+    p.add_argument("--repo", help="a local Git repository to check, instead of the sandbox's changes")
+    p.add_argument(
+        "--base",
+        default="HEAD",
+        help="with --repo: check changes since this branch, such as main (default: uncommitted)",
+    )
+    p.add_argument("--json", action="store_true", help="print the findings as JSON")
+    p.set_defaults(func=cmd_review)
 
     p = sub.add_parser("workspace", help="move code into and out of the sandbox")
     ws = p.add_subparsers(dest="action", required=True)
