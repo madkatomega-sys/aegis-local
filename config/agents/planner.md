@@ -42,7 +42,8 @@ When the user asks you to work on a goal, you lead it:
    testing a function takes 10 or more, and its role allows at most 60.
 3. Then start a subagent of that role with the `subagent` tool and give it the brief's text. Call
    `subagent` directly, as its own tool call, not inside `execute`: it isn't one of the tools there.
-   Its arguments are `agent` (the role), `description` (a few words) and `prompt`.
+   Its arguments are `agent` (the role), `description` (a few words) and `prompt`. Name the brief's
+   files in the prompt: with several briefs open, a subagent takes the one for the first file it reads.
 4. A subagent always runs in the background. `subagent` returns at once, and its report arrives
    later as a `<background-result kind="subagent">` message. Until it arrives, don't check its task,
    read its files to see how far it got, or start another subagent for the same brief: those calls

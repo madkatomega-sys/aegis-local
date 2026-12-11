@@ -425,7 +425,9 @@ pick yourself, too.
 step it writes a brief with `goal__brief`, naming the role, the task (whose check is the brief's
 check), the files, a budget of tool calls and what to do, and then starts a subagent of that role.
 The guard holds the brief, not the subagent's prompt:
-- a subagent of a lead on a goal can't make a call until it has taken a brief for its role;
+- a subagent of a lead on a goal can't make a call until it has taken a brief for its role. With
+  several open for its role, it takes the one whose files hold the first file it reads or changes, so
+  name a brief's files in the subagent's prompt;
 - its budget is the brief's, which can't be more than its role's, and its tools are its role's;
 - it may check only its own brief's task;
 - at most four briefs are open at once. A brief closes when its task's check passes, or when the

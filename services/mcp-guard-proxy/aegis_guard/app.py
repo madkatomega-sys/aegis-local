@@ -32,7 +32,16 @@ from aegis_guard import __version__, chat
 from aegis_guard.breaker import BreakerConfig, CycleBreaker
 from aegis_guard.canonical import call_digest, content_digest
 from aegis_guard.chatstore import ChatStore, SessionState
-from aegis_guard.goals import FAILURE_KEY, GoalError, GoalServer, GoalStore, in_scope, summary, written_paths
+from aegis_guard.goals import (
+    FAILURE_KEY,
+    GoalError,
+    GoalServer,
+    GoalStore,
+    in_scope,
+    named_paths,
+    summary,
+    written_paths,
+)
 from aegis_guard.goals import SOURCE as GOAL_NOTES
 from aegis_guard.ledger import Ledger
 from aegis_guard.policy import Action, Policy, SessionTaint, Trust
@@ -250,12 +259,14 @@ async def _call_tool(
             why = f"a {state.role or 'subagent'} can't use {name}" if role else f"no tools for the role {state.role!r}"
             record("deny", rule="role", reason=why)
             return _tool_error(f"[AEGIS] Denied: {why}. Report back to the chat that started you instead.")
-        why = _place_in_tree(app, state, above)
+        why = _place_in_tree(app, state, above, named_paths(name, arguments) if server == "code" else [])
         if why:
             state.breaker.note_attempt()
             record("deny", rule=why[0], reason=why[1])
             if why[0] in ("specification", "misalignment") and state.goal:
                 app.state.goals.failure(state.goal, why[0], state.chat_id, why[1])
+            if why[0] == "which_brief":
+                return _tool_error(f"[AEGIS] Denied: {why[1]}.")
             return _tool_error(f"[AEGIS] Denied: {why[1]}. Report back to the chat that started you instead.")
         changes = policy.rule_for(name)
         if state.brief and server == "code" and changes is not None and changes.mutating:
@@ -443,10 +454,12 @@ MAX_DEPTH = 2  # the user's chat and its subagents: a subagent starts none of it
 MAX_FAN_OUT = 4  # subagents a chat starts for each of the user's messages, or briefs open at once on a goal
 
 
-def _place_in_tree(app: FastAPI, state: SessionState, above: Sequence[SessionState]) -> tuple[str, str] | None:
+def _place_in_tree(
+    app: FastAPI, state: SessionState, above: Sequence[SessionState], paths: Sequence[str] = ()
+) -> tuple[str, str] | None:
     """Whether a subagent's chat may make calls here: (rule, why) if not. A subagent of a subagent is
     refused; so is a fifth subagent of the same message. A subagent of a lead on a goal needs a brief,
-    whose budget becomes its own."""
+    whose budget becomes its own: with several open, the one for `paths`, the files the call names."""
     if len(above) >= MAX_DEPTH:
         return "depth", f"the tree is at most {MAX_DEPTH} levels deep: a subagent doesn't start subagents"
     lead = above[-1] if above else None
@@ -454,8 +467,10 @@ def _place_in_tree(app: FastAPI, state: SessionState, above: Sequence[SessionSta
         return None
     if state.goal:
         goals: GoalServer = app.state.upstreams["goal"]
-        brief = goals.claim(state.goal, state.root, state.chat_id, state.role)
+        brief, unclear = goals.claim(state.goal, state.root, state.chat_id, state.role, paths)
         if brief is None:
+            if unclear:
+                return "which_brief", unclear
             if state.brief:
                 return "brief", f"brief {state.brief} is closed: its check passed, or the lead closed it"
             return "specification", (

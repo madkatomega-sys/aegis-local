@@ -94,6 +94,11 @@ All notable changes to this project are recorded here. The format follows
 
 ### Fixed
 
+- A subagent of a goal's lead takes the brief for its file. With several briefs open for its role, the
+  guard gave it the oldest, so on A5's second run builders started for one proof took briefs for
+  others and were refused when they changed their own file. It now takes the brief whose files hold
+  the first file it reads or changes, and until it names one, its calls are refused without counting
+  as a failure. The guard's reply to `goal__brief` says to name the files in the subagent's prompt.
 - The smoke test's tokens are passed as `--client-token=...`, in CI and in the release check's E3.
   Tokens from `token_urlsafe` start with "-" about one time in 64, and argparse then took the token for
   a flag: CI failed now and then, and E3 would fail every time for a user whose token starts so.
