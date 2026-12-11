@@ -74,3 +74,26 @@ def test_the_example_goal_is_a_valid_goal(repo_root):
 
     goal = new_goal(tomllib.loads((repo_root / "docs" / "examples" / "goal.toml").read_text(encoding="utf-8")))
     assert [t["id"] for t in goal["tasks"]] == ["quantity", "discount", "lint"]
+
+
+def test_written_paths_and_scope():
+    from aegis_guard.goals import in_scope, overlap, written_paths
+
+    diff = "--- a/src/a.py\n+++ b/src/a.py\n@@\n--- /dev/null\n+++ b/src/new.py\n"
+    assert written_paths("code__apply_patch", {"diff": diff}) == ["src/a.py", "src/new.py"]
+    assert written_paths("code__apply_patch", {"diff": "nothing"}) is None
+    assert written_paths("code__replace_in_file", {"path": "x.py"}) == ["x.py"]
+    assert written_paths("code__reset_workspace", {}) is None
+    assert in_scope("./src/a.py", ["src/"]) and in_scope("src\\a.py", ["src"]) and not in_scope("srcx/a.py", ["src"])
+    assert overlap(["src/a.py", "docs/"], ["src/"]) == ["src/a.py"] and overlap(["src/"], ["src/a.py"]) == ["src/"]
+
+
+def test_goal_status_shows_the_failure_checks_that_fired(capsys):
+    import aegis
+    from aegis_guard import goals
+
+    goal = goals.new_goal({"objective": "o", "tasks": [{"title": "t", "run_check": "ruff"}],
+                           "budget": {"hours": 1, "tool_calls": 5, "rounds": 1}})  # fmt: skip
+    goals.count_failure(goal, "misalignment", "c", "brief refused")
+    aegis.show_goal(goals.summary("g-000000", goal), log=False)
+    assert "failure checks fired: specification 0, misalignment 1, verification 0" in capsys.readouterr().out

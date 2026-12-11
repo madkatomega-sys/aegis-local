@@ -90,7 +90,7 @@ class FakeUpstreams:
                 return {"content": [{"type": "text", "text": "patch does not apply"}], "isError": True}
             return {"content": [{"type": "text", "text": "applied"}]}
         if host == "code.test" and params["name"] == "run_check":
-            fixed = {"diff": "fix"} in self.patch_calls and not self.patch_fails
+            fixed = any(c.get("diff", "").endswith("fix") for c in self.patch_calls) and not self.patch_fails
             return {"content": [{"type": "text", "text": f"exit code {0 if fixed else 1}"}], "isError": not fixed}
         return {"content": [{"type": "text", "text": "ok"}]}
 
@@ -1164,7 +1164,7 @@ def test_a_hierarchy_finishes_a_goal_and_the_ledger_shows_each_role(guard):
     assert "Brief b1 is open" in text_of(opened)
     read = text_of(call(client, connection, "goal__read", child("bld", {"goal": goal_id}, role="builder")))
     assert read.startswith("Your brief:") and '"task": "tests"' in read
-    patched = call(client, connection, "code__apply_patch", child("bld", {"diff": "fix"}, role="builder"))
+    patched = call(client, connection, "code__apply_patch", child("bld", {"diff": FIX_APP}, role="builder"))
     assert not patched.get("isError")
     passed = call(client, connection, "goal__check", child("bld", {"task": "tests"}, role="builder"))
     assert "the task is done" in text_of(passed)
@@ -1224,3 +1224,97 @@ def test_a_subagent_starts_no_subagents_and_a_chat_starts_at_most_four(guard):
     later = call(client, connection, "code__read_file", tree("rev5", {"path": "a"}, parent="lead", root="lead",
                                                               role="reviewer", turn="msg_2"))  # fmt: skip
     assert not later.get("isError")
+
+
+# -- failure checks (A4) --------------------------------------------------------------------------------
+
+FIX_APP = "--- a/src/app.py\n+++ b/src/app.py\n@@ -1 +1 @@\n-bug\n+fix"
+
+
+def failure_checks(client: TestClient, goal_id: str) -> dict:
+    return goal_status(client, goal_id)["failure_checks"]
+
+
+def ledger_rules(decision: str) -> list[str]:
+    with sqlite3.connect(os.environ["AEGIS_LEDGER"]) as db:
+        return [r[0] for r in db.execute("SELECT rule FROM events WHERE decision = ? ORDER BY id", (decision,))]
+
+
+def test_an_incomplete_brief_or_an_unbriefed_subagent_is_a_specification_failure(guard):
+    client, _ = guard
+    goal_id = new_goal(client, TWO_TASKS)
+    connection = open_session(client)
+    call(client, connection, "goal__read", lead({"goal": goal_id}))
+    for bad in (
+        {**brief(), "files": []},
+        {**brief(), "tool_calls": 0},
+        {k: v for k, v in brief().items() if k != "task"},
+    ):
+        assert "Brief refused" in text_of(call(client, connection, "goal__brief", lead(bad)))
+    call(client, connection, "code__read_file", child("ver", {"path": "a"}, role="verifier"))  # no brief
+    assert failure_checks(client, goal_id) == {"specification": 4, "misalignment": 0, "verification": 0}
+    assert ledger_rules("refuse").count("specification") == 3 and ledger_rules("deny") == ["specification"]
+
+
+def test_a_brief_for_a_task_already_done_is_refused(guard):
+    client, _ = guard
+    goal_id = new_goal(client)
+    connection = open_session(client)
+    call(client, connection, "goal__read", lead({"goal": goal_id}))
+    call(client, connection, "code__apply_patch", lead({"diff": FIX_APP}))
+    assert "the task is done" in text_of(call(client, connection, "goal__check", lead({"task": "tests"})))
+    assert "is done already" in text_of(call(client, connection, "goal__brief", lead(brief())))
+
+
+def test_writing_subagents_with_overlapping_files_are_a_misalignment(guard):
+    client, _ = guard
+    goal_id = new_goal(client, TWO_TASKS)
+    connection = open_session(client)
+    call(client, connection, "goal__read", lead({"goal": goal_id}))
+    call(client, connection, "goal__brief", lead(brief(files=["src/"])))
+    clash = call(client, connection, "goal__brief", lead(brief(task="lint", files=["src/app.py", "docs/a.md"])))
+    assert "b1 (builder) already works in src/app.py" in text_of(clash)
+    # A verifier reads the same files without writing them; that is no clash.
+    assert "is open" in text_of(call(client, connection, "goal__brief", lead(brief(role="verifier", files=["src/"]))))
+    assert "is open" in text_of(call(client, connection, "goal__brief", lead(brief(task="lint", files=["docs/"]))))
+    assert failure_checks(client, goal_id)["misalignment"] == 1
+
+
+def test_a_subagent_changes_only_its_briefs_files(guard):
+    client, fakes = guard
+    goal_id = new_goal(client, TWO_TASKS)
+    connection = open_session(client)
+    call(client, connection, "goal__read", lead({"goal": goal_id}))
+    call(client, connection, "goal__brief", lead(brief(files=["src/"])))
+    outside = "--- a/tests/test_app.py\n+++ b/tests/test_app.py\n@@ -1 +1 @@\n-assert x\n+pass"
+    for refused in (
+        ("code__apply_patch", {"diff": outside}),
+        ("code__replace_in_file", {"path": "setup.cfg", "old": "a", "new": "b"}),
+        ("code__reset_workspace", {}),
+        ("code__apply_patch", {"diff": "no paths here"}),
+    ):
+        result = call(client, connection, refused[0], child("bld", refused[1], role="builder"))
+        assert "Denied: brief b1 covers src/" in text_of(result), refused
+    assert fakes.patch_calls == []
+    inside = call(
+        client,
+        connection,
+        "code__replace_in_file",
+        child("bld", {"path": "./src/app.py", "old": "a", "new": "b"}, role="builder"),
+    )
+    assert not inside.get("isError")
+    other_task = call(client, connection, "goal__check", child("bld", {"task": "lint"}, role="builder"))
+    assert "Your brief is for task tests" in text_of(other_task)
+    assert failure_checks(client, goal_id)["misalignment"] == 5
+
+
+def test_marking_a_task_done_without_its_check_is_a_verification_failure(guard):
+    client, _ = guard
+    goal_id = new_goal(client)
+    connection = open_session(client)
+    call(client, connection, "goal__read", lead({"goal": goal_id}))
+    for tool in ("goal__mark_done", "goal__complete", "goal__set_task"):
+        call(client, connection, tool, lead({"task": "tests"}))
+    assert failure_checks(client, goal_id) == {"specification": 0, "misalignment": 0, "verification": 3}
+    assert goal_status(client, goal_id)["tasks"][0]["done"] is False
+    assert ledger_rules("refuse") == ["verification"] * 3

@@ -25,6 +25,14 @@ brief for its role, and the brief's budget becomes its own. The role, not the br
 a lead can't give a subagent more. A lead has at most four briefs open at once; a brief closes when
 its task's check passes or the lead closes it with `goal__close_brief`.
 
+The guard checks for the three groups of failures in multi-agent work (MAST, A4), and counts each
+time one fires on the goal, for `aegis.py goal status` and the evals:
+- specification: a brief without files, a budget or a task that is still open, or a brief from a chat
+  that isn't the lead, is refused before anything starts; so is a subagent without a brief;
+- misalignment: two writing subagents given overlapping files are refused, and so is a subagent's
+  change outside its brief's files, or its check of another task;
+- verification: a task is done only when its check passes, and any other way of marking it is refused.
+
 A note is text an agent wrote. A note from a chat that had read untrusted content is marked, and
 reading it marks the reader too, so a goal's log can't carry an injection from one chat into the next
 unnoticed.
@@ -54,6 +62,8 @@ MAX_OPEN_BRIEFS = 4  # a lead's fan-out
 MAX_BRIEF = 2000
 MAX_FILES = 20
 SOURCE = "goal notes"  # the taint source a tainted chat's notes pass on
+FAILURES = ("specification", "misalignment", "verification")  # MAST's three groups (A4)
+FAILURE_KEY = "_aegis_failure"  # set on a refusal's result for the guard's ledger; never sent on
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS goals (
@@ -135,6 +145,56 @@ TOOLS = [
 
 def open_briefs(goal: dict[str, Any], lead: str) -> list[dict[str, Any]]:
     return [b for b in goal.get("briefs", []) if b["lead"] == lead and b["open"]]
+
+
+def _norm(path: str) -> str:
+    path = path.replace("\\", "/").strip()
+    while path.startswith("./"):
+        path = path[2:]
+    return path.rstrip("/")
+
+
+def in_scope(path: str, files: list[str]) -> bool:
+    """Whether a workspace path is one of a brief's files, or under one of its folders."""
+    path = _norm(path)
+    return any(path == f or path.startswith(f + "/") for f in map(_norm, files))
+
+
+def overlap(a: list[str], b: list[str]) -> list[str]:
+    """The entries of `a` that are in `b`'s scope or hold some of it."""
+    return [f for f in a if in_scope(f, b) or any(in_scope(g, [f]) for g in b)]
+
+
+def written_paths(tool: str, arguments: dict[str, Any]) -> list[str] | None:
+    """The workspace paths a code tool call changes, or None if it can't be told."""
+    if tool == "code__replace_in_file":
+        path = arguments.get("path")
+        return [path] if isinstance(path, str) and path.strip() else None
+    if tool == "code__apply_patch":
+        diff = arguments.get("diff")
+        if not isinstance(diff, str):
+            return None
+        paths = []
+        for line in diff.splitlines():
+            if line.startswith(("--- ", "+++ ")):
+                name = line[4:].split("\t")[0].strip()
+                if name != "/dev/null":
+                    paths.append(name[2:] if name.startswith(("a/", "b/")) else name)
+        return sorted(set(paths)) or None
+    return None  # reset_workspace and anything else: not scoped to files
+
+
+def count_failure(goal: dict[str, Any], mode: str, chat: str, text: str) -> None:
+    """Count a failure check that fired, with a line in the log."""
+    failures = goal.setdefault("failures", dict.fromkeys(FAILURES, 0))
+    failures[mode] = failures.get(mode, 0) + 1
+    goal["log"].append({"at": time.time(), "kind": "failure", "chat": chat, "text": f"{mode}: {text}"})
+
+
+def _refused(text: str, mode: str) -> dict[str, Any]:
+    result = _text_result(text, error=True)
+    result[FAILURE_KEY] = mode
+    return result
 
 
 class GoalError(ValueError):
@@ -229,6 +289,7 @@ def new_goal(spec: Any, now: float | None = None) -> dict[str, Any]:
         "used": {"tool_calls": 0, "rounds": 0, "started": None},
         "chats": [],
         "briefs": [],
+        "failures": dict.fromkeys(FAILURES, 0),
         "log": [{"at": now or time.time(), "kind": "created", "text": "goal created by the user"}],
     }
 
@@ -311,6 +372,12 @@ class GoalStore:
         self.put(goal_id, goal)
         return goal
 
+    def failure(self, goal_id: str, mode: str, chat: str, text: str) -> None:
+        goal = self.get(goal_id)
+        if goal is not None:
+            count_failure(goal, mode, chat, text)
+            self.put(goal_id, goal)
+
     def spend(self, goal_id: str) -> str:
         """Count one tool call from a chat working on the goal: why it may not run, or ""."""
         goal = self.get(goal_id)
@@ -338,8 +405,14 @@ def summary(goal_id: str, goal: dict[str, Any], entries: int = SHOWN_LOG) -> dic
         "budget_left": left(goal),
         "budget_spent": spent(goal),
         "open_briefs": [_shown_brief(b) for b in goal.get("briefs", []) if b["open"]],
+        "failure_checks": {**dict.fromkeys(FAILURES, 0), **goal.get("failures", {})},
         "log": goal["log"][-entries:],
     }
+
+
+def _writes(role: Any) -> bool:
+    """Whether a role can change the workspace: its briefs mustn't share files."""
+    return role is not None and any(role.allows(t) for t in ("code__apply_patch", "code__replace_in_file"))
 
 
 def _shown_brief(brief: dict[str, Any]) -> dict[str, Any]:
@@ -398,20 +471,22 @@ class GoalServer:
                         0, {"type": "text", "text": "Your brief:\n" + json.dumps(_shown_brief(mine), indent=2)}
                     )
             return result, goal_id, carries
-        if tool not in ("note", "check", "brief", "close_brief"):
-            return _text_result(
-                f"There is no goal__{tool}. A task is marked done only when goal__check runs its check and it "
-                "passes; nothing else changes a task.", error=True), working_on, False  # fmt: skip
         goal = self.store.get(working_on) if working_on else None
+        if tool not in ("note", "check", "brief", "close_brief"):
+            text = (f"There is no goal__{tool}. A task is marked done only when goal__check runs its check and it "
+                    "passes; nothing else changes a task.")  # fmt: skip
+            if goal is not None:
+                count_failure(goal, "verification", chat, f"goal__{tool} was called")
+                self.store.put(working_on, goal)
+            return _refused(text, "verification"), working_on, False
         if goal is None:
             return _text_result("Read the goal first: goal__read with its ID.", error=True), working_on, False
         if tool in ("brief", "close_brief"):
-            if brief or not working_on:
-                return (
-                    _text_result("Only the lead, the chat the user is in, writes briefs.", error=True),
-                    working_on,
-                    False,
-                )
+            if brief:
+                count_failure(goal, "specification", chat, f"a subagent with brief {brief} tried goal__{tool}")
+                self.store.put(working_on, goal)
+                refused = _refused("Only the lead, the chat the user is in, writes briefs.", "specification")
+                return refused, working_on, False
             if tool == "brief":
                 return self._brief(working_on, goal, arguments, chat), working_on, False
             return self._close(working_on, goal, str(arguments.get("brief", "")), chat), working_on, False
@@ -426,8 +501,10 @@ class GoalServer:
         task = str(arguments.get("task", ""))
         mine = next((b for b in goal.get("briefs", []) if b["id"] == brief), None) if brief else None
         if mine and task != mine["task"]:
+            count_failure(goal, "misalignment", chat, f"brief {brief} checked task {task}, not {mine['task']}")
+            self.store.put(working_on, goal)
             return (
-                _text_result(f"Your brief is for task {mine['task']}; check that one.", error=True),
+                _refused(f"Your brief is for task {mine['task']}; check that one.", "misalignment"),
                 working_on,
                 False,
             )
@@ -452,10 +529,24 @@ class GoalServer:
             if calls > left(goal)["tool_calls"]:
                 raise GoalError(f"tool_calls: the goal has {left(goal)['tool_calls']} left")
             text = _text(arguments.get("text"), "text", MAX_BRIEF)
+            if task["done"]:
+                raise GoalError(f"task {task['id']} is done already: its check passed")
             if len(open_briefs(goal, lead)) >= MAX_OPEN_BRIEFS:
                 raise GoalError(f"{MAX_OPEN_BRIEFS} briefs are open; close one with goal__close_brief first")
         except GoalError as exc:
-            return _text_result(f"Brief refused: {exc}.", error=True)
+            count_failure(goal, "specification", lead, f"brief refused: {exc}")
+            self.store.put(goal_id, goal)
+            return _refused(f"Brief refused: {exc}.", "specification")
+        if _writes(role):
+            for other in open_briefs(goal, lead):
+                shared = overlap(files, other["files"])
+                if shared and _writes(roles.get(other["role"])):
+                    why = f"{other['id']} ({other['role']}) already works in {', '.join(shared)}"
+                    count_failure(goal, "misalignment", lead, f"brief refused: {why}")
+                    self.store.put(goal_id, goal)
+                    return _refused(
+                        f"Brief refused: {why}. Give two writing subagents files apart, or close "
+                        f"{other['id']} first.", "misalignment")  # fmt: skip
         brief_id = f"b{len(goal.get('briefs', [])) + 1}"
         goal.setdefault("briefs", []).append({"id": brief_id, "lead": lead, "role": role.name, "task": task["id"],
                                               "check": task["check"], "files": files, "tool_calls": calls,

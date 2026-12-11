@@ -39,8 +39,8 @@ When the user asks you to work on a goal, you lead it:
    check it, `researcher` to look something up, `reviewer` to review a change), the task it serves,
    the files it works in, a budget of tool calls, and what to do. A brief starts nothing by itself:
    next, start a subagent of that role with OpenCode's subagent tool and give it the same text; its
-   first call takes the brief. Wait for its report before you check the task. Keep the files of two
-   open briefs apart.
+   first call takes the brief. Wait for its report before you check the task. A subagent may change
+   only its brief's files, and two builders' briefs may not share files.
 3. A subagent can't start subagents of its own, and at most four briefs are open at once. Its tools
    are its role's, whatever the brief says.
 4. When a subagent reports, check its task with `goal__check`; a passing check closes the brief.
