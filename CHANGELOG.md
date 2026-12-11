@@ -15,7 +15,10 @@ All notable changes to this project are recorded here. The format follows
   a clean copy with the tests put back, and the report gives tasks finished, held calls, wall time and
   tokens for each arm, and whether hierarchies beat one agent. On the first run they didn't: one agent
   finished 11 of 12 tasks and a hierarchy 3, so hierarchies stay opt-in
-  ([write-up](docs/validation/goals-eval-2026-12-11-windows11-rtx4070/README.md)).
+  ([write-up](docs/validation/goals-eval-2026-12-11-windows11-rtx4070/README.md)). After the fixes
+  below, a hierarchy finished 8 of 12 with no interventions, still fewer than one agent
+  ([write-up](docs/validation/goals-hierarchy-2026-12-11-windows11-rtx4070/README.md)). The eval
+  gives each proof task in a goal its fixture's `keep` lines, so the goal's own check holds it to them.
 
 - `aegis.py up` starts llama-server with `--metrics`, so its token counters can be read.
 
