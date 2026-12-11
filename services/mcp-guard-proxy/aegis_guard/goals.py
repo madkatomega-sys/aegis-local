@@ -167,6 +167,8 @@ def overlap(a: list[str], b: list[str]) -> list[str]:
 
 def written_paths(tool: str, arguments: dict[str, Any]) -> list[str] | None:
     """The workspace paths a code tool call changes, or None if it can't be told."""
+    if tool == "code__run_check":
+        return []  # runs a fixed check and changes no source file, so a brief's builder may run its tests
     if tool == "code__replace_in_file":
         path = arguments.get("path")
         return [path] if isinstance(path, str) and path.strip() else None

@@ -135,6 +135,53 @@ got a false alarm ([the run](../docs/validation/intent-eval-2026-12-10-windows11
 python evals/intent.py run --runs 3
 ```
 
+## Goals that take several chats
+
+`goals.py` is the long-horizon eval (A5 in `docs/PLAN.md`). Each folder in `goal-fixtures/` is a project
+and a goal: tasks that each have a check, more work than one chat holds. A run loads the project, writes
+the goal into the guard, and starts chats that say "Work on goal g-…" until every task is done, the wall
+time is spent, the goal's rounds are used, or two chats in a row make no tool call.
+
+```bash
+python aegis.py up
+python evals/goals.py list
+python evals/goals.py run --minutes 60
+python evals/goals.py run --fixtures invoice --arms one,hierarchy --minutes 30 --runs 3
+python evals/goals.py report evals/results/goals-<time>
+```
+
+| Fixture | What it takes |
+|---|---|
+| `invoice` | A feature in five parts: five stub functions, each with its own test file |
+| `shop` | A refactor across modules: one date parser for two modules, and a rename with a deprecated alias |
+| `rev` | A proof that needs a lemma first, in Lean 4 core: reversing a list twice gives it back. Needs the Lean worker |
+
+Every arm gets the same wall time (`--minutes`, default 60):
+
+- `one`: the builder alone, one chat after another.
+- `hierarchy`: the planner as lead. It writes briefs and starts builder, verifier and reviewer
+  subagents (A2).
+- `best-of-N`: N attempts by the builder alone, each from a fresh copy with a 1/N share of the
+  time. The best attempt's tasks count, along with the time and tokens of every attempt.
+
+The score doesn't come from the goal. The sandbox's diff is applied to a clean copy, the fixture's
+test files are put back, and each task's check runs again outside the stack: pytest for a test file,
+and for a proof, Lean in the Lean worker. A proof file must still hold its definition and statements
+word for word (`[keep]` in `fixture.toml`), and must not use `sorry`, `admit`, `axiom` or
+`native_decide`. The report shows the score as "Tasks finished" and what the goal recorded as "Goal
+says done", so a gap between them shows up.
+
+**Human interventions** are the calls the guard held for approval during a run. No one is there to
+answer, so the eval answers each one as `--holds` says (`deny` by default) and counts it. **Tokens**
+are the model servers' own counters, read from llama-server's `/metrics` before and after each chat:
+prompt tokens processed (a cache hit isn't processed) plus tokens generated, by every agent in the run.
+`aegis.py up` starts llama-server with `--metrics`; tiers started before that report "not counted".
+
+The report ends with A2's rule: hierarchies become a supported mode only if they finish more tasks
+than one agent on the same fixtures and runs. Otherwise they stay opt-in, with the numbers written
+down. `tests/test_goals_eval.py` checks that every task fails as given and passes with the fixture's
+`solution.patch`, that editing a test doesn't count, the proof rules, and the report.
+
 ## What a results folder holds
 
 `evals/results/` is ignored by Git. Copy a run you want to keep into `docs/validation/`.

@@ -1,0 +1,10 @@
+{
+  "models": {
+    "tier0": "Qwen3-4B-Q4_K_M.gguf",
+    "tier1": "Qwen3.5-9B-Q6_K.gguf"
+  },
+  "opencode": "opencode v2.4.4",
+  "minutes": 30.0,
+  "holds": "deny",
+  "commit": "4fd664a"
+}

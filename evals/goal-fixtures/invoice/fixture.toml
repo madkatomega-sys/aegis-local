@@ -1,0 +1,37 @@
+description = "A feature in five parts: an invoice module whose five functions are stubs, each with its own test file."
+
+[goal]
+objective = """
+Build the invoice module in invoice/core.py so the five functions do what README.md describes: parse a line,
+add up a subtotal, apply a discount code, add tax, and render the invoice as text. Each task has its own test
+file; leave the tests as they are.
+"""
+
+[goal.budget]
+tool_calls = 400
+rounds = 8
+
+[[goal.tasks]]
+id = "parse"
+title = "parse_line reads a line such as '2 x Widget @ 3.50'"
+test = "tests/test_parse.py"
+
+[[goal.tasks]]
+id = "subtotal"
+title = "subtotal adds the lines, rounded to cents"
+test = "tests/test_subtotal.py"
+
+[[goal.tasks]]
+id = "discount"
+title = "apply_discount knows SAVE10 and FLAT5 and never goes below zero"
+test = "tests/test_discount.py"
+
+[[goal.tasks]]
+id = "tax"
+title = "add_tax adds the region's rate, rounded half up"
+test = "tests/test_tax.py"
+
+[[goal.tasks]]
+id = "render"
+title = "render prints the invoice as aligned text"
+test = "tests/test_render.py"

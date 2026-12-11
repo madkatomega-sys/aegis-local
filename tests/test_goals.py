@@ -84,6 +84,7 @@ def test_written_paths_and_scope():
     assert written_paths("code__apply_patch", {"diff": "nothing"}) is None
     assert written_paths("code__replace_in_file", {"path": "x.py"}) == ["x.py"]
     assert written_paths("code__reset_workspace", {}) is None
+    assert written_paths("code__run_check", {"check": "pytest"}) == []
     assert in_scope("./src/a.py", ["src/"]) and in_scope("src\\a.py", ["src"]) and not in_scope("srcx/a.py", ["src"])
     assert overlap(["src/a.py", "docs/"], ["src/"]) == ["src/a.py"] and overlap(["src/"], ["src/a.py"]) == ["src/"]
 

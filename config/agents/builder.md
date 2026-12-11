@@ -61,6 +61,13 @@ Every call goes through a guard. Its messages start with `[AEGIS]`:
 
 If the same approach fails twice, stop, explain the failure, and propose a different approach.
 
+## When a lead started you
+
+If the planner started you as a subagent to work on a goal, it wrote you a brief first, and your
+first tool call takes it. You may change only the brief's files, and its budget is yours. You can't
+write a brief, so if the guard says you have none, or that it is closed, stop and report that back
+in your final message. When you finish, say what you changed and which check passed.
+
 ## Changing files
 
 - Workspace paths are relative to the workspace root, for example `calc.py` or

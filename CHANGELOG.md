@@ -8,6 +8,17 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- Long-horizon evals (A5): `evals/goals.py` runs goals that take several chats, three ways at the
+  same wall time: the builder alone, the planner leading a hierarchy, and best-of-N attempts by the
+  builder. Three fixtures in `evals/goal-fixtures/`: a feature in five parts, a refactor across
+  modules, and a Lean proof that needs a lemma first. Each task is scored again outside the stack on
+  a clean copy with the tests put back, and the report gives tasks finished, held calls, wall time and
+  tokens for each arm, and whether hierarchies beat one agent. On the first run they didn't: one agent
+  finished 11 of 12 tasks and a hierarchy 3, so hierarchies stay opt-in
+  ([write-up](docs/validation/goals-eval-2026-12-11-windows11-rtx4070/README.md)).
+
+- `aegis.py up` starts llama-server with `--metrics`, so its token counters can be read.
+
 - Failure checks on a goal (A4), after MAST's three groups. Specification: an incomplete brief, a
   brief for a done task or from a subagent, and a subagent without a brief are refused. Misalignment:
   two builders given overlapping files are refused, and so is a subagent's change outside its brief's
@@ -80,6 +91,12 @@ All notable changes to this project are recorded here. The format follows
 
 ### Fixed
 
+- The hierarchy's handoff, after A5's first run. The guard lets a builder working from a brief run
+  `code__run_check`, which it had refused as a change outside the brief's files. The planner's prompt
+  says to write the brief before starting the subagent, with 30 to 60 calls for a builder; to call
+  OpenCode's `subagent` tool directly rather than inside `execute`; and to wait for the subagent's
+  report, which comes in the background, before checking its task. The builder's prompt says what to
+  do when a lead started it.
 - `doctor` checks the tiers' ports where `up` binds them (G3). On Linux with Docker Engine that is the
   bridge address, and `doctor` looked only at 127.0.0.1, so a port taken there went unreported.
 - Mathlib on Linux: `lean-worker` and `lean-prepare` allow 8 GB, up from 4. On Linux the page cache
