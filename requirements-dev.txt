@@ -2,7 +2,7 @@ pytest>=9.2.0,<10
 ruff>=0.17.6,<1
 pyyaml>=6.0.4,<7
 # Service dependencies the tests import directly
-fastapi>=0.165.0,<1
+fastapi>=0.165.2,<1
 # 1.46.0 changed get_logger(), and FastAPI 0.165.1 still calls it the old way: every request fails.
 opentelemetry-api>=1.44.0,<1.46
 httpx>=0.29.0,<1
