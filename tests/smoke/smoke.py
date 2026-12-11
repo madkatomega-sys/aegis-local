@@ -3,7 +3,9 @@
 Start the stack with the fixture overlay (and the stub model overlay if no llama-server is
 running), then:
 
-    python tests/smoke/smoke.py --client-token ... --admin-token ...
+    python tests/smoke/smoke.py --client-token=... --admin-token=...
+
+Give each token with `=`: a token can start with "-", which would otherwise read as a flag.
 
 Checks the router, the guard's authentication and tool listing, every sandbox worker, the
 math worker's time limit, the prompt-injection hold, the circuit breaker, and (with --compose)

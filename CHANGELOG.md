@@ -91,6 +91,9 @@ All notable changes to this project are recorded here. The format follows
 
 ### Fixed
 
+- The smoke test's tokens are passed as `--client-token=...`, in CI and in the release check's E3.
+  Tokens from `token_urlsafe` start with "-" about one time in 64, and argparse then took the token for
+  a flag: CI failed now and then, and E3 would fail every time for a user whose token starts so.
 - The hierarchy's handoff, after A5's first run. The guard lets a builder working from a brief run
   `code__run_check`, which it had refused as a change outside the brief's files. The planner's prompt
   says to write the brief before starting the subagent, with 30 to 60 calls for a builder; to call
