@@ -106,6 +106,11 @@ All notable changes to this project are recorded here. The format follows
   of the files Lean maps counts against a container's limit, and `import Mathlib` peaked at 6.2 GB;
   at 4 GB, `aegis.py lean mathlib` stalled. The release check's E12 now runs its Mathlib probe under
   the worker's limit, so it would see this.
+- A goal's proof check passed a proof of a different statement: it asked only that the file build
+  without `sorry`. A `proof` task now lists the lines to `keep`, and the check fails if one is gone or
+  sits in a comment, or if a kept theorem rests on an axiom beyond Lean's three standard ones (a new
+  `axiom`, `native_decide`), which Lean's `#print axioms` shows. Such a failure counts as a
+  verification failure check on the goal.
 
 ## [0.5.0] - 2026-12-07
 
