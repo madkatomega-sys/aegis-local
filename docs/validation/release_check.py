@@ -338,8 +338,9 @@ def e3_smoke(check: Check) -> None:
     t.run([*compose, "up", "-d", "--build", "--wait", "--wait-timeout", "300"], env=env, setup=True)
     try:
         code, _ = t.run(
-            [PY, "tests/smoke/smoke.py", "--client-token", tokens["AEGIS_CLIENT_TOKEN"],
-             "--admin-token", tokens["AEGIS_ADMIN_TOKEN"], "--compose", " ".join(compose)],
+            # One argument each: a token can start with "-", which argparse would take for a flag.
+            [PY, "tests/smoke/smoke.py", f"--client-token={tokens['AEGIS_CLIENT_TOKEN']}",
+             f"--admin-token={tokens['AEGIS_ADMIN_TOKEN']}", "--compose", " ".join(compose)],
             env=env, shown=f"python tests/smoke/smoke.py --client-token <client token> --admin-token <admin token> "
                            f"--compose \"{' '.join(compose)}\"",
         )  # fmt: skip
