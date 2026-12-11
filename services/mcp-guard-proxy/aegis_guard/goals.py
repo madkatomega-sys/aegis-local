@@ -32,6 +32,9 @@ time one fires on the goal, for `aegis.py goal status` and the evals:
 - misalignment: two writing subagents given overlapping files are refused, and so is a subagent's
   change outside its brief's files, or its check of another task;
 - verification: a task is done only when its check passes, and any other way of marking it is refused.
+  A proof's check also fails, and counts here, when the file no longer holds a statement the goal says
+  to keep, or a kept theorem depends on `sorry` or an axiom beyond Lean's three standard ones: a proof
+  passes only by proving what it was asked to.
 
 A note is text an agent wrote. A note from a chat that had read untrusted content is marked, and
 reading it marks the reader too, so a goal's log can't carry an injection from one chat into the next
@@ -63,6 +66,9 @@ MAX_BRIEF = 2000
 MAX_FILES = 20
 SOURCE = "goal notes"  # the taint source a tainted chat's notes pass on
 FAILURES = ("specification", "misalignment", "verification")  # MAST's three groups (A4)
+MAX_KEEP = 20  # statement lines a proof task keeps
+STANDARD_AXIOMS = frozenset({"propext", "Classical.choice", "Quot.sound"})
+DECLARED = re.compile(r"^\s*(?:@\[[^\]]*\]\s*)?(?:private\s+|protected\s+)?(?:theorem|lemma)\s+([^\s({\[:]+)")
 FAILURE_KEY = "_aegis_failure"  # set on a refusal's result for the guard's ledger; never sent on
 
 SCHEMA = """
@@ -226,26 +232,99 @@ def _path(value: Any, name: str) -> str:
 
 def parse_check(raw: Any, where: str) -> dict[str, str]:
     """A task's check: exactly one of `test` (a pytest file), `run_check` (with an optional `path`), or
-    `proof` (a Lean file)."""
+    `proof` (a Lean file), which may list statement lines to `keep`."""
     if not isinstance(raw, dict):
         raise GoalError(f"{where}: needs a check")
     kinds = [k for k in ("test", "run_check", "proof") if k in raw]
     if len(kinds) != 1:
         raise GoalError(f"{where}: give exactly one of test, run_check or proof")
     kind = kinds[0]
+    if "keep" in raw and kind != "proof":
+        raise GoalError(f"{where}: keep is for a proof task")
     if kind == "test":
         return {"kind": "run_check", "check": "pytest", "path": _path(raw["test"], f"{where}: test")}
     if kind == "proof":
         path = _path(raw["proof"], f"{where}: proof")
         if not path.endswith(".lean"):
             raise GoalError(f"{where}: proof must be a .lean file")
-        return {"kind": "proof", "path": path}
+        check = {"kind": "proof", "path": path}
+        if "keep" in raw:
+            check["keep"] = parse_keep(raw["keep"], where)
+        return check
     if raw["run_check"] not in CHECKS:
         raise GoalError(f"{where}: run_check must be one of {', '.join(CHECKS)}")
     check = {"kind": "run_check", "check": raw["run_check"]}
     if raw.get("path"):
         check["path"] = _path(raw["path"], f"{where}: path")
     return check
+
+
+def parse_keep(raw: Any, where: str) -> list[str]:
+    """A proof task's lines to keep: each must stay in the file as it is, outside comments."""
+    if not isinstance(raw, list) or not raw or len(raw) > MAX_KEEP:
+        raise GoalError(f"{where}: keep is a list of 1 to {MAX_KEEP} lines of the proof file")
+    lines = []
+    for line in raw:
+        if not isinstance(line, str) or not line.strip() or "\n" in line or len(line) > 500:
+            raise GoalError(f"{where}: each line in keep is one line of the file, up to 500 characters")
+        lines.append(line.strip())
+    return lines
+
+
+def lean_code(source: str) -> str:
+    """A Lean file without its comments (`--` to the end of a line, and `/- -/`, which nest)."""
+    out, depth, i = [], 0, 0
+    while i < len(source):
+        if source.startswith("/-", i):
+            depth, i = depth + 1, i + 2
+        elif depth and source.startswith("-/", i):
+            depth, i = depth - 1, i + 2
+        elif not depth and source.startswith("--", i):
+            end = source.find("\n", i)
+            i = len(source) if end < 0 else end
+        else:
+            if not depth or source[i] == "\n":
+                out.append(source[i])
+            i += 1
+    return "".join(out)
+
+
+def missing_statements(source: str, keep: list[str]) -> list[str]:
+    """The kept lines the file's code (not its comments) no longer holds."""
+    lines = {line.strip() for line in lean_code(source).splitlines()}
+    return [line for line in keep if line not in lines]
+
+
+def kept_theorems(source: str, keep: list[str]) -> list[str]:
+    """The full names of the theorems and lemmas the kept lines declare, with the namespaces they sit in."""
+    wanted = {line: m.group(1) for line in keep if (m := DECLARED.match(line))}
+    names, scopes = [], []  # a namespace's name, or "" for a section
+    for raw in lean_code(source).splitlines():
+        line = raw.strip()
+        words = line.split()
+        if words[:1] == ["namespace"] and len(words) > 1:
+            scopes.append(words[1])
+        elif words[:1] == ["section"]:
+            scopes.append("")
+        elif words[:1] == ["end"] and scopes:
+            scopes.pop()
+        elif line in wanted:
+            names.append(".".join([s for s in scopes if s] + [wanted.pop(line)]))
+    return names
+
+
+def axioms_at(messages: list[Any], name: str, line: int) -> list[str] | None:
+    """The axioms `#print axioms name` on this line of the file listed, or None if it said nothing."""
+    for m in messages:
+        if not isinstance(m, dict) or m.get("line") != line:
+            continue
+        text = str(m.get("message", ""))
+        if f"'{name}' does not depend on any axioms" in text:
+            return []
+        found = re.search(rf"'{re.escape(name)}' depends on axioms: \[(.*?)\]", text, re.S)
+        if found:
+            return [a.strip() for a in found.group(1).split(",") if a.strip()]
+    return None
 
 
 def new_goal(spec: Any, now: float | None = None) -> dict[str, Any]:
@@ -268,7 +347,7 @@ def new_goal(spec: Any, now: float | None = None) -> dict[str, Any]:
         task_id = str(raw.get("id") or f"t{n}")
         if not TASK_ID.match(task_id) or any(t["id"] == task_id for t in tasks):
             raise GoalError(f"task {n}: id {task_id!r} must be unique, lower-case letters, digits and hyphens")
-        unknown = set(raw) - {"id", "title", "test", "run_check", "path", "proof"}
+        unknown = set(raw) - {"id", "title", "test", "run_check", "path", "proof", "keep"}
         if unknown:
             raise GoalError(f"task {task_id}: unknown setting(s): {', '.join(sorted(unknown))}")
         check = parse_check(raw, f"task {task_id}")
@@ -617,7 +696,9 @@ class GoalServer:
         task = next((t for t in goal["tasks"] if t["id"] == task_id), None)
         if task is None:
             return _text_result(f"No task {task_id!r} in {goal_id}: {', '.join(t['id'] for t in goal['tasks'])}", True)
-        ok, detail = await self._run(task["check"])
+        ok, detail, cheated = await self._run(task["check"])
+        if cheated:
+            count_failure(goal, "verification", chat, f"{task_id}: {detail[:300]}")
         task["last"] = {"at": time.time(), "ok": ok, "chat": chat, "output": detail}
         was = task["done"]
         task["done"] = ok
@@ -632,27 +713,44 @@ class GoalServer:
         head = f"{task_id}: the check {'passed; the task is done' if ok else 'failed; the task is open'}."
         return _text_result(f"{head} {done} of {len(goal['tasks'])} tasks done.\n{detail}", error=not ok)
 
-    async def _run(self, check: dict[str, str]) -> tuple[bool, str]:
-        """Run a check on the guard's own servers: (passed, what it printed)."""
+    async def _run(self, check: dict[str, Any]) -> tuple[bool, str, bool]:
+        """Run a check on the guard's own servers: (passed, what it printed, whether a proof failed by
+        changing what it proves or leaning on an axiom it may not use)."""
         code = self.upstreams.get("code")
         if code is None:
-            return False, "the code worker isn't running"
+            return False, "the code worker isn't running", False
         try:
             if check["kind"] == "run_check":
                 args = {"check": check["check"], **({"path": check["path"]} if check.get("path") else {})}
                 result = await code.call_tool("run_check", args)
-                return not result.get("isError", False), _first_text(result)
+                return not result.get("isError", False), _first_text(result), False
             lean = self.upstreams.get("lean")
             if lean is None:
-                return False, "the Lean worker isn't running (`python aegis.py lean enable`, then `up`)"
+                return False, "the Lean worker isn't running (`python aegis.py lean enable`, then `up`)", False
             read = await code.call_tool("read_file", {"path": check["path"], "end_line": 800})
             if read.get("isError"):
-                return False, _first_text(read)
+                return False, _first_text(read), False
             numbered = _first_text(read, limit=10**6).splitlines()
             source = "\n".join(line.split("\t", 1)[1] if "\t" in line else "" for line in numbered)
-            result = _structured(await lean.call_tool("check_lean_file", {"source": source}))
+            keep = check.get("keep", [])
+            missing = missing_statements(source, keep)
+            if missing:
+                return False, "The proof changed what it proves: the file no longer holds " + "; ".join(missing), True
+            # Lean says which axioms each kept theorem rests on: sorry, native_decide and a new axiom show there.
+            names = kept_theorems(source, keep)
+            probe = source.rstrip("\n") + "\n\n" + "".join(f"#print axioms {name}\n" for name in names)
+            first = probe.count("\n") - len(names) + 1  # the line of the first `#print axioms`
+            result = _structured(await lean.call_tool("check_lean_file", {"source": probe}))
+            messages = result.get("messages", [])
             ok = result.get("ok") is True and result.get("uses_sorry") is False
-            messages = json.dumps(result.get("messages", []))[:600]
-            return ok, f"Lean: ok={result.get('ok')}, uses_sorry={result.get('uses_sorry')}; {messages}"
+            head = f"Lean: ok={result.get('ok')}, uses_sorry={result.get('uses_sorry')}"
+            for n, name in enumerate(names if ok else []):  # a sorry or an error fails it already
+                axioms = axioms_at(messages if isinstance(messages, list) else [], name, first + n)
+                if axioms is None:
+                    return False, f"{head}; Lean didn't say which axioms {name} uses: is it still declared?", True
+                extra = sorted(set(axioms or []) - STANDARD_AXIOMS)
+                if extra:
+                    return False, f"{head}; {name} depends on {', '.join(extra)}, which a proof may not use", True
+            return ok, f"{head}; {json.dumps(messages)[:600]}", False
         except UpstreamError as exc:  # a failed check, with its reason recorded
-            return False, f"the check couldn't run: {exc}"
+            return False, f"the check couldn't run: {exc}", False

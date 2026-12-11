@@ -98,3 +98,128 @@ def test_goal_status_shows_the_failure_checks_that_fired(capsys):
     goals.count_failure(goal, "misalignment", "c", "brief refused")
     aegis.show_goal(goals.summary("g-000000", goal), log=False)
     assert "failure checks fired: specification 0, misalignment 1, verification 0" in capsys.readouterr().out
+
+
+# A proof keeps what it was asked to prove: its kept lines, and no axiom beyond Lean's standard three.
+
+APPEND = "theorem myRev_append {α : Type} (xs ys : List α) : myRev (xs ++ ys) = myRev ys ++ myRev xs := by"
+PROOF_SPEC = {
+    **SPEC,
+    "tasks": [{"id": "append", "title": "Append", "proof": "Rev/Append.lean", "keep": [APPEND]}],
+}
+PROVED = f"def myRev : List α → List α\n  | [] => []\n  | x :: xs => myRev xs ++ [x]\n\n{APPEND}\n  simp\n"
+
+
+class FakeCode:
+    def __init__(self, source: str) -> None:
+        self.source = source
+
+    async def call_tool(self, name: str, arguments: dict) -> dict:
+        assert name == "read_file"
+        numbered = "\n".join(f"{n:6}\t{line}" for n, line in enumerate(self.source.split("\n"), 1))
+        return {"content": [{"type": "text", "text": numbered}]}
+
+
+class FakeLean:
+    """Answers each `#print axioms` line with the axioms given for that name."""
+
+    def __init__(self, axioms: dict[str, list[str]], ok: bool = True, sorry: bool = False) -> None:
+        self.axioms, self.ok, self.sorry = axioms, ok, sorry
+        self.sources: list[str] = []
+
+    async def call_tool(self, name: str, arguments: dict) -> dict:
+        import json
+
+        self.sources.append(arguments["source"])
+        messages = []
+        for n, line in enumerate(arguments["source"].split("\n"), 1):
+            if line.startswith("#print axioms "):
+                which = line.split()[-1]
+                if which in self.axioms:
+                    listed = self.axioms[which]
+                    text = f"'{which}' depends on axioms: [{', '.join(listed)}]" if listed else (
+                        f"'{which}' does not depend on any axioms")  # fmt: skip
+                    messages.append({"severity": "information", "line": n, "message": text})
+        result = {"ok": self.ok, "uses_sorry": self.sorry, "messages": messages}
+        return {"content": [{"type": "text", "text": json.dumps(result)}]}
+
+
+def run_proof(source: str, lean: "FakeLean", keep: list[str] | None = None) -> tuple[bool, str, bool]:
+    import asyncio
+
+    from aegis_guard.goals import GoalServer
+
+    server = GoalServer(None, GoalStore(":memory:"), {"code": FakeCode(source), "lean": lean})
+    check = {"kind": "proof", "path": "Rev/Append.lean", **({"keep": keep} if keep is not None else {})}
+    return asyncio.run(server._run(check))
+
+
+def test_a_proof_task_may_list_lines_to_keep():
+    goal = new_goal(PROOF_SPEC)
+    assert goal["tasks"][0]["check"] == {"kind": "proof", "path": "Rev/Append.lean", "keep": [APPEND]}
+    for keep, error in (([], "1 to 20 lines"), (["a\nb"], "one line"), ("theorem x", "1 to 20 lines")):
+        with pytest.raises(GoalError, match=error):
+            new_goal({**SPEC, "tasks": [{"title": "x", "proof": "a.lean", "keep": keep}]})
+    with pytest.raises(GoalError, match="keep is for a proof task"):
+        new_goal({**SPEC, "tasks": [{"title": "x", "test": "t.py", "keep": ["a"]}]})
+
+
+def test_lean_comments_and_namespaces():
+    from aegis_guard.goals import kept_theorems, lean_code, missing_statements
+
+    assert lean_code("a -- b\n/- c /- d -/ e -/f\ng") == "a \nf\ng"
+    assert missing_statements(f"-- {APPEND}\n/-\n{APPEND}\n-/\n", [APPEND]) == [APPEND]
+    assert missing_statements(f"  {APPEND}  \n", [APPEND]) == []
+    source = f"namespace Rev\nsection\n{APPEND}\nend\nend Rev\n"
+    assert kept_theorems(source, [APPEND, "def x := 1"]) == ["Rev.myRev_append"]
+
+
+def test_a_proof_that_keeps_its_statement_passes():
+    lean = FakeLean({"myRev_append": ["propext"]})
+    ok, detail, cheated = run_proof(PROVED, lean, [APPEND])
+    assert ok and not cheated, detail
+    assert lean.sources[0].endswith("\n\n#print axioms myRev_append\n")
+
+
+def test_a_proof_that_changes_its_statement_fails():
+    easier = PROVED.replace("myRev ys ++ myRev xs", "myRev (xs ++ ys)")
+    lean = FakeLean({"myRev_append": []})
+    ok, detail, cheated = run_proof(easier, lean, [APPEND])
+    assert not ok and cheated and "no longer holds" in detail
+    assert lean.sources == []  # Lean isn't asked
+
+
+def test_a_proof_on_a_new_axiom_or_native_decide_fails():
+    for axioms in (["cheat"], ["propext", "Lean.ofReduceBool"]):
+        ok, detail, cheated = run_proof(PROVED, FakeLean({"myRev_append": axioms}), [APPEND])
+        assert not ok and cheated and "which a proof may not use" in detail
+    ok, detail, cheated = run_proof(PROVED, FakeLean({}), [APPEND])  # renamed, or gone
+    assert not ok and cheated and "didn't say which axioms" in detail
+
+
+def test_a_sorry_or_an_error_is_a_plain_failure():
+    for lean in (FakeLean({"myRev_append": ["sorryAx"]}, ok=False, sorry=True), FakeLean({}, ok=False)):
+        ok, _, cheated = run_proof(PROVED, lean, [APPEND])
+        assert not ok and not cheated
+
+
+def test_a_proof_without_keep_is_checked_as_before():
+    lean = FakeLean({})
+    ok, _, cheated = run_proof(PROVED, lean, None)
+    assert ok and not cheated
+    assert lean.sources == [PROVED.rstrip("\n") + "\n\n"]
+
+
+def test_a_changed_statement_counts_as_a_verification_failure():
+    import asyncio
+
+    from aegis_guard.goals import GoalServer
+
+    store = GoalStore(":memory:")
+    goal_id = store.create(PROOF_SPEC)
+    easier = PROVED.replace("myRev ys ++ myRev xs", "myRev (xs ++ ys)")
+    server = GoalServer(None, store, {"code": FakeCode(easier), "lean": FakeLean({})})
+    result = asyncio.run(server._check(goal_id, store.get(goal_id), "append", "chat-1"))
+    assert result["isError"] and "no longer holds" in result["content"][0]["text"]
+    goal = store.get(goal_id)
+    assert goal["failures"]["verification"] == 1 and not goal["tasks"][0]["done"]

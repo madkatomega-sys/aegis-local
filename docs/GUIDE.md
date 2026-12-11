@@ -440,8 +440,11 @@ the call, and counts each time one fires on the goal (`aegis.py goal status` sho
 - **Misalignment:** a second writing subagent (a builder) given files that overlap an open writing
   brief, a subagent changing a file outside its brief's files (or a change whose files can't be
   told, such as resetting the workspace), or a subagent checking a task that isn't its brief's.
-- **Verification:** any attempt to mark a task done other than its check passing. Changes still wait for your approval wherever the
-policy says so, and a researcher's lookup taints the whole tree, so after one the builders' changes
+- **Verification:** any attempt to mark a task done other than its check passing, and a proof that
+  passes by proving something else: one that dropped or changed a statement its task keeps, or rests
+  on an axiom beyond Lean's three standard ones (a new `axiom`, or `native_decide`).
+
+Changes still wait for your approval wherever the policy says so, and a researcher's lookup taints the whole tree, so after one the builders' changes
 wait for you too.
 
 **Goals that outlive a chat.** For work longer than one chat, write a goal: an objective, tasks each
@@ -461,7 +464,10 @@ progress log earlier chats left, adds to the log with `goal__note`, and runs a t
 `goal__check`. A task is done only when its check passes there; there is no other way to mark it,
 and a check that fails later reopens it. Each chat that reads the goal is a round, and every tool call
 it makes counts against the goal's budget; when the hours, calls or rounds are spent, the guard stops
-those chats until you extend it. A note written by a chat that had read untrusted content marks the
+those chats until you extend it. A `proof` task should list the lines it must `keep`: its theorems'
+statements, copied from the file. The check fails if any of them is gone or changed (comments don't
+count), and Lean is asked which axioms each kept theorem rests on, so a proof can't pass by proving an
+easier statement, or by assuming what it was asked to prove. A note written by a chat that had read untrusted content marks the
 chat that reads it as having read untrusted content too.
 
 **If something is held for approval.** When a chat has read untrusted content (GitHub, if you've

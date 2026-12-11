@@ -1,7 +1,14 @@
 # A goal for `python aegis.py goal new docs/examples/goal.toml`. The guard keeps it, outside the workspace.
 # Each task has exactly one check, run in the sandbox: `test` (pytest on a file), `run_check` (pytest,
 # ruff, mypy or compileall, with an optional `path`), or `proof` (a Lean file; needs the Lean worker).
-# A task is done only when goal__check runs its check and it passes.
+# A task is done only when goal__check runs its check and it passes. A proof task lists the lines to
+# `keep`, its theorems' statements, so it can't pass by proving something easier:
+#
+#   [[tasks]]
+#   id = "bound"
+#   title = "The discount never exceeds the subtotal"
+#   proof = "Proofs/Bound.lean"
+#   keep = ["theorem discount_le (s d : Nat) : min d s ≤ s := by"]
 
 objective = """
 Parse the order form: quantities, discounts and coupon codes, each with tests.
