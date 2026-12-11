@@ -1,6 +1,6 @@
 fastapi>=0.165.2,<1
 # 1.46.0 changed get_logger(), and FastAPI 0.165.1 still calls it the old way: every request fails.
 opentelemetry-api>=1.46.1,<1.47
-uvicorn[standard]>=0.55.0,<1
+uvicorn[standard]>=0.56.0,<1
 httpx>=0.29.0,<1
 pyyaml>=6.0.4,<7
