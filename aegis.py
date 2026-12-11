@@ -843,6 +843,8 @@ def start_tier(binary: str, tier: str, spec: dict[str, Any], model: str, host: s
         "--port",
         str(spec["port"]),
         *slot_args(spec),
+        # Token counters at /metrics, which the long-horizon eval (evals/goals.py) reads.
+        "--metrics",
         *[str(a) for a in spec.get("extra_args", [])],
     ]
     log = (LOGS / f"{tier}.log").open("ab")

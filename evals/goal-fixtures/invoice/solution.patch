@@ -1,0 +1,73 @@
+diff --git a/invoice/core.py b/invoice/core.py
+index c7327cf..36ce721 100644
+--- a/invoice/core.py
++++ b/invoice/core.py
+@@ -2,11 +2,14 @@
+ 
+ from __future__ import annotations
+ 
++import re
+ from dataclasses import dataclass
+-from decimal import Decimal
++from decimal import ROUND_HALF_UP, Decimal
+ 
+ CENT = Decimal("0.01")
+ TAX_RATES = {"OR": Decimal("0"), "WA": Decimal("0.065"), "CA": Decimal("0.0725")}
++DISCOUNTS = {"SAVE10": ("percent", Decimal("0.10")), "FLAT5": ("flat", Decimal("5.00"))}
++LINE = re.compile(r"^\s*(\d+)\s*x\s+(\S(?:.*\S)?)\s*@\s*(\d+(?:\.\d{1,2})?)\s*$")
+ 
+ 
+ @dataclass(frozen=True)
+@@ -16,21 +19,47 @@ class Line:
+     unit_price: Decimal
+ 
+ 
++def cents(amount: Decimal) -> Decimal:
++    return amount.quantize(CENT, rounding=ROUND_HALF_UP)
++
++
+ def parse_line(text: str) -> Line:
+-    raise NotImplementedError
++    match = LINE.match(text)
++    if not match or int(match.group(1)) < 1:
++        raise ValueError(f"not an invoice line: {text!r}")
++    return Line(int(match.group(1)), match.group(2), Decimal(match.group(3)))
+ 
+ 
+ def subtotal(lines: list[Line]) -> Decimal:
+-    raise NotImplementedError
++    return cents(sum((line.quantity * line.unit_price for line in lines), Decimal("0")))
+ 
+ 
+ def apply_discount(amount: Decimal, code: str) -> Decimal:
+-    raise NotImplementedError
++    if not code:
++        return cents(amount)
++    try:
++        kind, value = DISCOUNTS[code.upper()]
++    except KeyError:
++        raise ValueError(f"unknown discount code {code!r}") from None
++    off = amount * value if kind == "percent" else value
++    return max(cents(amount - off), Decimal("0.00"))
+ 
+ 
+ def add_tax(amount: Decimal, region: str) -> Decimal:
+-    raise NotImplementedError
++    return cents(amount * (1 + TAX_RATES[region]))
++
++
++def _row(label: str, amount: Decimal) -> str:
++    return f"{label:<24}{amount:>8}\n"
+ 
+ 
+ def render(lines: list[Line], code: str = "", region: str = "OR") -> str:
+-    raise NotImplementedError
++    out = "".join(_row(f"{line.quantity} x {line.name}", cents(line.quantity * line.unit_price)) for line in lines)
++    sub = subtotal(lines)
++    out += _row("Subtotal", sub)
++    after = apply_discount(sub, code)
++    if code:
++        out += _row(f"Discount ({code.upper()})", after - sub)
++    total = add_tax(after, region)
++    out += _row(f"Tax ({region})", total - after)
++    return out + _row("Total", total)

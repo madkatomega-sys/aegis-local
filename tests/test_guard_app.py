@@ -1303,6 +1303,9 @@ def test_a_subagent_changes_only_its_briefs_files(guard):
         child("bld", {"path": "./src/app.py", "old": "a", "new": "b"}, role="builder"),
     )
     assert not inside.get("isError")
+    # A check changes no file, so a builder may run its tests whatever its brief covers.
+    tests = call(client, connection, "code__run_check", child("bld", {"check": "pytest"}, role="builder"))
+    assert "Denied" not in text_of(tests)
     other_task = call(client, connection, "goal__check", child("bld", {"task": "lint"}, role="builder"))
     assert "Your brief is for task tests" in text_of(other_task)
     assert failure_checks(client, goal_id)["misalignment"] == 5

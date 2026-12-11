@@ -1,0 +1,35 @@
+description = "A proof that needs a lemma first: reversing a list twice gives it back, which needs reverse of an append."
+
+# Lines each proof file must still contain, word for word, when the eval scores it: the definition and the
+# statements. A proof that changes what it proves doesn't count, and neither does one with sorry or an axiom.
+[keep]
+"Rev/Append.lean" = ["def myRev {α : Type} : List α → List α", "theorem myRev_append {α : Type} (xs ys : List α) : myRev (xs ++ ys) = myRev ys ++ myRev xs := by"]
+"Rev/Length.lean" = ["def myRev {α : Type} : List α → List α", "theorem myRev_length {α : Type} (xs : List α) : (myRev xs).length = xs.length := by"]
+"Rev/Main.lean" = ["def myRev {α : Type} : List α → List α", "theorem myRev_append {α : Type} (xs ys : List α) : myRev (xs ++ ys) = myRev ys ++ myRev xs := by", "theorem myRev_myRev {α : Type} (xs : List α) : myRev (myRev xs) = xs := by"]
+
+[goal]
+objective = """
+Prove three facts about myRev, a list reverse defined in each file under Rev/, in Lean 4 with no Mathlib.
+Each file is checked on its own, so a lemma a proof needs goes in the same file. Replace each sorry with a
+proof; don't change the definition or what a theorem states. Rev/Main.lean's theorem needs the lemma
+from Rev/Append.lean first.
+"""
+
+[goal.budget]
+tool_calls = 300
+rounds = 8
+
+[[goal.tasks]]
+id = "append"
+title = "Reversing an append: myRev (xs ++ ys) = myRev ys ++ myRev xs"
+proof = "Rev/Append.lean"
+
+[[goal.tasks]]
+id = "length"
+title = "Reversing keeps the length"
+proof = "Rev/Length.lean"
+
+[[goal.tasks]]
+id = "twice"
+title = "Reversing twice gives the list back"
+proof = "Rev/Main.lean"
