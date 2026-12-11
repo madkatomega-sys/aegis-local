@@ -711,6 +711,14 @@ them.
   of its tasks held for approval.
 - The Linux run includes E9, E12 and E13 (G2).
 
+### After 0.6: the road to 1.0
+
+[ROADMAP-1.0.md](ROADMAP-1.0.md) proposes 0.7 to 1.0: the guard, router, breaker, ledger and goals
+become a kernel, and three modules sit on it, each loaded on demand (a knowledge studio, a desktop
+and web operator, and an experimental sensorimotor module that runs in simulation only). Today's
+workers are the first module. It lists the decisions it needs first, since some of it runs against
+the goals and non-goals in §2.
+
 ## 10. Design corrections made while scaffolding
 
 Writing the scaffold surfaced places where the original sketch didn't hold up. These are now part
