@@ -1210,6 +1210,33 @@ def test_a_lead_on_a_goal_hands_out_work_only_by_brief(guard):
     assert "is open" in text_of(call(client, connection, "goal__brief", lead(brief(task="lint"))))
 
 
+def test_with_several_briefs_open_a_subagent_takes_the_one_for_its_file(guard):
+    client, _ = guard
+    goal_id = new_goal(client, TWO_TASKS)
+    connection = open_session(client)
+    call(client, connection, "goal__read", lead({"goal": goal_id}))
+    opened = text_of(call(client, connection, "goal__brief", lead(brief(files=["Rev/Append.lean"]))))
+    assert "name Rev/Append.lean in its prompt" in opened
+    call(client, connection, "goal__brief", lead(brief(task="lint", files=["Rev/Length.lean"])))
+    # The builder for Length.lean calls first. Until it names a file, the guard can't tell its brief.
+    unclear = text_of(call(client, connection, "goal__read", child("len", {"goal": goal_id}, role="builder")))
+    assert "briefs b1, b2 are open for a builder" in unclear and "Report back" not in unclear
+    elsewhere = call(client, connection, "code__read_file", child("len", {"path": "README.md"}, role="builder"))
+    assert "none covers README.md" in text_of(elsewhere)
+    assert not call(
+        client, connection, "code__read_file", child("len", {"path": "Rev/Length.lean"}, role="builder")
+    ).get("isError")
+    assert '"id": "b2"' in text_of(
+        call(client, connection, "goal__read", child("len", {"goal": goal_id}, role="builder"))
+    )
+    # With one brief left, the next builder takes it whatever it calls first.
+    app = text_of(call(client, connection, "goal__read", child("app", {"goal": goal_id}, role="builder")))
+    assert app.startswith("Your brief:") and '"id": "b1"' in app
+    spare = call(client, connection, "code__read_file", child("spare", {"path": "Rev/Append.lean"}, role="builder"))
+    assert "needs a brief from it" in text_of(spare)
+    assert failure_checks(client, goal_id)["specification"] == 1  # only the spare builder's refusal
+
+
 def test_a_subagent_starts_no_subagents_and_a_chat_starts_at_most_four(guard):
     client, _ = guard
     connection = open_session(client)

@@ -20,8 +20,10 @@ chat working on the goal is refused until the user adds to it with `aegis.py goa
 A goal can be worked by a hierarchy (A2): the chat the user is in is the lead, and hands each step to a
 subagent with `goal__brief`: a role (builder, verifier, researcher or reviewer), the task it serves,
 whose check is the brief's check, the files it may work in, and a budget of tool calls no larger than
-the role's own. A subagent of a lead on a goal needs a brief: its first call takes the oldest open
-brief for its role, and the brief's budget becomes its own. The role, not the brief, sets its tools, so
+the role's own. A subagent of a lead on a goal needs a brief: its first call takes an open brief for its
+role that no subagent has taken, and the brief's budget becomes its own. When several are open, it
+takes the one whose files hold the first file it reads or changes, since the guard can't see what the
+lead asked it to do; until it names one, its calls are refused. The role, not the brief, sets its tools, so
 a lead can't give a subagent more. A lead has at most four briefs open at once; a brief closes when
 its task's check passes or the lead closes it with `goal__close_brief`.
 
@@ -49,6 +51,7 @@ import secrets
 import sqlite3
 import threading
 import time
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -122,7 +125,8 @@ TOOLS = [
         "description": (
             "For the lead of a goal: hand one step to a subagent. Name its role, the task it serves (the "
             "task's check is the brief's check), the files it works in, its budget of tool calls, and what "
-            "to do. Then start the subagent of that role: its first call takes this brief. At most four "
+            "to do. Then start the subagent of that role, naming the files in its prompt: its first call takes "
+            "this brief, or with several open, its first call on one of their files. At most four "
             "briefs are open at once; a brief closes when its task's check passes, or with goal__close_brief."
         ),
         "inputSchema": {
@@ -190,6 +194,17 @@ def written_paths(tool: str, arguments: dict[str, Any]) -> list[str] | None:
                     paths.append(name[2:] if name.startswith(("a/", "b/")) else name)
         return sorted(set(paths)) or None
     return None  # reset_workspace and anything else: not scoped to files
+
+
+def named_paths(tool: str, arguments: dict[str, Any]) -> list[str]:
+    """The workspace files a code tool call reads or changes, by which a subagent's first calls tell
+    which of several open briefs is its own."""
+    if tool == "code__apply_patch":
+        return written_paths(tool, arguments) or []
+    path = arguments.get("path")
+    if tool in ("code__read_file", "code__replace_in_file") and isinstance(path, str) and path.strip():
+        return [path]
+    return []
 
 
 def count_failure(goal: dict[str, Any], mode: str, chat: str, text: str) -> None:
@@ -635,7 +650,10 @@ class GoalServer:
         goal["log"].append({"at": time.time(), "kind": "brief", "chat": lead,
                             "text": f"{brief_id}: {role.name} on {task['id']}, {calls} tool calls"})  # fmt: skip
         self.store.put(goal_id, goal)
-        return _text_result(f"Brief {brief_id} is open. Start a {role.name} subagent now; its first call takes it.")
+        return _text_result(
+            f"Brief {brief_id} is open. Start a {role.name} subagent now and name {', '.join(files)} in its "
+            "prompt: its first call on one of them takes the brief."
+        )
 
     def _close(self, goal_id: str, goal: dict[str, Any], brief_id: str, lead: str) -> dict[str, Any]:
         brief = next((b for b in open_briefs(goal, lead) if b["id"] == brief_id), None)
@@ -648,22 +666,41 @@ class GoalServer:
         self.store.put(goal_id, goal)
         return _text_result(f"Brief {brief_id} is closed.")
 
-    def claim(self, goal_id: str, lead: str, child: str, role: str) -> dict[str, Any] | None:
-        """The brief a lead's subagent works to: the one it took, or the oldest open one for its role."""
+    def claim(
+        self, goal_id: str, lead: str, child: str, role: str, paths: Sequence[str] = ()
+    ) -> tuple[dict[str, Any] | None, str]:
+        """The brief a lead's subagent works to: the one it took, or an open one for its role that no
+        subagent has taken. With several to choose from, the oldest whose files hold every one of
+        `paths`, the files the call names: a builder started for one file must not take another's
+        brief. With no brief, the text says why: empty if there is none to take."""
         goal = self.store.get(goal_id)
         if goal is None:
-            return None
+            return None, ""
         briefs = open_briefs(goal, lead)
         mine = next((b for b in briefs if b["child"] == child), None)
         if mine is None:
-            mine = next((b for b in briefs if b["child"] is None and b["role"] == role), None)
-            if mine is None:
-                return None
+            free = [b for b in briefs if b["child"] is None and b["role"] == role]
+            if len(free) > 1:
+                ids = ", ".join(b["id"] for b in free)
+                if not paths:
+                    return None, (
+                        f"briefs {ids} are open for a {role}, and this call names no file to tell which is "
+                        "yours: start by reading a file your task is about (code__read_file)"
+                    )
+                free = [b for b in free if all(in_scope(p, b["files"]) for p in paths)]
+                if not free:
+                    return None, (
+                        f"briefs {ids} are open for a {role}, and none covers {', '.join(paths)}: start by "
+                        "reading a file your task is about (code__read_file)"
+                    )
+            if not free:
+                return None, ""
+            mine = free[0]
             mine["child"] = child
             goal["log"].append({"at": time.time(), "kind": "brief", "chat": child,
                                 "text": f"{mine['id']}: taken by a {role}"})  # fmt: skip
             self.store.put(goal_id, goal)
-        return mine
+        return mine, ""
 
     def _read(self, goal_id: str, chat: str, working_on: str) -> tuple[dict[str, Any], str, bool]:
         def refuse(text: str) -> tuple[dict[str, Any], str, bool]:

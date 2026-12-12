@@ -89,6 +89,19 @@ def test_written_paths_and_scope():
     assert overlap(["src/a.py", "docs/"], ["src/"]) == ["src/a.py"] and overlap(["src/"], ["src/a.py"]) == ["src/"]
 
 
+def test_named_paths_are_the_files_a_call_reads_or_changes():
+    from aegis_guard.goals import named_paths
+
+    diff = "--- a/src/a.py\n+++ b/src/a.py\n@@\n"
+    assert named_paths("code__apply_patch", {"diff": diff}) == ["src/a.py"]
+    assert named_paths("code__apply_patch", {"diff": "nothing"}) == []
+    assert named_paths("code__read_file", {"path": "Rev/Length.lean"}) == ["Rev/Length.lean"]
+    assert named_paths("code__replace_in_file", {"path": "x.py", "old": "a", "new": "b"}) == ["x.py"]
+    assert named_paths("code__read_file", {"path": " "}) == []
+    assert named_paths("code__list_files", {"subdirectory": "Rev"}) == []
+    assert named_paths("code__run_check", {"check": "pytest", "path": "tests"}) == []
+
+
 def test_goal_status_shows_the_failure_checks_that_fired(capsys):
     import aegis
     from aegis_guard import goals
