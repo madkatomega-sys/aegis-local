@@ -100,6 +100,13 @@ All notable changes to this project are recorded here. The format follows
   their briefs still open, and notes, failure counts and charged tool calls could be lost too. The
   result now goes into the goal as it is when the check ends. It is recorded even if the brief was
   closed while the check ran.
+- The planner's and builder's prompts show how to call a tool inside OpenCode's `execute`
+  (`tools.aegis.goal__read({ goal: "g-…" })`). On A5's `rev` fixture the lead had sent calls in the
+  wrong form up to 98 times in a row, which fail inside OpenCode where the guard can't stop them. The
+  planner is also told that a subagent has started only when `subagent` returns a `sessionID`, and to
+  give it the goal's and the task's ID; the builder, to finish with `goal__check`. In two short trials
+  the loops stopped; one finished a proof and one didn't
+  ([write-up](docs/validation/goals-rev-2026-12-12-windows11-rtx4070/README.md)).
 - A subagent of a goal's lead takes the brief for its file. With several briefs open for its role, the
   guard gave it the oldest, so on A5's second run builders started for one proof took briefs for
   others and were refused when they changed their own file. It now takes the brief whose files hold
