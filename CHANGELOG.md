@@ -94,6 +94,12 @@ All notable changes to this project are recorded here. The format follows
 
 ### Fixed
 
+- A goal keeps everything written to it while a check runs. `goal__check` loaded the goal, ran the
+  check, and then saved its old copy over whatever other calls had changed meanwhile, so of three
+  checks a lead ran at once only the last to finish was kept: finished tasks showed as open, with
+  their briefs still open, and notes, failure counts and charged tool calls could be lost too. The
+  result now goes into the goal as it is when the check ends. It is recorded even if the brief was
+  closed while the check ran.
 - A subagent of a goal's lead takes the brief for its file. With several briefs open for its role, the
   guard gave it the oldest, so on A5's second run builders started for one proof took briefs for
   others and were refused when they changed their own file. It now takes the brief whose files hold

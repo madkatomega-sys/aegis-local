@@ -412,7 +412,10 @@ def left(goal: dict[str, Any], now: float | None = None) -> dict[str, Any]:
 
 
 class GoalStore:
-    """Goals in SQLite, in the guard's data volume. Each change is written at once."""
+    """Goals in SQLite, in the guard's data volume. Each change is written at once.
+
+    `put` writes the whole goal, so nothing may change it between the `get` and the `put` of one change.
+    The guard makes every change on its one event loop, so it is enough never to `await` between them."""
 
     def __init__(self, path: str | Path) -> None:
         self._path = str(path)
@@ -734,6 +737,14 @@ class GoalServer:
         if task is None:
             return _text_result(f"No task {task_id!r} in {goal_id}: {', '.join(t['id'] for t in goal['tasks'])}", True)
         ok, detail, cheated = await self._run(task["check"])
+        return self._record(goal_id, task_id, chat, ok, detail, cheated)  # not into `goal`: it is old by now
+
+    def _record(self, goal_id: str, task_id: str, chat: str, ok: bool, detail: str, cheated: bool) -> dict[str, Any]:
+        """Put a check's result into the goal as it is now: other calls may have changed it while the check
+        ran. The result says whether the task's work is done, so it stands even if the brief it was run
+        for has closed since, and a pass closes every brief then open for the task."""
+        goal = self.store.get(goal_id)
+        task = next(t for t in goal["tasks"] if t["id"] == task_id)  # a goal's tasks never change or go
         if cheated:
             count_failure(goal, "verification", chat, f"{task_id}: {detail[:300]}")
         task["last"] = {"at": time.time(), "ok": ok, "chat": chat, "output": detail}
