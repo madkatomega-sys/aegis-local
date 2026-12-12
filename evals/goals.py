@@ -130,7 +130,12 @@ def goal_spec(fixture: GoalFixture, minutes: float) -> dict[str, Any]:
     """The goal for `aegis.py goal new`, with hours a little past the attempt's wall time: the eval stops
     the chats itself, so the guard's clock never decides a result."""
     budget = {**fixture.goal["budget"], "hours": round(minutes / 60 + 0.25, 2)}
-    return {"objective": fixture.goal["objective"], "tasks": fixture.goal["tasks"], "budget": budget}
+    # A proof task keeps the lines the eval scores it by, so the guard's own check holds it to them too.
+    tasks = [
+        {**task, "keep": fixture.keep[task["proof"]]} if task.get("proof") in fixture.keep else task
+        for task in fixture.goal["tasks"]
+    ]
+    return {"objective": fixture.goal["objective"], "tasks": tasks, "budget": budget}
 
 
 # -- arms ------------------------------------------------------------------------------------

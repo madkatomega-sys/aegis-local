@@ -39,6 +39,10 @@ def test_three_fixtures_and_each_goal_is_one_the_guard_takes(ge, fixtures):
         assert len(goal["tasks"]) == len(fixture.tasks)
         for task in fixture.tasks:
             assert (fixture.path / task.get("test", task.get("proof", ""))).is_file(), (fixture.name, task)
+    # Each proof task carries its file's kept lines, so the guard's check holds it to them as the score does.
+    rev = new_goal(ge.goal_spec(fixtures["rev"], 60))
+    for task in rev["tasks"]:
+        assert task["check"]["keep"] == fixtures["rev"].keep[task["check"]["path"]]
 
 
 def test_every_task_starts_unfinished(ge, fixtures):
