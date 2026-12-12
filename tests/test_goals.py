@@ -1,8 +1,11 @@
 """Goals that outlive a chat (aegis_guard/goals.py): what a goal may say, and its budget."""
 
+import asyncio
+
 import pytest
 
-from aegis_guard.goals import GoalError, GoalStore, left, new_goal, spent
+from aegis_guard.goals import GoalError, GoalServer, GoalStore, left, new_goal, spent
+from aegis_guard.policy import Role
 
 SPEC = {
     "objective": "Parse the order form.",
@@ -158,10 +161,6 @@ class FakeLean:
 
 
 def run_proof(source: str, lean: "FakeLean", keep: list[str] | None = None) -> tuple[bool, str, bool]:
-    import asyncio
-
-    from aegis_guard.goals import GoalServer
-
     server = GoalServer(None, GoalStore(":memory:"), {"code": FakeCode(source), "lean": lean})
     check = {"kind": "proof", "path": "Rev/Append.lean", **({"keep": keep} if keep is not None else {})}
     return asyncio.run(server._run(check))
@@ -224,10 +223,6 @@ def test_a_proof_without_keep_is_checked_as_before():
 
 
 def test_a_changed_statement_counts_as_a_verification_failure():
-    import asyncio
-
-    from aegis_guard.goals import GoalServer
-
     store = GoalStore(":memory:")
     goal_id = store.create(PROOF_SPEC)
     easier = PROVED.replace("myRev ys ++ myRev xs", "myRev (xs ++ ys)")
@@ -236,3 +231,106 @@ def test_a_changed_statement_counts_as_a_verification_failure():
     assert result["isError"] and "no longer holds" in result["content"][0]["text"]
     goal = store.get(goal_id)
     assert goal["failures"]["verification"] == 1 and not goal["tasks"][0]["done"]
+
+
+# A check takes seconds to minutes, and other calls change the goal meanwhile: none of that may be lost.
+
+
+class SlowCode:
+    """A code worker whose checks each wait until the test ends them."""
+
+    def __init__(self) -> None:
+        self.running: dict[str, asyncio.Future] = {}
+
+    async def call_tool(self, name: str, arguments: dict) -> dict:
+        assert name == "run_check"
+        self.running[arguments["path"]] = asyncio.get_running_loop().create_future()
+        ok = await self.running[arguments["path"]]
+        return {"content": [{"type": "text", "text": "1 passed" if ok else "1 failed"}], "isError": not ok}
+
+
+class Overlap:
+    """A goal with tasks `a` and `b`, a lead with a builder's brief open for each, and checks that wait."""
+
+    def __init__(self) -> None:
+        self.store, self.code = GoalStore(":memory:"), SlowCode()
+        roles = {"builder": Role("builder", ("code__*",), 50)}
+        self.server = GoalServer(None, self.store, {"code": self.code}, roles=lambda: roles)
+        tasks = [{"id": t, "title": t, "test": f"{t}.py"} for t in ("a", "b")]
+        self.id = self.store.create({**SPEC, "tasks": tasks, "budget": {"hours": 2, "tool_calls": 90, "rounds": 2}})
+
+    @property
+    def goal(self) -> dict:
+        return self.store.get(self.id)
+
+    async def call(self, tool: str, by: str = "", **arguments) -> str:
+        result, _, _ = await self.server.call(tool, arguments, "lead", self.id, False, brief=by)
+        return result["content"][0]["text"]
+
+    async def open_brief(self, task: str) -> None:
+        text = await self.call("brief", role="builder", task=task, files=[f"{task}.py"], tool_calls=9, text="do it")
+        assert "is open" in text
+
+    async def start(self, task: str, by: str = "") -> asyncio.Task:
+        check = asyncio.create_task(self.call("check", by=by, task=task))
+        while f"{task}.py" not in self.code.running:
+            await asyncio.sleep(0)
+        return check
+
+    async def end(self, task: str, check: asyncio.Task, ok: bool = True) -> str:
+        self.code.running.pop(f"{task}.py").set_result(ok)
+        return await check
+
+    def checks_logged(self) -> list[str]:
+        return [e["text"] for e in self.goal["log"] if e["kind"] == "check"]
+
+
+@pytest.mark.parametrize("order", [("a", "b"), ("b", "a")])
+def test_two_checks_at_once_both_count(order):
+    async def scenario() -> None:
+        o = Overlap()
+        for task in ("a", "b"):
+            await o.open_brief(task)
+        checks = {task: await o.start(task) for task in ("a", "b")}
+        first, second = order
+        assert "1 of 2 tasks done" in await o.end(first, checks[first])
+        assert "2 of 2 tasks done" in await o.end(second, checks[second])
+        assert all(t["done"] and t["last"]["ok"] for t in o.goal["tasks"])
+        assert [b["open"] for b in o.goal["briefs"]] == [False, False]
+        assert o.checks_logged() == [f"{t}: check passed (done)" for t in order]
+
+    asyncio.run(scenario())
+
+
+def test_what_other_calls_write_during_a_check_is_kept():
+    async def scenario() -> None:
+        o = Overlap()
+        check = await o.start("a")
+        assert await o.call("note", text="b needs a blank case") == "noted"
+        assert o.store.spend(o.id) == ""  # a call charged to the budget
+        o.store.extend(o.id, tool_calls=5)
+        o.store.failure(o.id, "misalignment", "child", "outside its files")
+        await o.open_brief("b")
+        assert o.server.claim(o.id, "lead", "child", "builder")[0]["id"] == "b1"
+        await o.end("a", check, ok=False)
+        goal = o.goal
+        assert goal["tasks"][0]["last"]["ok"] is False and o.checks_logged() == ["a: check failed (failed)"]
+        assert "b needs a blank case" in [e["text"] for e in goal["log"]]
+        assert goal["used"]["tool_calls"] == 1 and goal["budget"]["tool_calls"] == 95
+        assert goal["failures"]["misalignment"] == 1
+        assert [(b["child"], b["open"]) for b in goal["briefs"]] == [("child", True)]
+
+    asyncio.run(scenario())
+
+
+def test_a_check_counts_even_if_its_brief_closed_while_it_ran():
+    async def scenario() -> None:
+        o = Overlap()
+        await o.open_brief("a")
+        check = await o.start("a", by="b1")
+        assert "is closed" in await o.call("close_brief", brief="b1")
+        await o.open_brief("a")  # the lead hands the task out again: the pass closes this brief too
+        assert "the task is done" in await o.end("a", check)
+        assert o.goal["tasks"][0]["done"] and [b["open"] for b in o.goal["briefs"]] == [False, False]
+
+    asyncio.run(scenario())
