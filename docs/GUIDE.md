@@ -425,15 +425,18 @@ pick yourself, too.
 step it writes a brief with `goal__brief`, naming the role, the task (whose check is the brief's
 check), the files, a budget of tool calls and what to do, and then starts a subagent of that role.
 The guard holds the brief, not the subagent's prompt:
-- a subagent of a lead on a goal can't make a call until it has taken a brief for its role. With
-  several open for its role, it takes the one whose files hold the first file it reads or changes, so
-  name a brief's files in the subagent's prompt;
+- a subagent of a lead on a goal can't make a call until it has taken a brief for its role. It
+  takes the one whose files hold the first file it reads or changes, or none, so name a brief's files
+  in the subagent's prompt. A call that names no file takes a brief only if a single one is free;
+- a subagent has one brief. When that closes, it can't take another: start a new subagent;
+- only the subagents of the chat that wrote a brief can take it, so `goal__read` shows a chat only its
+  own open briefs;
 - its budget is the brief's, which can't be more than its role's, and its tools are its role's;
 - it may check only its own brief's task;
 - at most four briefs are open at once. A brief closes when its task's check passes, or when the
   lead closes it with `goal__close_brief`.
 
-`aegis.py goal status` shows the open briefs.
+`aegis.py goal status` shows every open brief, whichever chat wrote it.
 
 The guard also checks for the three ways multi-agent work commonly fails (the MAST groups), refuses
 the call, and counts each time one fires on the goal (`aegis.py goal status` shows the counts):

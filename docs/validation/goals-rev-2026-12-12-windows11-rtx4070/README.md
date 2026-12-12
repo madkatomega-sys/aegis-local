@@ -89,4 +89,4 @@ little about how many proofs to expect, and the trials weren't as long as the ru
 - **A subagent whose brief closed takes another.** When the lead closed b3, the same builder took b4,
   and the builder started for b4 was refused 6 times.
 
-The last three are open.
+The last three were fixed after these trials, which haven't been repeated since.

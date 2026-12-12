@@ -459,7 +459,7 @@ def _place_in_tree(
 ) -> tuple[str, str] | None:
     """Whether a subagent's chat may make calls here: (rule, why) if not. A subagent of a subagent is
     refused; so is a fifth subagent of the same message. A subagent of a lead on a goal needs a brief,
-    whose budget becomes its own: with several open, the one for `paths`, the files the call names."""
+    whose budget becomes its own: the one for `paths`, the files the call names."""
     if len(above) >= MAX_DEPTH:
         return "depth", f"the tree is at most {MAX_DEPTH} levels deep: a subagent doesn't start subagents"
     lead = above[-1] if above else None

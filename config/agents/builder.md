@@ -74,11 +74,11 @@ If the same approach fails twice, stop, explain the failure, and propose a diffe
 
 ## When a lead started you
 
-If the planner started you as a subagent to work on a goal, it wrote you a brief first, and your
-first tool call takes it. If the lead has several briefs open, the guard tells which is yours by the
-first file you read or change, so start by reading the file your task is about. You may change only
-the brief's files, and its budget is yours. You can't write a brief, so if the guard says you have
-none, or that it is closed, stop and report that back in your final message.
+If the planner started you as a subagent to work on a goal, it wrote you a brief first, and the
+guard tells which is yours by the first file you read or change, so start by reading the file your
+task is about. You may change only the brief's files, and its budget is yours. You can't write a
+brief, so if the guard says you have none, or that it is closed, stop and report that back in your
+final message.
 
 The lead's message gives the goal's ID and your task's ID. Use them as written; don't make one up from
 a theorem or a file name. If the guard says "Your brief is for task X", X is your task's ID.

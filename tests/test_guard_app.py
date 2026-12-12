@@ -1222,19 +1222,72 @@ def test_with_several_briefs_open_a_subagent_takes_the_one_for_its_file(guard):
     unclear = text_of(call(client, connection, "goal__read", child("len", {"goal": goal_id}, role="builder")))
     assert "briefs b1, b2 are open for a builder" in unclear and "Report back" not in unclear
     elsewhere = call(client, connection, "code__read_file", child("len", {"path": "README.md"}, role="builder"))
-    assert "none covers README.md" in text_of(elsewhere)
+    assert "no open brief for a builder covers README.md (b1 covers Rev/Append.lean; b2" in text_of(elsewhere)
     assert not call(
         client, connection, "code__read_file", child("len", {"path": "Rev/Length.lean"}, role="builder")
     ).get("isError")
     assert '"id": "b2"' in text_of(
         call(client, connection, "goal__read", child("len", {"goal": goal_id}, role="builder"))
     )
-    # With one brief left, the next builder takes it whatever it calls first.
+    # With one brief left, a builder that names no file takes it.
     app = text_of(call(client, connection, "goal__read", child("app", {"goal": goal_id}, role="builder")))
     assert app.startswith("Your brief:") and '"id": "b1"' in app
     spare = call(client, connection, "code__read_file", child("spare", {"path": "Rev/Append.lean"}, role="builder"))
     assert "needs a brief from it" in text_of(spare)
     assert failure_checks(client, goal_id)["specification"] == 1  # only the spare builder's refusal
+
+
+def test_a_subagent_takes_no_brief_for_another_file_even_if_only_one_is_free(guard):
+    client, _ = guard
+    goal_id = new_goal(client, TWO_TASKS)
+    connection = open_session(client)
+
+    def read(chat_id: str, path: str) -> str:
+        return text_of(call(client, connection, "code__read_file", child(chat_id, {"path": path}, role="builder")))
+
+    call(client, connection, "goal__read", lead({"goal": goal_id}))
+    call(client, connection, "goal__brief", lead(brief(files=["Rev/Main.lean"])))
+    for _ in range(2):  # a builder started for a file no brief covers leaves b1 for its own builder
+        refused = read("app", "Rev/Append.lean")
+        assert "no open brief for a builder covers Rev/Append.lean (b1 covers Rev/Main.lean)" in refused
+        assert "stop, and report that" in refused
+    assert "Denied" not in read("main", "Rev/Main.lean")
+    assert goal_status(client, goal_id)["open_briefs"][0]["child"].endswith("main")
+    assert failure_checks(client, goal_id) == {"specification": 0, "misalignment": 0, "verification": 0}
+
+
+def test_a_subagent_whose_brief_closed_takes_no_other(guard):
+    client, _ = guard
+    goal_id = new_goal(client, TWO_TASKS)
+    connection = open_session(client)
+
+    def read(chat_id: str) -> str:
+        arguments = child(chat_id, {"path": "src/app.py"}, role="builder")
+        return text_of(call(client, connection, "code__read_file", arguments))
+
+    call(client, connection, "goal__read", lead({"goal": goal_id}))
+    call(client, connection, "goal__brief", lead(brief()))
+    assert "Denied" not in read("old")
+    call(client, connection, "goal__close_brief", lead({"brief": "b1"}))
+    call(client, connection, "goal__brief", lead(brief(task="lint")))  # the same file, for a new builder
+    assert "brief b1 is closed" in read("old")
+    assert "Denied" not in read("new")
+
+
+def test_a_chat_is_shown_only_the_briefs_its_subagents_can_take(guard):
+    client, _ = guard
+    goal_id = new_goal(client, TWO_TASKS)
+    connection = open_session(client)
+
+    def shown(chat_id: str) -> list[str]:
+        arguments = tree(chat_id, {"goal": goal_id}, role="planner", turn="msg_1")
+        return [b["id"] for b in json.loads(text_of(call(client, connection, "goal__read", arguments)))["open_briefs"]]
+
+    assert shown("lead") == []
+    call(client, connection, "goal__brief", lead(brief()))
+    assert shown("lead") == ["b1"]
+    assert shown("next") == []  # the next round's chat: b1 is for the first one's subagents
+    assert [b["id"] for b in goal_status(client, goal_id)["open_briefs"]] == ["b1"]  # the user sees every brief
 
 
 def test_a_subagent_starts_no_subagents_and_a_chat_starts_at_most_four(guard):
@@ -1313,6 +1366,7 @@ def test_a_subagent_changes_only_its_briefs_files(guard):
     connection = open_session(client)
     call(client, connection, "goal__read", lead({"goal": goal_id}))
     call(client, connection, "goal__brief", lead(brief(files=["src/"])))
+    call(client, connection, "code__read_file", child("bld", {"path": "src/app.py"}, role="builder"))  # takes b1
     outside = "--- a/tests/test_app.py\n+++ b/tests/test_app.py\n@@ -1 +1 @@\n-assert x\n+pass"
     for refused in (
         ("code__apply_patch", {"diff": outside}),
