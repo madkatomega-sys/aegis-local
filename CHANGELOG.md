@@ -94,6 +94,11 @@ All notable changes to this project are recorded here. The format follows
 
 ### Fixed
 
+- A lead's subagent takes the brief for its file or none, and only one. In a trial on `rev`, a builder
+  took the only free brief though it was for another file, then a second one when that closed, and the
+  builders those were for had none. `goal__read` now shows a chat only the briefs its own subagents can
+  take: a new chat's lead had started builders for an earlier chat's briefs, and they were refused on
+  every call. `aegis.py goal status` still shows them all.
 - A goal keeps everything written to it while a check runs. `goal__check` loaded the goal, ran the
   check, and then saved its old copy over whatever other calls had changed meanwhile, so of three
   checks a lead ran at once only the last to finish was kept: finished tasks showed as open, with
