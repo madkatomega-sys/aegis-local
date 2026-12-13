@@ -8,7 +8,8 @@ python evals/goals.py run --arms one,hierarchy,best-of-3 --minutes 30 --out <dir
 ```
 
 - Commit: the `goals-eval` branch off `4fd664a`, profile `nvidia-12gb`, OpenCode 2.4.4.
-- Tier 0: Qwen3-4B Q4_K_M. Tier 1: Qwen3.5-9B Q6_K. Both on llama-server, on the GPU.
+- Tier 0: Qwen3-4B Q4_K_M. Tier 1: Qwen3.5-9B Q6_K. Both on llama-server,
+  tier 1 on the GPU and tier 0 on the CPU.
 - Calls held for approval were denied (`--holds deny`).
 - One run of each arm. The run was stopped during its last arm (shop, best-of-3), which isn't in
   the results; the other eight are.

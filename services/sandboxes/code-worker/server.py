@@ -313,19 +313,33 @@ def _find_lines(have: list[str], wanted: list[str]) -> int | None:
     return None
 
 
+def _require_python(path: str | None) -> None:
+    """Refuse compileall where there is no .py file: it skips every other file and exits with 0, which
+    reads as a pass. Builders took that for proof that a Lean file was valid."""
+    target = _inside(path) if path else WORKSPACE
+    files = [target] if target.is_file() else target.rglob("*.py")
+    if target.exists() and not any(file.suffix == ".py" for file in files):  # compileall reports a missing path
+        raise ToolError(
+            f"compileall only compiles Python (.py) files, and {path or 'the workspace'} has none, so it would check "
+            "nothing. To check a Lean file, use goal__check on its task, or lean__check_lean_file."
+        )
+
+
 @mcp.tool()
 def run_check(check: str, path: str | None = None) -> str:
     """Run code in the workspace: the only way to, since there is no shell. `check` is exactly one
     of these names, not a command line: "pytest" (python -m pytest -q), "ruff" (ruff check), "mypy",
-    or "compileall" (python -m compileall -q). `path` limits it to one file or folder. To see what
-    some code does, write a pytest test that calls it and run "pytest" on that file. A non-zero exit
-    code is reported as a failure."""
+    or "compileall" (python -m compileall -q, for .py files only). `path` limits it to one file or
+    folder. To see what some code does, write a pytest test that calls it and run "pytest" on that file.
+    A non-zero exit code is reported as a failure."""
     if check not in CHECKS:
         raise ToolError(
             f"unknown check {check!r}; available: {', '.join(sorted(CHECKS))}. `check` is one of those names, not a"
             " command: there is no shell, so python, bash, git and scripts can't be run. To run some code, write a"
             ' pytest test that calls it and run check "pytest" with that test file as `path`.'
         )
+    if check == "compileall":
+        _require_python(path)
     args = list(CHECKS[check])
     if path:
         args.append(str(_inside(path).relative_to(WORKSPACE.resolve())))

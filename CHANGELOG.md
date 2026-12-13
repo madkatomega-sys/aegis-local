@@ -94,6 +94,18 @@ All notable changes to this project are recorded here. The format follows
 
 ### Fixed
 
+- A lead starts the subagents it writes briefs for. On A5's `rev` fixture, five leads in a row wrote three
+  briefs, said three builders were at work, and ended their chats without starting one
+  ([write-up](docs/validation/goals-rev3-2026-12-13-windows11-rtx4070/README.md)). `goal__brief` now says
+  that nobody is working on the brief yet and that the next step is to call `subagent`. In trials on the
+  9B model, 10 chats of 10 then started builders, against 5 of 11 before.
+- The Lean worker says that "No goals to be solved" is an error, at a step to delete. Builders read it as
+  success and reported unfinished proofs as done. With the hint, the 9B model's next call deleted the
+  step in 7 tries of 9, against 1 of 9 before.
+- `goal__check` on a proof with an error no longer says that the theorem depends on `sorryAx`, which Lean
+  adds to any theorem it couldn't finish. A lead had looked for a `sorry` that wasn't there.
+- `code__run_check` refuses `compileall` where there is no `.py` file. It skipped a Lean file and exited
+  with 0, and builders reported the file as valid. A goal's `compileall` check on such a path now fails.
 - A lead is told who has a task's brief. On A5's `rev` fixture, leads started six more builders for work
   an earlier builder's brief still covered; with no brief, all 45 of their calls were refused
   ([write-up](docs/validation/goals-rev2-2026-12-12-windows11-rtx4070/README.md)). When a check fails,

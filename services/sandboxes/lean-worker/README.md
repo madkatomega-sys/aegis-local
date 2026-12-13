@@ -6,7 +6,7 @@ release on GitHub, pinned by the SHA-256 GitHub publishes for each architecture)
 | Tool | What it does |
 |---|---|
 | `check_theorem` | Prove a given statement with a given proof; `proved` only with no errors, no `sorry`, and no axiom beyond `propext`, `Classical.choice` and `Quot.sound` |
-| `check_lean_file` | Check a whole file; Lean's messages with line and column |
+| `check_lean_file` | Check a whole file; Lean's messages with line and column, and a hint on "No goals to be solved", which is an error |
 | `lean_info` | The Lean version, and whether Mathlib is installed |
 
 Each check runs `lean --json` on a fresh temporary file, in its own process group, killed at a

@@ -1,8 +1,8 @@
 """The Lean worker's checks, with a stand-in for `lean` so they run anywhere.
 
 The stand-in reads the file it is given and answers in `lean --json`'s format: an error wherever a
-line says `rfl_wrong`, a warning for `sorry`, and an answer to `#print axioms` that lists `sorryAx`
-or a declared `axiom`. It hangs on `loop_forever`. The real toolchain is exercised in the image
+line says `rfl_wrong` or `rfl_spare`, a warning for `sorry`, and an answer to `#print axioms` that
+lists `sorryAx` or a declared `axiom`. It hangs on `loop_forever`. The real toolchain is exercised in the image
 (the smoke test and the release check).
 """
 
@@ -32,6 +32,9 @@ FAKE = textwrap.dedent(
     for number, line in enumerate(lines, 1):
         if "rfl_wrong" in line:
             say("error", number, line.index("rfl_wrong"), "The rfl tactic failed")
+            failed = True
+        if "rfl_spare" in line:
+            say("error", number, line.index("rfl_spare"), "No goals to be solved")
             failed = True
         if "IO.println" in line:
             say("information", number, 0, re.search(r'"(.*)"', line).group(1))
@@ -122,6 +125,16 @@ def test_a_missing_mathlib_gets_a_hint():
 def test_a_whole_file_reports_positions():
     r = leancore.check_file("def double (n : Nat) := 2 * n\nexample : double 3 = 7 := rfl_wrong\n", 30)
     assert not r["ok"] and r["messages"][0]["line"] == 2 and r["messages"][0]["column"] == 27
+
+
+def test_a_step_after_the_proof_is_done_is_called_an_error():
+    """Found on A5's rev fixture: builders read "No goals to be solved" as success and stopped there."""
+    r = leancore.check_file("theorem t : 1 = 1 := by\n  rfl\n  rfl_spare\n", 30)
+    assert not r["ok"] and r["messages"][0]["line"] == 3
+    assert "not a success" in r["messages"][0]["hint"] and "Delete the step" in r["messages"][0]["hint"]
+    r = leancore.check_theorem("1 = 1", "by\n  rfl\n  rfl_spare", [], 30)
+    assert r["messages"][0]["line"] == 3 and "hint" in r["messages"][0]
+    assert "hint" not in leancore.check_file("example : 1 = 2 := rfl_wrong\n", 30)["messages"][0]
 
 
 def test_read_file_s_line_numbers_are_taken_out():

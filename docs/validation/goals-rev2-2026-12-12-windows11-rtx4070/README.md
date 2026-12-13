@@ -10,7 +10,8 @@ python evals/goals.py run --fixtures rev --arms hierarchy --minutes 30 --out <di
 ```
 
 - Commit: `052f4ca`, with the guard image rebuilt from it. Profile `nvidia-12gb`, OpenCode 2.4.4.
-- Tier 0: Qwen3-4B Q4_K_M. Tier 1: Qwen3.5-9B Q6_K. Both on llama-server, on the GPU.
+- Tier 0: Qwen3-4B Q4_K_M. Tier 1: Qwen3.5-9B Q6_K. Both on llama-server,
+  tier 1 on the GPU and tier 0 on the CPU.
 - Calls held for approval were denied (`--holds deny`). One run.
 
 [report.md](report.md) has the table; [runs.jsonl](runs.jsonl) has every round, call count by role,
@@ -75,4 +76,5 @@ often left the numbers in when it passed on a whole file, so `lean__check_lean_f
 - A lead may repeat a failed check once its subagent has changed a file.
 - `code__read_file` writes `12|text`, and the Lean worker takes such numbers out.
 
-None of these has been tried in a run yet. Chats that end with a brief and no subagent aren't addressed.
+The [next run](../goals-rev3-2026-12-13-windows11-rtx4070/README.md) tried them. Chats that end with a brief
+and no subagent aren't addressed.
