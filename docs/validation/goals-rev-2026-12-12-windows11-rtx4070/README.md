@@ -89,4 +89,5 @@ little about how many proofs to expect, and the trials weren't as long as the ru
 - **A subagent whose brief closed takes another.** When the lead closed b3, the same builder took b4,
   and the builder started for b4 was refused 6 times.
 
-The last three were fixed after these trials, which haven't been repeated since.
+The last three were fixed in #152. The [next run](../goals-rev2-2026-12-12-windows11-rtx4070/README.md)
+has those fixes.

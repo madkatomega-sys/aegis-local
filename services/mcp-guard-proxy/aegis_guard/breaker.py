@@ -151,7 +151,13 @@ class CycleBreaker:
             self.consecutive_failures += 1
         elif not progress:
             self.consecutive_failures = 0
-        if ok and progress and digest not in self.progress_digests:
+        if ok and progress:
+            self.note_progress(digest)
+
+    def note_progress(self, digest: str) -> None:
+        """A call changed what later calls see, made in this chat or by a subagent below it: repeating an
+        earlier call is worth while again. Only the first success of each distinct call counts."""
+        if digest not in self.progress_digests:
             self.progress_digests.add(digest)
             self.epoch_start = len(self.history)
 
@@ -183,6 +189,15 @@ class CycleBreaker:
     @property
     def remaining_budget(self) -> int:
         return max(0, self.config.max_tool_calls - self.attempts)
+
+    @property
+    def stopped(self) -> bool:
+        """Whether this chat's next call would be refused whatever it is, until the user's next message."""
+        return (
+            self.tripped is not None
+            or self.remaining_budget <= 0
+            or self.consecutive_failures >= self.config.max_consecutive_failures
+        )
 
     # -- rules -----------------------------------------------------------------------------
 

@@ -1182,7 +1182,8 @@ def test_a_lead_on_a_goal_hands_out_work_only_by_brief(guard):
     connection = open_session(client)
     call(client, connection, "goal__read", lead({"goal": goal_id}))
     unbriefed = call(client, connection, "code__read_file", child("ver", {"path": "a"}, role="verifier"))
-    assert "needs a brief from it (goal__brief)" in text_of(unbriefed)
+    assert "you have no brief" in text_of(unbriefed) and "make no more calls" in text_of(unbriefed)
+    assert "goal__brief" not in text_of(unbriefed)  # told of it, builders tried to write their own
     for bad, why in (
         (brief(role="general"), "role must be one of builder, researcher, reviewer, verifier"),
         (brief(task="docs"), "task must be one of tests, lint"),
@@ -1192,7 +1193,7 @@ def test_a_lead_on_a_goal_hands_out_work_only_by_brief(guard):
         assert why in text_of(call(client, connection, "goal__brief", lead(bad))), why
     call(client, connection, "goal__brief", lead(brief(calls=3)))
     still = call(client, connection, "code__read_file", child("ver", {"path": "a"}, role="verifier"))
-    assert "needs a brief" in text_of(still)  # b1 is for a builder
+    assert "you have no brief" in text_of(still)  # b1 is for a builder
     # The builder takes b1: it checks only its own task, writes no briefs, and has the brief's 3 calls.
     other_task = call(client, connection, "goal__check", child("bld", {"task": "lint"}, role="builder"))
     assert "Your brief is for task tests" in text_of(other_task)
@@ -1233,7 +1234,7 @@ def test_with_several_briefs_open_a_subagent_takes_the_one_for_its_file(guard):
     app = text_of(call(client, connection, "goal__read", child("app", {"goal": goal_id}, role="builder")))
     assert app.startswith("Your brief:") and '"id": "b1"' in app
     spare = call(client, connection, "code__read_file", child("spare", {"path": "Rev/Append.lean"}, role="builder"))
-    assert "needs a brief from it" in text_of(spare)
+    assert "b1 covers Rev/Append.lean, and another subagent, app, has it. Stop now" in text_of(spare)
     assert failure_checks(client, goal_id)["specification"] == 1  # only the spare builder's refusal
 
 
@@ -1272,6 +1273,39 @@ def test_a_subagent_whose_brief_closed_takes_no_other(guard):
     call(client, connection, "goal__brief", lead(brief(task="lint")))  # the same file, for a new builder
     assert "brief b1 is closed" in read("old")
     assert "Denied" not in read("new")
+
+
+def test_a_failed_check_tells_the_lead_who_holds_the_brief(guard):
+    """Leads started new builders, which have no brief, for work an earlier builder still held."""
+    client, _ = guard
+    goal_id = new_goal(client, TWO_TASKS)
+    connection = open_session(client)
+    call(client, connection, "goal__read", lead({"goal": goal_id}))
+    call(client, connection, "goal__brief", lead(brief(calls=3)))
+    call(client, connection, "goal__brief", lead(brief(role="verifier", task="lint")))
+
+    def failed_check(arguments: dict) -> str:
+        text = text_of(call(client, connection, "goal__check", arguments))
+        assert "the check failed" in text  # run, not refused as a repeat: the builder changed a file since
+        return text
+
+    def patch(line: str) -> None:
+        diff = f"--- a/src/app.py\n+++ b/src/app.py\n@@ -1 +1 @@\n-a\n+{line}"
+        done = call(client, connection, "code__apply_patch", child("bld", {"diff": diff}, role="builder"))
+        assert not done.get("isError")
+
+    assert "Brief" not in failed_check(lead({"task": "lint"}))  # a verifier's brief: it can't fix anything
+    untaken = failed_check(lead({"task": "tests"}))
+    assert "Brief b1 for this is still open, and no subagent has taken it: start a builder" in untaken
+    patch("b")
+    assert "call `subagent` with sessionID bld" in failed_check(lead({"task": "tests"}))
+    assert "Brief" not in failed_check(child("bld", {"task": "tests"}, role="builder"))
+    patch("c")
+    # It has made its three calls, so a message to it would change nothing.
+    stopped = failed_check(lead({"task": "tests"}))
+    assert "its subagent bld is stopped" in stopped and "close b1 with goal__close_brief" in stopped
+    clash = text_of(call(client, connection, "goal__brief", lead(brief(task="lint"))))
+    assert "b1 (builder) already works in src/app.py" in clash and "its subagent bld is stopped" in clash
 
 
 def test_a_chat_is_shown_only_the_briefs_its_subagents_can_take(guard):

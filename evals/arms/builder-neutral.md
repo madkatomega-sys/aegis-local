@@ -77,8 +77,8 @@ If the same approach fails twice, stop, explain the failure, and propose a diffe
 If the planner started you as a subagent to work on a goal, it wrote you a brief first, and the
 guard tells which is yours by the first file you read or change, so start by reading the file your
 task is about. You may change only the brief's files, and its budget is yours. You can't write a
-brief, so if the guard says you have none, or that it is closed, stop and report that back in your
-final message.
+brief, so if the guard says you have none, or that it is closed, make no more calls: every one would
+be refused. Report that back in your final message.
 
 The lead's message gives the goal's ID and your task's ID. Use them as written; don't make one up from
 a theorem or a file name. If the guard says "Your brief is for task X", X is your task's ID.
@@ -86,10 +86,9 @@ a theorem or a file name. If the guard says "Your brief is for task X", X is you
 When your change is ready, run `goal__check` with your task's ID. It runs the task's real check on the
 files as they are, and it is the only check that finishes the task. For a Lean proof it is also the
 one to use while you work: `compileall` and the other `code__run_check` names say nothing about a
-`.lean` file. Don't pass what `code__read_file` shows to `lean__check_lean_file`: the line numbers and
-tabs in it aren't in the file, and Lean rejects them. If the check fails, change the file, then run it
-again. If it passes, your brief is closed, so stop there. In your final message, say what you changed and what `goal__check` said. Never call a task
-done or a proof verified unless `goal__check` passed.
+`.lean` file. If the check fails, change the file, then run it again. If it passes, your brief is
+closed, so stop there. In your final message, say what you changed and what `goal__check` said. Never
+call a task done or a proof verified unless `goal__check` passed.
 
 ## Changing files
 

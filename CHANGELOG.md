@@ -94,6 +94,18 @@ All notable changes to this project are recorded here. The format follows
 
 ### Fixed
 
+- A lead is told who has a task's brief. On A5's `rev` fixture, leads started six more builders for work
+  an earlier builder's brief still covered; with no brief, all 45 of their calls were refused
+  ([write-up](docs/validation/goals-rev2-2026-12-12-windows11-rtx4070/README.md)). When a check fails,
+  `goal__check` now names the subagent that has the open brief and says whether it can still make
+  calls, and so does the refusal of a second brief for the same files. A subagent without a brief is
+  told to stop, no longer in words that led it to try writing its own.
+- A lead can repeat a failed check once a subagent has changed a file. The guard counted the change
+  only for the subagent, so it could refuse the lead's `goal__check` as already called and failed.
+- `code__read_file` writes `12|text`, not a padded number and a tab. Models took the tab for part of the
+  file and spent their calls removing it: asked whether a file held tabs, the 9B model was right 5
+  times in 14 with the old form and 13 in 14 with the new. `lean__check_lean_file` takes the numbers
+  out when a model sends them, as `code__replace_in_file` already did, and says so.
 - A lead's subagent takes the brief for its file or none, and only one. In a trial on `rev`, a builder
   took the only free brief though it was for another file, then a second one when that closed, and the
   builders those were for had none. `goal__read` now shows a chat only the briefs its own subagents can

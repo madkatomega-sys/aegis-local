@@ -32,6 +32,7 @@ MAX_MESSAGES = 50
 MAX_MESSAGE = 2_000  # characters of one message
 STANDARD_AXIOMS = frozenset({"propext", "Classical.choice", "Quot.sound"})
 GOAL = "aegis_goal"
+NUMBERED = re.compile(r" *(\d+)\|(.*)", re.DOTALL)
 NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_'.]*$")
 
 
@@ -172,7 +173,25 @@ def summarize(run: Run, line_offset: int = 0, imports: int = 0) -> dict[str, obj
 
 def check_file(source: str, timeout: float) -> dict[str, object]:
     """Check a whole Lean file. ok means no errors; a `sorry` is a warning, reported in uses_sorry."""
-    return summarize(run_lean(source, timeout))
+    plain = without_numbers(source)
+    if plain is None:
+        return summarize(run_lean(source, timeout))
+    note = "source had read_file's line numbers; they were taken out, and message lines count from its first line"
+    return {**summarize(run_lean(plain, timeout)), "note": note}
+
+
+def without_numbers(source: str) -> str | None:
+    """`source` without the code worker's line numbers ("12|text"), or None if it has none.
+
+    Models often send what read_file showed. Every line must have its number, counting up by one; no
+    Lean file looks like that, so nothing a model meant to write is changed."""
+    lines = [NUMBERED.fullmatch(line) for line in source.removesuffix("\n").split("\n")]
+    if not all(lines):
+        return None
+    numbers = [int(line.group(1)) for line in lines if line]
+    if numbers != list(range(numbers[0], numbers[0] + len(numbers))):
+        return None
+    return "\n".join(line.group(2) for line in lines if line) + "\n"
 
 
 def axioms_of(messages: list[dict[str, object]], name: str, line: int) -> list[str] | None:

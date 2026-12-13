@@ -124,6 +124,19 @@ def test_a_whole_file_reports_positions():
     assert not r["ok"] and r["messages"][0]["line"] == 2 and r["messages"][0]["column"] == 27
 
 
+def test_read_file_s_line_numbers_are_taken_out():
+    """Found on A5's rev fixture: builders sent Lean what read_file showed, and Lean's errors misled them."""
+    r = leancore.check_file("1|def double (n : Nat) := 2 * n\n2|\n3|example : double 3 = 7 := rfl_wrong\n", 30)
+    assert not r["ok"] and r["messages"][0]["line"] == 3 and r["messages"][0]["column"] == 27
+    assert "line numbers" in r["note"]
+    assert leancore.check_file("4|example : 1 = 1 := rfl\n5|example : 2 = 2 := rfl", 30)["ok"]
+
+
+@pytest.mark.parametrize("source", ["example : 1 = 1 := rfl\n", "1|a\nb\n", "1|a\n3|b\n", ""])
+def test_text_that_is_not_numbered_throughout_is_sent_as_it_is(source):
+    assert leancore.without_numbers(source) is None
+
+
 def test_a_check_that_runs_too_long_is_killed():
     r = leancore.check_file("#eval loop_forever 0\n", 1)
     assert r["timed_out"] and not r["ok"] and r["seconds"] < 30

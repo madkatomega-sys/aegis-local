@@ -429,6 +429,8 @@ The guard holds the brief, not the subagent's prompt:
   takes the one whose files hold the first file it reads or changes, or none, so name a brief's files
   in the subagent's prompt. A call that names no file takes a brief only if a single one is free;
 - a subagent has one brief. When that closes, it can't take another: start a new subagent;
+- when a task's check fails while a builder's brief for it is open, `goal__check` tells the lead which
+  subagent has that brief, and whether it can still make calls. A subagent with no brief is told to stop;
 - only the subagents of the chat that wrote a brief can take it, so `goal__read` shows a chat only its
   own open briefs;
 - its budget is the brief's, which can't be more than its role's, and its tools are its role's;

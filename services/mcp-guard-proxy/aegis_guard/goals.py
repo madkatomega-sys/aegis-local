@@ -53,7 +53,7 @@ import secrets
 import sqlite3
 import threading
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -548,11 +548,19 @@ def _first_text(result: dict[str, Any], limit: int = 600) -> str:
 class GoalServer:
     """The guard's own `goal` server, called in place of an upstream one."""
 
-    def __init__(self, spec: Any, store: GoalStore, upstreams: dict[str, Any], roles: Any = dict) -> None:
+    def __init__(
+        self,
+        spec: Any,
+        store: GoalStore,
+        upstreams: dict[str, Any],
+        roles: Any = dict,
+        stopped: Callable[[str], bool] = lambda chat: False,
+    ) -> None:
         self.spec = spec  # a trusted ServerSpec named "goal"
         self.store = store
         self.upstreams = upstreams  # the guard's servers, which run the checks
         self.roles = roles  # () -> the policy's subagent roles, by name
+        self.stopped = stopped  # whether a chat is paused or has spent its calls, so can do no more
 
     async def list_tools(self) -> list[dict[str, Any]]:
         return TOOLS
@@ -609,7 +617,50 @@ class GoalServer:
                 working_on,
                 False,
             )
-        return await self._check(working_on, goal, task, chat), working_on, False
+        result = await self._check(working_on, goal, task, chat)
+        if result["isError"] and not brief:  # the lead: who should get the failure
+            holders = "\n".join(self._holder(b) for b in self._writing_briefs(working_on, chat) if b["task"] == task)
+            if holders:
+                result["content"][0]["text"] += "\n" + holders
+        return result, working_on, False
+
+    def _writing_briefs(self, goal_id: str, lead: str) -> list[dict[str, Any]]:
+        """The lead's open briefs for roles that change files, as they are now."""
+        roles = self.roles()
+        return [b for b in open_briefs(self.store.get(goal_id), lead) if _writes(roles.get(b["role"]))]
+
+    def _holder(self, brief: dict[str, Any]) -> str:
+        """What a lead should do with an open brief: the guard can't see it start a subagent, and leads
+        started new ones, which have no brief, for work an earlier one still held."""
+        head = f"Brief {brief['id']} for this is still open"
+        files = ", ".join(brief["files"])
+        if not brief["child"]:
+            return f"{head}, and no subagent has taken it: start a {brief['role']} for it, naming {files}."
+        if self.stopped(brief["child"]):
+            return (
+                f"{head}, but its subagent {brief['child']} is stopped and can make no more calls: close "
+                f"{brief['id']} with goal__close_brief, write a new brief, then start a new {brief['role']}."
+            )
+        return (
+            f"{head}, and the subagent {brief['child']} has it. If it hasn't reported yet, wait for its report. If "
+            f"it has, call `subagent` with sessionID {brief['child']} and tell it what to fix. Don't start another "
+            f"{brief['role']} for it: a new one would have no brief, and the guard would refuse all its calls."
+        )
+
+    def no_brief(self, goal_id: str, lead: str, role: str, paths: Sequence[str]) -> str:
+        """Why a subagent with no brief to take can do nothing, and what its one report should say."""
+        held = [b for b in open_briefs(self.store.get(goal_id), lead) if b["child"] and b["role"] == role]
+        held = [b for b in held if paths and all(in_scope(p, b["files"]) for p in paths)]
+        has = (
+            f" {held[0]['id']} covers {', '.join(paths)}, and another subagent, {held[0]['child']}, has it."
+            if held
+            else ""
+        )
+        return (
+            f"you have no brief, so every call you make will be refused, and only the chat that started you can write "
+            f"one.{has} Stop now: make no more calls, and say in your final message that you had no brief and changed "
+            "nothing"
+        )
 
     def _brief(self, goal_id: str, goal: dict[str, Any], arguments: dict[str, Any], lead: str) -> dict[str, Any]:
         roles = self.roles()
@@ -646,8 +697,9 @@ class GoalServer:
                     count_failure(goal, "misalignment", lead, f"brief refused: {why}")
                     self.store.put(goal_id, goal)
                     return _refused(
-                        f"Brief refused: {why}. Give two writing subagents files apart, or close "
-                        f"{other['id']} first.", "misalignment")  # fmt: skip
+                        f"Brief refused: {why}. {self._holder(other)} For other work, give the new brief other files.",
+                        "misalignment",
+                    )
         brief_id = f"b{len(goal.get('briefs', [])) + 1}"
         goal.setdefault("briefs", []).append({"id": brief_id, "lead": lead, "role": role.name, "task": task["id"],
                                               "check": task["check"], "files": files, "tool_calls": calls,
@@ -786,8 +838,8 @@ class GoalServer:
             read = await code.call_tool("read_file", {"path": check["path"], "end_line": 800})
             if read.get("isError"):
                 return False, _first_text(read), False
-            numbered = _first_text(read, limit=10**6).splitlines()
-            source = "\n".join(line.split("\t", 1)[1] if "\t" in line else "" for line in numbered)
+            numbered = _first_text(read, limit=10**6).split("\n")
+            source = "\n".join(line.partition("|")[2] for line in numbered)  # read_file writes "12|text"
             keep = check.get("keep", [])
             missing = missing_statements(source, keep)
             if missing:

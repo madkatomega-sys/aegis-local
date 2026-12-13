@@ -106,7 +106,11 @@ async def lifespan(app: FastAPI):
     app.state.goals = GoalStore(os.environ.get("AEGIS_GOALS", "/data/goals.sqlite"))
     goal_spec = ServerSpec(name="goal", url="internal", trust=Trust.TRUSTED)
     app.state.upstreams["goal"] = GoalServer(
-        goal_spec, app.state.goals, app.state.upstreams, roles=lambda: app.state.policy.roles
+        goal_spec,
+        app.state.goals,
+        app.state.upstreams,
+        roles=lambda: app.state.policy.roles,
+        stopped=lambda chat: _stopped(app, chat),
     )
     app.state.sessions: dict[str, SessionState] = {}
     keep_days = _keep_days(raw_policy)
@@ -265,7 +269,7 @@ async def _call_tool(
             record("deny", rule=why[0], reason=why[1])
             if why[0] in ("specification", "misalignment") and state.goal:
                 app.state.goals.failure(state.goal, why[0], state.chat_id, why[1])
-            if why[0] == "which_brief":
+            if why[0] in ("which_brief", "specification"):  # these say themselves what to do next
                 return _tool_error(f"[AEGIS] Denied: {why[1]}.")
             return _tool_error(f"[AEGIS] Denied: {why[1]}. Report back to the chat that started you instead.")
         changes = policy.rule_for(name)
@@ -391,7 +395,11 @@ async def _call_tool(
         return _tool_error(f"[AEGIS] {exc}")
 
     ok = not result.get("isError", False)
-    state.breaker.record_result(digest, ok=ok, progress=rule is not None and rule.progress)
+    progress = rule is not None and rule.progress
+    state.breaker.record_result(digest, ok=ok, progress=progress)
+    if ok and progress:
+        for chat_above in above:  # a lead may check again once its builder has changed a file
+            chat_above.breaker.note_progress(digest)
     if upstream.spec.trust is Trust.UNTRUSTED:
         _record_untrusted(state.taint, server, result)
         if policy.taint.quarantine:
@@ -401,6 +409,11 @@ async def _call_tool(
 
 
 # -- chats ----------------------------------------------------------------------------------
+
+
+def _stopped(app: FastAPI, chat_id: str) -> bool:
+    """Whether a chat can make no more calls until the user writes to it: it is paused, or its calls are spent."""
+    return _chat_state(app, chat_id).breaker.stopped
 
 
 def _chat_state(app: FastAPI, chat_id: str) -> SessionState:
@@ -473,10 +486,7 @@ def _place_in_tree(
                 return "which_brief", unclear
             if state.brief:
                 return "brief", f"brief {state.brief} is closed: its check passed, or the lead closed it"
-            return "specification", (
-                f"the lead works on goal {state.goal}, so a {state.role or 'subagent'} needs a brief from it "
-                "(goal__brief) before it starts"
-            )
+            return "specification", goals.no_brief(state.goal, state.root, state.role, paths)
         state.brief = brief["id"]
         state.scope = list(brief["files"])
         config = state.breaker.config
