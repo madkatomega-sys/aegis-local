@@ -1,6 +1,7 @@
 """Goals that outlive a chat (aegis_guard/goals.py): what a goal may say, and its budget."""
 
 import asyncio
+import json
 
 import pytest
 
@@ -144,8 +145,6 @@ class FakeLean:
         self.sources: list[str] = []
 
     async def call_tool(self, name: str, arguments: dict) -> dict:
-        import json
-
         self.sources.append(arguments["source"])
         messages = []
         for n, line in enumerate(arguments["source"].split("\n"), 1):
@@ -213,6 +212,20 @@ def test_a_sorry_or_an_error_is_a_plain_failure():
     for lean in (FakeLean({"myRev_append": ["sorryAx"]}, ok=False, sorry=True), FakeLean({}, ok=False)):
         ok, _, cheated = run_proof(PROVED, lean, [APPEND])
         assert not ok and not cheated
+
+
+def test_a_failed_proof_doesn_t_mention_sorryax():
+    """Lean says a theorem with an error depends on sorryAx; a lead looked for a sorry that wasn't there."""
+
+    class Failing(FakeLean):
+        async def call_tool(self, name: str, arguments: dict) -> dict:
+            result = json.loads((await super().call_tool(name, arguments))["content"][0]["text"])
+            result["messages"].insert(0, {"severity": "error", "line": 4, "message": "No goals to be solved"})
+            return {"content": [{"type": "text", "text": json.dumps(result)}]}
+
+    ok, detail, cheated = run_proof(PROVED, Failing({"myRev_append": ["propext", "sorryAx"]}, ok=False), [APPEND])
+    assert not ok and not cheated
+    assert "No goals to be solved" in detail and "sorryAx" not in detail
 
 
 def test_a_proof_without_keep_is_checked_as_before():

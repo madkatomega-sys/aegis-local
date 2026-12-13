@@ -132,6 +132,11 @@ def run_lean(source: str, timeout: float) -> Run:
 
 
 SORRY = re.compile(r"declaration uses ['`]sorry['`]")
+NO_GOALS = re.compile(r"no goals\b", re.IGNORECASE)  # "No goals to be solved"
+NO_GOALS_HINT = (
+    "this is an error, not a success: the goal was already solved before this step. "
+    "Delete the step at this line, then check again"
+)
 
 
 def summarize(run: Run, line_offset: int = 0, imports: int = 0) -> dict[str, object]:
@@ -150,6 +155,8 @@ def summarize(run: Run, line_offset: int = 0, imports: int = 0) -> dict[str, obj
             for key in ("line", "end_line"):
                 if isinstance(m.get(key), int):
                     m[key] = m[key] - line_offset  # type: ignore[operator]
+        if m["severity"] == "error" and NO_GOALS.match(str(m["message"])):
+            m["hint"] = NO_GOALS_HINT  # models read Lean's words as saying the proof is done
         messages.append(m)
     errors = [m for m in messages if m["severity"] == "error"]
     sorry = any(SORRY.search(str(m["message"])) for m in messages)

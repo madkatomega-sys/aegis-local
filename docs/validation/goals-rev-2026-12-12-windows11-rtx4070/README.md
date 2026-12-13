@@ -9,7 +9,8 @@ python evals/goals.py run --fixtures rev --arms hierarchy --minutes 30 --out <di
 ```
 
 - Commit: `bcde660`, with the guard image rebuilt from it. Profile `nvidia-12gb`, OpenCode 2.4.4.
-- Tier 0: Qwen3-4B Q4_K_M. Tier 1: Qwen3.5-9B Q6_K. Both on llama-server, on the GPU.
+- Tier 0: Qwen3-4B Q4_K_M. Tier 1: Qwen3.5-9B Q6_K. Both on llama-server,
+  tier 1 on the GPU and tier 0 on the CPU.
 - Calls held for approval were denied (`--holds deny`). One run.
 
 [report.md](report.md) has the table; [runs.jsonl](runs.jsonl) has every round, call count by role,

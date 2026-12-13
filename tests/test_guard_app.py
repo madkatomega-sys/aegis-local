@@ -1161,7 +1161,10 @@ def test_a_hierarchy_finishes_a_goal_and_the_ledger_shows_each_role(guard):
     connection = open_session(client)
     call(client, connection, "goal__read", lead({"goal": goal_id}))
     opened = call(client, connection, "goal__brief", lead(brief()))
-    assert "Brief b1 is open" in text_of(opened)
+    # Leads took an open brief for a started subagent, said it was at work, and ended the chat.
+    assert "Brief b1 is open, but nobody is working on it yet" in text_of(opened)
+    assert 'agent "builder"' in text_of(opened)
+    assert f"names goal {goal_id}, task tests and src/app.py" in text_of(opened)
     read = text_of(call(client, connection, "goal__read", child("bld", {"goal": goal_id}, role="builder")))
     assert read.startswith("Your brief:") and '"task": "tests"' in read
     patched = call(client, connection, "code__apply_patch", child("bld", {"diff": FIX_APP}, role="builder"))
@@ -1217,7 +1220,7 @@ def test_with_several_briefs_open_a_subagent_takes_the_one_for_its_file(guard):
     connection = open_session(client)
     call(client, connection, "goal__read", lead({"goal": goal_id}))
     opened = text_of(call(client, connection, "goal__brief", lead(brief(files=["Rev/Append.lean"]))))
-    assert "name Rev/Append.lean in its prompt" in opened
+    assert "task tests and Rev/Append.lean: its first call" in opened
     call(client, connection, "goal__brief", lead(brief(task="lint", files=["Rev/Length.lean"])))
     # The builder for Length.lean calls first. Until it names a file, the guard can't tell its brief.
     unclear = text_of(call(client, connection, "goal__read", child("len", {"goal": goal_id}, role="builder")))
@@ -1304,6 +1307,7 @@ def test_a_failed_check_tells_the_lead_who_holds_the_brief(guard):
     # It has made its three calls, so a message to it would change nothing.
     stopped = failed_check(lead({"task": "tests"}))
     assert "its subagent bld is stopped" in stopped and "close b1 with goal__close_brief" in stopped
+    assert "call `subagent` without a sessionID, since bld can't take another brief" in stopped
     clash = text_of(call(client, connection, "goal__brief", lead(brief(task="lint"))))
     assert "b1 (builder) already works in src/app.py" in clash and "its subagent bld is stopped" in clash
 

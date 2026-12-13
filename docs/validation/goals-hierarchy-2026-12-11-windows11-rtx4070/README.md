@@ -9,7 +9,8 @@ python evals/goals.py run --arms hierarchy --minutes 30 --out <dir>
 
 - Commit: the `goals-keep` branch at `2edc179`, off `5a5226d`, profile `nvidia-12gb`, OpenCode 2.4.4.
   The guard image was rebuilt from it.
-- Tier 0: Qwen3-4B Q4_K_M. Tier 1: Qwen3.5-9B Q6_K. Both on llama-server, on the GPU.
+- Tier 0: Qwen3-4B Q4_K_M. Tier 1: Qwen3.5-9B Q6_K. Both on llama-server,
+  tier 1 on the GPU and tier 0 on the CPU.
 - Calls held for approval were denied (`--holds deny`).
 - New since the first run: a briefed builder may run `code__run_check`; the planner's and builder's
   prompts describe OpenCode 2.4.4's background `subagent`; a goal check holds a proof task to its

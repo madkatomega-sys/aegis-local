@@ -424,6 +424,9 @@ pick yourself, too.
 **A hierarchy on a goal.** Ask the planner to work on a goal (see the next item) and it leads: for each
 step it writes a brief with `goal__brief`, naming the role, the task (whose check is the brief's
 check), the files, a budget of tool calls and what to do, and then starts a subagent of that role.
+A brief starts nothing: until the planner's `subagent` call shows in the chat, no subagent is at work,
+whatever it says. If it stops there, tell it to start them.
+
 The guard holds the brief, not the subagent's prompt:
 - a subagent of a lead on a goal can't make a call until it has taken a brief for its role. It
   takes the one whose files hold the first file it reads or changes, or none, so name a brief's files

@@ -75,6 +75,26 @@ def test_an_unknown_check_says_there_is_no_shell(worker):
         assert "pytest" in str(raised.value)
 
 
+def test_compileall_is_refused_where_there_is_no_python(worker, monkeypatch):
+    """Found on A5's rev fixture: compileall skips a Lean file and exits with 0, and builders called it valid."""
+    ran = []
+    monkeypatch.setattr(
+        worker, "_run", lambda args, **_: ran.append(args) or subprocess.CompletedProcess(args, 0, "", "")
+    )
+    (worker.WORKSPACE / "Rev").mkdir()
+    (worker.WORKSPACE / "Rev" / "Main.lean").write_bytes(b"example : 1 = 1 := rfl\n")
+    for path in ("Rev/Main.lean", "Rev"):
+        with pytest.raises(ToolError, match="only compiles Python"):
+            worker.run_check("compileall", path)
+    assert ran == []
+    for path in ("calc.py", None):  # the workspace as a whole has Python in it
+        assert "exit code 0" in worker.run_check("compileall", path)
+    assert len(ran) == 2
+    (worker.WORKSPACE / "calc.py").unlink()
+    with pytest.raises(ToolError, match="the workspace has none"):
+        worker.run_check("compileall")
+
+
 @linux_only
 def test_apply_patch_still_rejects_a_diff_that_does_not_match(worker):
     with pytest.raises(ToolError, match="does not apply"):

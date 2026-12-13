@@ -639,7 +639,8 @@ class GoalServer:
         if self.stopped(brief["child"]):
             return (
                 f"{head}, but its subagent {brief['child']} is stopped and can make no more calls: close "
-                f"{brief['id']} with goal__close_brief, write a new brief, then start a new {brief['role']}."
+                f"{brief['id']} with goal__close_brief, write a new brief, then start a new {brief['role']}: call "
+                f"`subagent` without a sessionID, since {brief['child']} can't take another brief."
             )
         return (
             f"{head}, and the subagent {brief['child']} has it. If it hasn't reported yet, wait for its report. If "
@@ -707,9 +708,12 @@ class GoalServer:
         goal["log"].append({"at": time.time(), "kind": "brief", "chat": lead,
                             "text": f"{brief_id}: {role.name} on {task['id']}, {calls} tool calls"})  # fmt: skip
         self.store.put(goal_id, goal)
+        # Leads took "open" for "started": they wrote their briefs, said subagents were at work, and stopped.
         return _text_result(
-            f"Brief {brief_id} is open. Start a {role.name} subagent now and name {', '.join(files)} in its "
-            "prompt: its first call on one of them takes the brief."
+            f"Brief {brief_id} is open, but nobody is working on it yet: a brief starts nothing. Your next "
+            f'step is to call the `subagent` tool (directly, not inside `execute`) with agent "{role.name}" and a '
+            f"prompt that names goal {goal_id}, task {task['id']} and {', '.join(files)}: its first call on one of "
+            "those files takes the brief."
         )
 
     def _close(self, goal_id: str, goal: dict[str, Any], brief_id: str, lead: str) -> dict[str, Any]:
@@ -859,6 +863,11 @@ class GoalServer:
                 extra = sorted(set(axioms or []) - STANDARD_AXIOMS)
                 if extra:
                     return False, f"{head}; {name} depends on {', '.join(extra)}, which a proof may not use", True
+            if not ok and isinstance(messages, list):
+                # A theorem with an error "depends on sorryAx", which a lead took for a sorry left in the file.
+                asked = [m for m in messages if isinstance(m, dict) and m.get("severity") == "information"
+                         and isinstance(m.get("line"), int) and m["line"] >= first]  # fmt: skip
+                messages = [m for m in messages if m not in asked]
             return ok, f"{head}; {json.dumps(messages)[:600]}", False
         except UpstreamError as exc:  # a failed check, with its reason recorded
             return False, f"the check couldn't run: {exc}", False
