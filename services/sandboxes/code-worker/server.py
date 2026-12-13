@@ -99,14 +99,16 @@ def list_files(subdirectory: str = "") -> str:
 
 @mcp.tool()
 def read_file(path: str, start_line: int = 1, end_line: int | None = None) -> str:
-    """Read a file from the workspace, with line numbers. At most 800 lines per call."""
+    """Read a file from the workspace. Each line starts with its number and a `|`, as in `12|text`: those
+    aren't in the file, and the line's own text, indentation included, starts right after the `|`. At
+    most 800 lines per call."""
     target = _inside(path)
     if not target.is_file():
         raise ToolError(f"{path} is not a file")
     lines = _lines(target.read_bytes().decode("utf-8", errors="replace"))
     start = max(1, start_line)
     end = min(len(lines), end_line or len(lines), start + MAX_READ_LINES - 1)
-    return "\n".join(f"{n:>6}\t{lines[n - 1]}" for n in range(start, end + 1))
+    return "\n".join(f"{n}|{lines[n - 1]}" for n in range(start, end + 1))
 
 
 @mcp.tool()
@@ -229,10 +231,10 @@ def _crlf_at(text: str, start: int, old: str) -> bool:
     return text[end - 1] == "\r"
 
 
-# read_file writes f"{n:>6}\t" before each line. Code that trims lines leaves "3\t", or just "3" for
-# an empty line, so the padding and an empty line's tab are optional; the numbers must still count
-# up by one, and at least one line must have the tab.
-_NUMBER = re.compile(r" *(\d+)(?:\t(.*))?", re.DOTALL)
+# read_file writes f"{n}|" before each line. A tab stood there once, and models took it for part of the
+# file. Copied lines may be indented, or lose an empty line's "|", so both are allowed; the numbers must
+# still count up by one, and at least one line must have the "|".
+_NUMBER = re.compile(r" *(\d+)(?:\|(.*))?", re.DOTALL)
 
 
 def _numbered(text: str) -> tuple[int, list[str]] | None:
@@ -285,7 +287,7 @@ def _replace_miss(path: str, text: str, old: str, count: int) -> str:
     have = _lines(text)
     numbered = _numbered(old)
     if numbered is not None:
-        # Only when the text after the numbers is in the file: a TSV line like "1\talpha" is data.
+        # Only when the text after the numbers is in the file: a data line like "1|alpha" is data.
         first, wanted = numbered
         found = _find_lines(have, wanted)
         if found:

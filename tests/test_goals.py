@@ -132,7 +132,7 @@ class FakeCode:
 
     async def call_tool(self, name: str, arguments: dict) -> dict:
         assert name == "read_file"
-        numbered = "\n".join(f"{n:6}\t{line}" for n, line in enumerate(self.source.split("\n"), 1))
+        numbered = "\n".join(f"{n}|{line}" for n, line in enumerate(self.source.split("\n"), 1))
         return {"content": [{"type": "text", "text": numbered}]}
 
 
