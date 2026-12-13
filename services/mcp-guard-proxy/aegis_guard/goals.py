@@ -73,6 +73,7 @@ SOURCE = "goal notes"  # the taint source a tainted chat's notes pass on
 FAILURES = ("specification", "misalignment", "verification")  # MAST's three groups (A4)
 MAX_KEEP = 20  # statement lines a proof task keeps
 STANDARD_AXIOMS = frozenset({"propext", "Classical.choice", "Quot.sound"})
+NUMBERED = re.compile(r" *\d+\|(.*)", re.DOTALL)  # a line as code__read_file writes it
 DECLARED = re.compile(r"^\s*(?:@\[[^\]]*\]\s*)?(?:private\s+|protected\s+)?(?:theorem|lemma)\s+([^\s({\[:]+)")
 FAILURE_KEY = "_aegis_failure"  # set on a refusal's result for the guard's ledger; never sent on
 
@@ -342,6 +343,47 @@ def axioms_at(messages: list[Any], name: str, line: int) -> list[str] | None:
         if found:
             return [a.strip() for a in found.group(1).split(",") if a.strip()]
     return None
+
+
+def kept_by_any(goal: dict[str, Any]) -> list[str] | None:
+    """Every line the goal's proof tasks keep, or None if one of them doesn't say what it keeps."""
+    proofs = [t["check"] for t in goal["tasks"] if t["check"]["kind"] == "proof"]
+    return None if any("keep" not in c for c in proofs) else [line for c in proofs for line in c["keep"]]
+
+
+def extra_failures(messages: list[Any], kept: list[str], source: str) -> list[str]:
+    """The theorems that have all the errors (and sorries) in a file, if none is one to keep; or [].
+
+    The Lean worker says what each message is "in". Only a theorem counts: a definition that Lean couldn't
+    compile is there to use all the same, so it can't be taken to be unused."""
+    failing = [m for m in messages if isinstance(m, dict)
+               and (m.get("severity") == "error" or "declaration uses" in str(m.get("message")))]  # fmt: skip
+    found = list(dict.fromkeys(str(m.get("in") or "") for m in failing))
+    theorems = {m.group(1) for line in lean_code(source).splitlines() if (m := DECLARED.match(line))}
+    # The error may be in a second copy of a kept theorem: "delete it" could take out the one that counts.
+    keep = {m.group(1) for line in kept if (m := DECLARED.match(line))}
+    return found if set(found) <= theorems - keep else []
+
+
+def only_extras_fail(messages: list[Any], names: list[str], kept: list[str], source: str, first: int,
+                     task: str = "this task") -> str:  # fmt: skip
+    """What to say when the task's theorems (`names`) are proved and all that fails is in others, or "".
+
+    Whatever uses a theorem that failed depends on sorryAx, so a theorem with only the standard axioms uses
+    none of them, and they can go. `first` is the line of the first `#print axioms`."""
+    proved = [axioms_at(messages, name, first + n) for n, name in enumerate(names)]
+    extras = extra_failures(messages, kept, source)
+    if not names or not extras or any(axioms is None or set(axioms) - STANDARD_AXIOMS for axioms in proved):
+        return ""
+    what = ", ".join(extras)
+    return (f"What {task} needs is already proved: {', '.join(names)}. All that still fails is in {what}, "
+            f"which the task doesn't need: delete {what}, then check again.")  # fmt: skip
+
+
+def axiom_probe(source: str, names: list[str]) -> tuple[str, int]:
+    """The file with a `#print axioms` for each name after it, and the line of the first."""
+    probe = source.rstrip("\n") + "\n\n" + "".join(f"#print axioms {name}\n" for name in names)
+    return probe, probe.count("\n") - len(names) + 1
 
 
 def new_goal(spec: Any, now: float | None = None) -> dict[str, Any]:
@@ -800,7 +842,7 @@ class GoalServer:
         task = next((t for t in goal["tasks"] if t["id"] == task_id), None)
         if task is None:
             return _text_result(f"No task {task_id!r} in {goal_id}: {', '.join(t['id'] for t in goal['tasks'])}", True)
-        ok, detail, cheated = await self._run(task["check"])
+        ok, detail, cheated = await self._run(task["check"], kept_by_any(goal))
         return self._record(goal_id, task_id, chat, ok, detail, cheated)  # not into `goal`: it is old by now
 
     def _record(self, goal_id: str, task_id: str, chat: str, ok: bool, detail: str, cheated: bool) -> dict[str, Any]:
@@ -825,9 +867,45 @@ class GoalServer:
         head = f"{task_id}: the check {'passed; the task is done' if ok else 'failed; the task is open'}."
         return _text_result(f"{head} {done} of {len(goal['tasks'])} tasks done.\n{detail}", error=not ok)
 
-    async def _run(self, check: dict[str, Any]) -> tuple[bool, str, bool]:
+    async def lean_advice(self, goal_id: str, brief_id: str, source: str, result: dict[str, Any]) -> dict[str, Any]:
+        """`lean__check_lean_file`'s result, with what `goal__check` would say if only extra theorems fail.
+
+        Builders on a proof check with this tool as they work, and one spent its last six minutes on a lemma
+        its task didn't need. The task is the brief's, or without one the task whose lines the file holds."""
+        found, goal, lean = _structured(result), self.store.get(goal_id), self.upstreams.get("lean")
+        messages = found.get("messages")
+        if goal is None or lean is None or found.get("ok") is not False or not isinstance(messages, list):
+            return result
+        numbered = [NUMBERED.match(line) for line in source.removesuffix("\n").split("\n")]
+        if all(numbered):  # what read_file showed, which the worker takes the numbers out of too
+            source = "\n".join(m.group(1) for m in numbered if m)
+        kept = kept_by_any(goal)
+        if kept is None or not extra_failures(messages, kept, source):
+            return result
+        mine = next((b["task"] for b in goal.get("briefs", []) if b["id"] == brief_id), None)
+        tasks = [t for t in goal["tasks"] if t["check"]["kind"] == "proof" and mine in (None, t["id"])
+                 and not missing_statements(source, t["check"]["keep"])]  # fmt: skip
+        if not tasks:
+            return result
+        task = max(tasks, key=lambda t: len(t["check"]["keep"]))
+        names = kept_theorems(source, task["check"]["keep"])
+        probe, first = axiom_probe(source, names)
+        try:
+            asked = _structured(await lean.call_tool("check_lean_file", {"source": probe})).get("messages", [])
+        except UpstreamError:  # the check itself went through, so its answer stands
+            return result
+        said = only_extras_fail(asked if isinstance(asked, list) else [], names, kept, source, first,
+                                "this task" if mine else f"task {task['id']}")  # fmt: skip
+        if not said:
+            return result
+        found = {"ok": False, "next": said, **{k: v for k, v in found.items() if k != "ok"}}
+        text = json.dumps(found, indent=2, ensure_ascii=False)
+        return {**result, "content": [{"type": "text", "text": text}],
+                **({"structuredContent": found} if "structuredContent" in result else {})}  # fmt: skip
+
+    async def _run(self, check: dict[str, Any], kept: list[str] | None = None) -> tuple[bool, str, bool]:
         """Run a check on the guard's own servers: (passed, what it printed, whether a proof failed by
-        changing what it proves or leaning on an axiom it may not use)."""
+        changing what it proves or leaning on an axiom it may not use). `kept` is what any task keeps."""
         code = self.upstreams.get("code")
         if code is None:
             return False, "the code worker isn't running", False
@@ -850,8 +928,7 @@ class GoalServer:
                 return False, "The proof changed what it proves: the file no longer holds " + "; ".join(missing), True
             # Lean says which axioms each kept theorem rests on: sorry, native_decide and a new axiom show there.
             names = kept_theorems(source, keep)
-            probe = source.rstrip("\n") + "\n\n" + "".join(f"#print axioms {name}\n" for name in names)
-            first = probe.count("\n") - len(names) + 1  # the line of the first `#print axioms`
+            probe, first = axiom_probe(source, names)
             result = _structured(await lean.call_tool("check_lean_file", {"source": probe}))
             messages = result.get("messages", [])
             ok = result.get("ok") is True and result.get("uses_sorry") is False
@@ -864,10 +941,14 @@ class GoalServer:
                 if extra:
                     return False, f"{head}; {name} depends on {', '.join(extra)}, which a proof may not use", True
             if not ok and isinstance(messages, list):
+                extras = "" if kept is None else only_extras_fail(messages, names, kept, source, first)
+                head += f"; {extras}" if extras else ""
                 # A theorem with an error "depends on sorryAx", which a lead took for a sorry left in the file.
                 asked = [m for m in messages if isinstance(m, dict) and m.get("severity") == "information"
                          and isinstance(m.get("line"), int) and m["line"] >= first]  # fmt: skip
                 messages = [m for m in messages if m not in asked]
+                # Errors first: what follows is cut short, and a warning before them could be all that's left.
+                messages.sort(key=lambda m: not isinstance(m, dict) or m.get("severity") != "error")
             return ok, f"{head}; {json.dumps(messages)[:600]}", False
         except UpstreamError as exc:  # a failed check, with its reason recorded
             return False, f"the check couldn't run: {exc}", False

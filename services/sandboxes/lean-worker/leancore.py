@@ -22,7 +22,7 @@ import signal
 import subprocess
 import tempfile
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 LEAN = [os.environ.get("AEGIS_LEAN", "lean")]  # the command; tests put a stand-in here
@@ -137,6 +137,26 @@ NO_GOALS_HINT = (
     "this is an error, not a success: the goal was already solved before this step. "
     "Delete the step at this line, then check again"
 )
+COMMENT = re.compile(r"/-.*?-/|--[^\n]*", re.DOTALL)
+DECLARATION = re.compile(
+    r"\s*(?:@\[[^\]]*\]\s*)*(?:(?:private|protected|noncomputable|unsafe|partial|nonrec)\s+)*"
+    r"(theorem|lemma|def|abbrev|instance|example|structure|inductive|class|opaque|axiom)\b\s*([^\s:({\[]*)"
+)
+COMMAND = re.compile(r"(?:#|@\[|(?:namespace|section|end|open|variable|universe|import|set_option|attribute|mutual)\b)")
+
+
+def declared_at(source: str) -> list[str | None]:
+    """For each line of `source`, the declaration it is in: its name as written, its keyword if it has none
+    (`example`), or None outside one. It goes by how the line starts, which is enough to say where to look."""
+    plain = COMMENT.sub(lambda m: re.sub(r"[^\n]", " ", m.group()), source)
+    names, current = [], None
+    for line in plain.split("\n"):
+        if found := DECLARATION.match(line):
+            current = found.group(2) or found.group(1)
+        elif COMMAND.match(line):
+            current = None
+        names.append(current)
+    return names
 
 
 def summarize(run: Run, line_offset: int = 0, imports: int = 0) -> dict[str, object]:
@@ -179,12 +199,23 @@ def summarize(run: Run, line_offset: int = 0, imports: int = 0) -> dict[str, obj
 
 
 def check_file(source: str, timeout: float) -> dict[str, object]:
-    """Check a whole Lean file. ok means no errors; a `sorry` is a warning, reported in uses_sorry."""
+    """Check a whole Lean file. ok means no errors; a `sorry` is a warning, reported in uses_sorry.
+
+    Each message says which theorem or definition it is in: given only a line, models fix the wrong one."""
     plain = without_numbers(source)
-    if plain is None:
-        return summarize(run_lean(source, timeout))
-    note = "source had read_file's line numbers; they were taken out, and message lines count from its first line"
-    return {**summarize(run_lean(plain, timeout)), "note": note}
+    run = run_lean(source if plain is None else plain, timeout)
+    names = declared_at(source if plain is None else plain)
+    messages = []
+    for m in run.messages:
+        line = m.get("line")
+        name = names[line - 1] if isinstance(line, int) and 0 < line <= len(names) else None
+        messages.append({"severity": m["severity"], "in": name, **m} if name else m)
+    result = summarize(replace(run, messages=messages))
+    if plain is not None:
+        result["note"] = (
+            "source had read_file's line numbers; they were taken out, and message lines count from its first line"
+        )
+    return result
 
 
 def without_numbers(source: str) -> str | None:

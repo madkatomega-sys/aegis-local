@@ -137,6 +137,25 @@ def test_a_step_after_the_proof_is_done_is_called_an_error():
     assert "hint" not in leancore.check_file("example : 1 = 2 := rfl_wrong\n", 30)["messages"][0]
 
 
+def test_each_message_names_the_theorem_it_is_in():
+    """Found on A5's rev fixture: given only line 12, a builder edited the wrong theorem three times."""
+    source = (
+        "theorem first : 1 = 1 := by\n  rfl\n  rfl_spare\n\n"
+        "/-- theorem comment -/\n@[simp] private theorem second' {a : Nat} : a = a := by\n  rfl_wrong\n\n"
+        "#eval rfl_wrong\nexample : 1 = 2 := rfl_wrong\n"
+    )
+    messages = leancore.check_file(source, 30)["messages"]
+    assert [(m["line"], m.get("in")) for m in messages] == [(3, "first"), (7, "second'"), (9, None), (10, "example")]
+    assert leancore.check_file("1|theorem t : 1 = 2 := by\n2|  rfl_wrong\n", 30)["messages"][0]["in"] == "t"
+
+
+def test_names_come_from_declarations_outside_comments():
+    source = (
+        "def a := 1\n/-\ntheorem no : True\n-/\n  where b := 2\nend X\nx\nnoncomputable def c.d(n : Nat) := n\n-- def e"
+    )
+    assert leancore.declared_at(source) == ["a", "a", "a", "a", "a", None, None, "c.d", "c.d"]
+
+
 def test_read_file_s_line_numbers_are_taken_out():
     """Found on A5's rev fixture: builders sent Lean what read_file showed, and Lean's errors misled them."""
     r = leancore.check_file("1|def double (n : Nat) := 2 * n\n2|\n3|example : double 3 = 7 := rfl_wrong\n", 30)

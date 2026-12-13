@@ -94,6 +94,18 @@ All notable changes to this project are recorded here. The format follows
 
 ### Fixed
 
+- A builder is told when its proof is done and only a theorem the task doesn't need still fails. On A5's
+  `rev` fixture, one spent its last six minutes on a lemma nobody had asked for, with the task's own
+  theorems proved ([write-up](docs/validation/goals-rev4-2026-12-13-windows11-rtx4070/README.md)).
+  A failed `goal__check`, and `lean__check_lean_file` in a chat on a goal, now say what is proved and
+  which theorem to delete. They say it only when the task's `keep` lines name its theorems and Lean's
+  axioms show that none uses the one that fails. Played on from three points in that builder's chat,
+  the 9B model finished the proof in 9 tries of 9, against 0 of 9 before.
+- `lean__check_lean_file` says which theorem or definition each message is in. A builder given only
+  line 12 took it for the theorem it was working on, and edited the wrong one three times. The names
+  made no measurable difference to the 9B model by themselves; the advice above is built on them.
+- A failed `goal__check` on a proof lists Lean's errors before its warnings. The answer is cut short, and
+  warnings had pushed errors out of it.
 - A lead starts the subagents it writes briefs for. On A5's `rev` fixture, five leads in a row wrote three
   briefs, said three builders were at work, and ended their chats without starting one
   ([write-up](docs/validation/goals-rev3-2026-12-13-windows11-rtx4070/README.md)). `goal__brief` now says
