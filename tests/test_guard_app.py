@@ -1179,6 +1179,33 @@ def test_a_hierarchy_finishes_a_goal_and_the_ledger_shows_each_role(guard):
     assert roles["goal__brief"] == "planner" and roles["code__apply_patch"] == "builder"
 
 
+def test_a_lean_file_check_on_a_goal_says_when_only_an_extra_theorem_fails(guard):
+    client, _ = guard
+    kept = "theorem kept : 1 = 1 := by"
+
+    class Lean:
+        spec = client.app.state.upstreams["code"].spec
+
+        async def call_tool(self, tool: str, arguments: dict) -> dict:
+            lines = arguments["source"].split("\n")
+            found = [{"severity": "error", "in": "extra", "line": 3, "message": "bad"}]
+            if "#print axioms kept" in lines:
+                said = "'kept' does not depend on any axioms"
+                found.append(
+                    {"severity": "information", "line": lines.index("#print axioms kept") + 1, "message": said}
+                )
+            return {"content": [{"type": "text", "text": json.dumps({"ok": False, "messages": found})}]}
+
+    client.app.state.upstreams["lean"] = Lean()
+    source = {"source": f"{kept}\n  rfl\ntheorem extra : 1 = 2 := by rfl\n"}
+    connection = open_session(client)
+    assert "already proved" not in text_of(call(client, connection, "lean__check_lean_file", source))  # no goal
+    tasks = [{"id": "p", "title": "Kept", "proof": "A.lean", "keep": [kept]}]
+    call(client, connection, "goal__read", {"goal": new_goal(client, {**GOAL, "tasks": tasks})})
+    said = text_of(call(client, connection, "lean__check_lean_file", {"source": source["source"] + "\n"}))
+    assert "What task p needs is already proved: kept." in said and "delete extra" in said
+
+
 def test_a_lead_on_a_goal_hands_out_work_only_by_brief(guard):
     client, _ = guard
     goal_id = new_goal(client, TWO_TASKS)

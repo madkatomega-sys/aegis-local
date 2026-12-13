@@ -381,6 +381,10 @@ async def _call_tool(
                 state.taint.mark(GOAL_NOTES)  # notes from a chat that had read untrusted content
         else:
             result = await upstream.call_tool(tool, arguments)
+            if name == "lean__check_lean_file" and state.goal:
+                goals: GoalServer = app.state.upstreams["goal"]
+                brief = state.brief if state.parent else ""
+                result = await goals.lean_advice(state.goal, brief, str(arguments.get("source", "")), result)
     except UpstreamError as exc:
         state.breaker.record_result(digest, ok=False)
         if upstream.spec.trust is Trust.UNTRUSTED:

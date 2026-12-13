@@ -477,7 +477,9 @@ it makes counts against the goal's budget; when the hours, calls or rounds are s
 those chats until you extend it. A `proof` task should list the lines it must `keep`: its theorems'
 statements, copied from the file. The check fails if any of them is gone or changed (comments don't
 count), and Lean is asked which axioms each kept theorem rests on, so a proof can't pass by proving an
-easier statement, or by assuming what it was asked to prove. A note written by a chat that had read untrusted content marks the
+easier statement, or by assuming what it was asked to prove. With those lines the guard can also tell the
+agent when its theorems are proved and only one the task doesn't need still fails, and to delete that one.
+A note written by a chat that had read untrusted content marks the
 chat that reads it as having read untrusted content too.
 
 **If something is held for approval.** When a chat has read untrusted content (GitHub, if you've

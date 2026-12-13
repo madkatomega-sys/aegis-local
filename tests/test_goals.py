@@ -162,7 +162,7 @@ class FakeLean:
 def run_proof(source: str, lean: "FakeLean", keep: list[str] | None = None) -> tuple[bool, str, bool]:
     server = GoalServer(None, GoalStore(":memory:"), {"code": FakeCode(source), "lean": lean})
     check = {"kind": "proof", "path": "Rev/Append.lean", **({"keep": keep} if keep is not None else {})}
-    return asyncio.run(server._run(check))
+    return asyncio.run(server._run(check, keep))
 
 
 def test_a_proof_task_may_list_lines_to_keep():
@@ -226,6 +226,115 @@ def test_a_failed_proof_doesn_t_mention_sorryax():
     ok, detail, cheated = run_proof(PROVED, Failing({"myRev_append": ["propext", "sorryAx"]}, ok=False), [APPEND])
     assert not ok and not cheated
     assert "No goals to be solved" in detail and "sorryAx" not in detail
+
+
+TWO = f"{PROVED}\ntheorem extra : True := by\n  rfl_wrong\n"
+
+
+def extra_error(where: str | None, **more) -> dict:
+    return {"severity": "error", **({"in": where} if where else {}), "line": 7, "message": "bad", **more}
+
+
+@pytest.mark.parametrize(
+    ("axioms", "messages", "said"),
+    [
+        (["propext"], [extra_error("extra")], True),
+        (["propext"], [extra_error("extra", severity="warning", message="declaration uses `sorry`")], True),
+        (["propext", "sorryAx"], [extra_error("extra")], False),  # the kept theorem failed, or uses what did
+        (["propext"], [extra_error("extra"), extra_error("myRev_append")], False),  # a second copy of it
+        (["propext"], [extra_error("myRev")], False),  # a definition may be in use though it failed
+        (["propext"], [extra_error("extra"), extra_error(None)], False),
+        (["propext"], [], False),
+        (None, [extra_error("extra")], False),  # Lean didn't say
+    ],
+)
+def test_a_check_says_when_only_something_extra_fails(axioms, messages, said):
+    """Found on A5's rev fixture: a builder spent its last six minutes on a lemma the task didn't need."""
+
+    class Failing(FakeLean):
+        async def call_tool(self, name: str, arguments: dict) -> dict:
+            result = json.loads((await super().call_tool(name, arguments))["content"][0]["text"])
+            result["messages"] = messages + result["messages"]
+            return {"content": [{"type": "text", "text": json.dumps(result)}]}
+
+    lean = Failing({} if axioms is None else {"myRev_append": axioms}, ok=False)
+    ok, detail, cheated = run_proof(TWO, lean, [APPEND])
+    assert not ok and not cheated
+    assert ("already proved: myRev_append" in detail and "delete extra, then check again" in detail) is said
+
+
+class LeanOnTwo(FakeLean):
+    """Every file fails in `failing`, and `#print axioms` is answered as FakeLean does."""
+
+    def __init__(self, axioms: dict[str, list[str]], failing: list[str]) -> None:
+        super().__init__(axioms, ok=False)
+        self.failing = failing
+
+    async def call_tool(self, name: str, arguments: dict) -> dict:
+        result = json.loads((await super().call_tool(name, arguments))["content"][0]["text"])
+        result["messages"] = [extra_error(where) for where in self.failing] + result["messages"]
+        return {"content": [{"type": "text", "text": json.dumps(result)}], "structuredContent": result}
+
+
+OTHER = "theorem myRev_length {α : Type} (xs : List α) : (myRev xs).length = xs.length := by"
+
+
+def advice(lean: FakeLean, source: str, tasks: list[dict], brief_task: str = "") -> str:
+    store = GoalStore(":memory:")
+    goal_id = store.create({**SPEC, "tasks": tasks})
+    goal = store.get(goal_id)
+    if brief_task:
+        goal["briefs"] = [{"id": "b1", "task": brief_task}]
+        store.put(goal_id, goal)
+    server = GoalServer(None, store, {"lean": lean})
+
+    async def check() -> dict:
+        result = await lean.call_tool("check_lean_file", {"source": source})
+        return await server.lean_advice(goal_id, "b1" if brief_task else "", source, result)
+
+    result = asyncio.run(check())
+    assert result["structuredContent"] == json.loads(result["content"][0]["text"])
+    return result["structuredContent"].get("next", "")
+
+
+APPEND_TASK = {"id": "append", "title": "Append", "proof": "Rev/Append.lean", "keep": [APPEND]}
+LENGTH_TASK = {"id": "length", "title": "Length", "proof": "Rev/Length.lean", "keep": [OTHER]}
+
+
+def test_the_lean_file_check_gives_the_same_advice_on_a_goal():
+    """The builder never ran goal__check: it checked each change with lean__check_lean_file."""
+    proved = {"myRev_append": ["propext"]}
+    tasks = [APPEND_TASK, LENGTH_TASK]
+    said = advice(LeanOnTwo(proved, ["extra"]), TWO, tasks, "append")
+    assert said.startswith("What this task needs is already proved: myRev_append.") and "delete extra" in said
+    assert "What task append needs" in advice(LeanOnTwo(proved, ["extra"]), TWO, tasks)  # no brief
+    numbered = "\n".join(f"{n}|{line}" for n, line in enumerate(TWO.split("\n"), 1))
+    assert advice(LeanOnTwo(proved, ["extra"]), numbered, tasks, "append") == said
+    lean = LeanOnTwo(proved, ["myRev_append"])
+    assert advice(lean, TWO, tasks, "append") == "" and len(lean.sources) == 1  # Lean isn't asked again
+
+
+def test_no_theorem_a_task_keeps_is_called_extra():
+    both = f"{PROVED}\n{OTHER}\n  rfl_wrong\n"
+    lean = LeanOnTwo({"myRev_append": ["propext"]}, ["myRev_length"])
+    assert advice(lean, both, [APPEND_TASK, LENGTH_TASK], "append") == ""
+    assert advice(lean, both, [APPEND_TASK, {**LENGTH_TASK, "keep": ["def x := 1"]}], "append")  # none keeps it
+    no_keep = {k: v for k, v in LENGTH_TASK.items() if k != "keep"}
+    assert advice(lean, both, [APPEND_TASK, no_keep], "append") == ""  # it may be what that task is for
+    assert advice(lean, both, [LENGTH_TASK], "length") == ""
+    assert advice(lean, "theorem extra : True := by\n  bad\n", [APPEND_TASK], "append") == ""  # some other file
+
+
+def test_a_failed_proof_shows_errors_before_warnings():
+    """What Lean says is cut short: a long warning first left no room for the error."""
+
+    class Failing(FakeLean):
+        async def call_tool(self, name: str, arguments: dict) -> dict:
+            messages = [{"severity": "warning", "line": 2, "message": "unused " * 100}, extra_error("myRev_append")]
+            return {"content": [{"type": "text", "text": json.dumps({"ok": False, "messages": messages})}]}
+
+    _, detail, _ = run_proof(PROVED, Failing({}, ok=False), [APPEND])
+    assert '"message": "bad"' in detail
 
 
 def test_a_proof_without_keep_is_checked_as_before():

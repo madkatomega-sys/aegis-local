@@ -88,4 +88,4 @@ and left out, since neither helped. With "a verifier can't change files" in `goa
 three leads started the verifiers anyway. With a line in the planner's prompt saying that only a builder
 can, leads chose a verifier in 12 tries of 20, against 10 of 20 without it.
 
-None of the changes has been tried in a full run yet.
+The [next run](../goals-rev4-2026-12-13-windows11-rtx4070/README.md) tried all four.

@@ -42,8 +42,8 @@ async def check_theorem(statement: str, proof: str, imports: list[str] | None = 
 
 @mcp.tool()
 async def check_lean_file(source: str) -> dict[str, object]:
-    """Check a whole Lean 4 file and return Lean's messages with their line and column. ok means no
-    errors; uses_sorry says whether something was left unproved."""
+    """Check a whole Lean 4 file and return Lean's messages with their line and column, and the theorem
+    or definition each is "in". ok means no errors; uses_sorry says whether something was left unproved."""
     return await _limited(leancore.check_file, source, TIMEOUT)
 
 
