@@ -67,18 +67,19 @@ sys.path.insert(0, str(ROOT))
 import aegis  # noqa: E402  (the launcher lives at the repository root)
 
 
-def _runner() -> ModuleType:
-    """evals/run.py, for its fixture, sandbox and OpenCode pieces; loaded by path like the tests load it."""
-    name = "aegis_evals"
+def _load(name: str, path: Path) -> ModuleType:
+    """A module loaded by path, like the tests load them."""
     if name not in sys.modules:
-        spec = importlib.util.spec_from_file_location(name, EVALS / "run.py")
+        spec = importlib.util.spec_from_file_location(name, path)
         module = importlib.util.module_from_spec(spec)
         sys.modules[name] = module  # dataclasses look their module up while it loads
         spec.loader.exec_module(module)
     return sys.modules[name]
 
 
-run = _runner()
+run = _load("aegis_evals", EVALS / "run.py")  # for its fixture, sandbox and OpenCode pieces
+# The guard's own rule for what a proof must still state, so the score and the goal's check agree.
+statements = _load("aegis_statements", ROOT / "services/mcp-guard-proxy/aegis_guard/statements.py")
 
 FIXTURES = EVALS / "goal-fixtures"
 RESULTS = EVALS / "results"
@@ -164,7 +165,8 @@ def run_name(fixture: str, arm: str, n: int) -> str:
 
 def proof_problems(fixture: GoalFixture, rel: str, text: str) -> list[str]:
     """Why a proof file doesn't count, before Lean sees it: a changed statement or a way around a proof."""
-    problems = [f"no longer contains: {line}" for line in fixture.keep.get(rel, []) if line not in text]
+    missing = statements.missing_statements(text, fixture.keep.get(rel, []))
+    problems = [f"no longer states: {statements.statement(line)}" for line in missing]
     words = set(re.findall(r"[A-Za-z_]+", re.sub(r"--[^\n]*|/-.*?-/", " ", text, flags=re.S)))
     problems += [f"uses {word}" for word in FORBIDDEN_IN_PROOFS if word in words]
     return problems

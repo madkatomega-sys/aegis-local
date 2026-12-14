@@ -14,11 +14,13 @@ All notable changes to this project are recorded here. The format follows
   modules, and a Lean proof that needs a lemma first. Each task is scored again outside the stack on
   a clean copy with the tests put back, and the report gives tasks finished, held calls, wall time and
   tokens for each arm, and whether hierarchies beat one agent. On the first run they didn't: one agent
-  finished 11 of 12 tasks and a hierarchy 3, so hierarchies stay opt-in
-  ([write-up](docs/validation/goals-eval-2026-12-11-windows11-rtx4070/README.md)). After the fixes
-  below, a hierarchy finished 8 of 12 with no interventions, still fewer than one agent
-  ([write-up](docs/validation/goals-hierarchy-2026-12-11-windows11-rtx4070/README.md)). The eval
-  gives each proof task in a goal its fixture's `keep` lines, so the goal's own check holds it to them.
+  finished 11 of 12 tasks and a hierarchy 4, so hierarchies stay opt-in
+  ([write-up](docs/validation/goals-eval-2026-12-11-windows11-rtx4070/README.md)). After the first
+  fixes below, a hierarchy finished 8 of 12 with no interventions
+  ([write-up](docs/validation/goals-hierarchy-2026-12-11-windows11-rtx4070/README.md)). After the rest,
+  the two tied at 11 of 12
+  ([write-up](docs/validation/goals-eval2-2026-12-13-windows11-rtx4070/README.md)), so hierarchies are
+  still opt-in. The eval gives each proof task in a goal its fixture's `keep` lines, so the goal's own check holds it to them.
 
 - `aegis.py up` starts llama-server with `--metrics`, so its token counters can be read.
 
@@ -94,6 +96,13 @@ All notable changes to this project are recorded here. The format follows
 
 ### Fixed
 
+- A proof is no longer refused because its statement is laid out differently. A goal's `keep` lines, and
+  the score in `evals/goals.py`, were compared as whole lines ending in `:= by`, so a right proof with `by`
+  on the next line "changed what it proves". On A5's `rev` fixture that refused all three of one agent's
+  proofs, and it spent 16 minutes on files that needed nothing
+  ([write-up](docs/validation/goals-eval2-2026-12-13-windows11-rtx4070/README.md)).
+  Spacing and line breaks no longer count; a changed name, hypothesis or conclusion still does. The
+  refusal shows the statement alone and says to put it back.
 - A builder is told when its proof is done and only a theorem the task doesn't need still fails. On A5's
   `rev` fixture, one spent its last six minutes on a lemma nobody had asked for, with the task's own
   theorems proved ([write-up](docs/validation/goals-rev4-2026-12-13-windows11-rtx4070/README.md)).

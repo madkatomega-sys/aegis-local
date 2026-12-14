@@ -70,6 +70,10 @@ change.
 
 ## Found along the way
 
+**Corrected 2026-12-13:** this section is wrong. The builder only moved `by` to the next line; the
+statement is the same, the proof is right, and the goal's check was right to pass it. The hierarchy
+finished 4 of 12 tasks, not 3. [How it was found](../goals-eval2-2026-12-13-windows11-rtx4070/README.md).
+
 On rev, the lead's builder changed `myRev_append`'s statement in `Rev/Append.lean` and proved the
 new one. The goal's proof check passed it, since it only asks that the file builds without
 `sorry`; the eval's score didn't, since a proof must keep the fixture's statements. A proof task in

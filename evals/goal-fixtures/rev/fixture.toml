@@ -1,7 +1,8 @@
 description = "A proof that needs a lemma first: reversing a list twice gives it back, which needs reverse of an append."
 
-# Lines each proof file must still contain, word for word, when the eval scores it: the definition and the
-# statements. A proof that changes what it proves doesn't count, and neither does one with sorry or an axiom.
+# What each proof file must still state, word for word, when the eval scores it: the definition and the
+# theorems. Spacing and line breaks don't count, and a proof may start anywhere after the `:=`. A proof that
+# changes what it proves doesn't count, and neither does one with sorry or an axiom.
 [keep]
 "Rev/Append.lean" = ["def myRev {α : Type} : List α → List α", "theorem myRev_append {α : Type} (xs ys : List α) : myRev (xs ++ ys) = myRev ys ++ myRev xs := by"]
 "Rev/Length.lean" = ["def myRev {α : Type} : List α → List α", "theorem myRev_length {α : Type} (xs : List α) : (myRev xs).length = xs.length := by"]

@@ -57,6 +57,7 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
+from aegis_guard.statements import DECLARED, kept_theorems, lean_code, missing_statements, statement
 from aegis_guard.upstream import UpstreamError
 
 CHECKS = ("pytest", "ruff", "mypy", "compileall")  # the code worker's run_check names
@@ -74,7 +75,6 @@ FAILURES = ("specification", "misalignment", "verification")  # MAST's three gro
 MAX_KEEP = 20  # statement lines a proof task keeps
 STANDARD_AXIOMS = frozenset({"propext", "Classical.choice", "Quot.sound"})
 NUMBERED = re.compile(r" *\d+\|(.*)", re.DOTALL)  # a line as code__read_file writes it
-DECLARED = re.compile(r"^\s*(?:@\[[^\]]*\]\s*)?(?:private\s+|protected\s+)?(?:theorem|lemma)\s+([^\s({\[:]+)")
 FAILURE_KEY = "_aegis_failure"  # set on a refusal's result for the guard's ledger; never sent on
 
 SCHEMA = """
@@ -278,7 +278,7 @@ def parse_check(raw: Any, where: str) -> dict[str, str]:
 
 
 def parse_keep(raw: Any, where: str) -> list[str]:
-    """A proof task's lines to keep: each must stay in the file as it is, outside comments."""
+    """A proof task's lines to keep: each must stay in the file, outside comments, spacing and line breaks aside."""
     if not isinstance(raw, list) or not raw or len(raw) > MAX_KEEP:
         raise GoalError(f"{where}: keep is a list of 1 to {MAX_KEEP} lines of the proof file")
     lines = []
@@ -287,48 +287,6 @@ def parse_keep(raw: Any, where: str) -> list[str]:
             raise GoalError(f"{where}: each line in keep is one line of the file, up to 500 characters")
         lines.append(line.strip())
     return lines
-
-
-def lean_code(source: str) -> str:
-    """A Lean file without its comments (`--` to the end of a line, and `/- -/`, which nest)."""
-    out, depth, i = [], 0, 0
-    while i < len(source):
-        if source.startswith("/-", i):
-            depth, i = depth + 1, i + 2
-        elif depth and source.startswith("-/", i):
-            depth, i = depth - 1, i + 2
-        elif not depth and source.startswith("--", i):
-            end = source.find("\n", i)
-            i = len(source) if end < 0 else end
-        else:
-            if not depth or source[i] == "\n":
-                out.append(source[i])
-            i += 1
-    return "".join(out)
-
-
-def missing_statements(source: str, keep: list[str]) -> list[str]:
-    """The kept lines the file's code (not its comments) no longer holds."""
-    lines = {line.strip() for line in lean_code(source).splitlines()}
-    return [line for line in keep if line not in lines]
-
-
-def kept_theorems(source: str, keep: list[str]) -> list[str]:
-    """The full names of the theorems and lemmas the kept lines declare, with the namespaces they sit in."""
-    wanted = {line: m.group(1) for line in keep if (m := DECLARED.match(line))}
-    names, scopes = [], []  # a namespace's name, or "" for a section
-    for raw in lean_code(source).splitlines():
-        line = raw.strip()
-        words = line.split()
-        if words[:1] == ["namespace"] and len(words) > 1:
-            scopes.append(words[1])
-        elif words[:1] == ["section"]:
-            scopes.append("")
-        elif words[:1] == ["end"] and scopes:
-            scopes.pop()
-        elif line in wanted:
-            names.append(".".join([s for s in scopes if s] + [wanted.pop(line)]))
-    return names
 
 
 def axioms_at(messages: list[Any], name: str, line: int) -> list[str] | None:
@@ -925,7 +883,11 @@ class GoalServer:
             keep = check.get("keep", [])
             missing = missing_statements(source, keep)
             if missing:
-                return False, "The proof changed what it proves: the file no longer holds " + "; ".join(missing), True
+                # Shown with its `:= by`, a statement was taken for the whole file wanted, and right proofs for wrong.
+                what = "; ".join(f"`{statement(line)}`" for line in missing)
+                return False, (f"The proof changed what it proves: the file no longer holds {what}. Put that back "
+                               "(spacing and line breaks don't count); a theorem's proof goes after its `:=`, and "
+                               "is checked once the statement is back."), True  # fmt: skip
             # Lean says which axioms each kept theorem rests on: sorry, native_decide and a new axiom show there.
             names = kept_theorems(source, keep)
             probe, first = axiom_probe(source, names)
