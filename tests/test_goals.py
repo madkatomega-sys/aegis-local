@@ -7,6 +7,7 @@ import pytest
 
 from aegis_guard.goals import GoalError, GoalServer, GoalStore, left, new_goal, spent
 from aegis_guard.policy import Role
+from aegis_guard.statements import kept_theorems, lean_code, missing_statements
 
 SPEC = {
     "objective": "Parse the order form.",
@@ -176,8 +177,6 @@ def test_a_proof_task_may_list_lines_to_keep():
 
 
 def test_lean_comments_and_namespaces():
-    from aegis_guard.goals import kept_theorems, lean_code, missing_statements
-
     assert lean_code("a -- b\n/- c /- d -/ e -/f\ng") == "a \nf\ng"
     assert missing_statements(f"-- {APPEND}\n/-\n{APPEND}\n-/\n", [APPEND]) == [APPEND]
     assert missing_statements(f"  {APPEND}  \n", [APPEND]) == []
@@ -192,12 +191,60 @@ def test_a_proof_that_keeps_its_statement_passes():
     assert lean.sources[0].endswith("\n\n#print axioms myRev_append\n")
 
 
+STATED = APPEND.removesuffix(" := by")
+
+
+@pytest.mark.parametrize(
+    "written",
+    [
+        f"{STATED} :=\n  by\n  simp",  # one agent spent 16 minutes on right proofs refused for this
+        f"{STATED} := by simp",
+        f"{STATED} := myRev_append' xs ys",
+        STATED.replace(" : myRev", " :\n    myRev") + "\n  := by\n  simp",
+        STATED.replace("theorem ", "theorem  ") + " /- why -/ := by  -- by induction\n  simp",
+        f"{STATED} := by\r\n  simp",
+    ],
+)
+def test_a_statement_may_be_laid_out_differently(written):
+    assert missing_statements(f"def x := 1\n\n{written}\n", [APPEND]) == []
+    assert kept_theorems(f"namespace Rev\n{written}\nend Rev\n", [APPEND]) == ["Rev.myRev_append"]
+
+
+@pytest.mark.parametrize(
+    "written",
+    [
+        STATED.replace("myRev ys ++ myRev xs", "myRev xs ++ myRev ys") + " := by",
+        STATED.replace("(xs ys", "(h : False) (xs ys") + " := by",
+        f"{STATED} ∨ True := by",
+        STATED.replace("myRev_append", "myRev_append'") + " := by",
+        f"theorem other : True := by trivial -- {APPEND}",
+        f"def s := {APPEND}",  # not at the start of a line
+        f"{STATED}\n",  # no proof follows
+    ],
+)
+def test_a_changed_statement_is_still_missing(written):
+    assert missing_statements(f"{written}\n  simp\n", [APPEND]) == [APPEND]
+    assert kept_theorems(f"{written}\n  simp\n", [APPEND]) == []
+
+
+def test_spaces_that_mean_something_in_lean_still_count():
+    assert missing_statements("theorem a : xs [0] = 1 := by simp", ["theorem a : xs[0] = 1 := by"])
+    assert missing_statements('theorem a : f "a b" = 1 := by simp', ['theorem a : f "a  b" = 1 := by'])
+    assert missing_statements("def x : Nat := 1", ["def x : Nat"]) == ["def x : Nat"]  # a whole line still is one
+
+
 def test_a_proof_that_changes_its_statement_fails():
     easier = PROVED.replace("myRev ys ++ myRev xs", "myRev (xs ++ ys)")
     lean = FakeLean({"myRev_append": []})
     ok, detail, cheated = run_proof(easier, lean, [APPEND])
-    assert not ok and cheated and "no longer holds" in detail
+    assert not ok and cheated and f"no longer holds `{STATED}`. Put that back" in detail
     assert lean.sources == []  # Lean isn't asked
+
+
+def test_a_proof_that_starts_on_the_next_line_passes():
+    lean = FakeLean({"myRev_append": ["propext"]})
+    ok, _, cheated = run_proof(PROVED.replace(":= by", ":=\n  by"), lean, [APPEND])
+    assert ok and not cheated and "#print axioms myRev_append" in lean.sources[0]
 
 
 def test_a_proof_on_a_new_axiom_or_native_decide_fails():

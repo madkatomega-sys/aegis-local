@@ -89,4 +89,4 @@ errors either way. The names stay because the advice is built on them. (In the f
 encoding fault in the test harness lost some edits' answers, with and without the change. It was fixed
 for the others.)
 
-None of this has been tried in a full run yet.
+In the next [full runs](../goals-eval2-2026-12-13-windows11-rtx4070/README.md) no builder got stuck this way, so the advice didn't come up.

@@ -81,7 +81,12 @@ def test_a_proof_must_keep_its_statement_and_prove_it(ge, fixtures):
     assert ge.proof_problems(fixture, "Rev/Append.lean", proved) == []
     assert ge.proof_problems(fixture, "Rev/Append.lean", text) == ["uses sorry"]
     weaker = proved.replace("= myRev ys ++ myRev xs", "= myRev (xs ++ ys)")
-    assert ge.proof_problems(fixture, "Rev/Append.lean", weaker)[0].startswith("no longer contains")
+    assert ge.proof_problems(fixture, "Rev/Append.lean", weaker)[0].startswith("no longer states: theorem myRev_append")
+    # A right proof that only put `by` on the next line was scored as a changed statement.
+    moved = proved.replace(":= by", ":=\n  by")
+    assert moved != proved and ge.proof_problems(fixture, "Rev/Append.lean", moved) == []
+    commented = "-- " + proved.replace("theorem", "\ntheorem other : True := trivial\n-- theorem", 1)
+    assert "no longer states" in ge.proof_problems(fixture, "Rev/Append.lean", commented)[-1]
     assert "uses axiom" in ge.proof_problems(fixture, "Rev/Append.lean", proved + "\naxiom cheat : False\n")
     assert ge.proof_problems(fixture, "Rev/Append.lean", proved + "\n-- no sorry here\n/- nor admit -/\n") == []
 

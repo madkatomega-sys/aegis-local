@@ -65,4 +65,5 @@ this run; so would refusing a brief to a subagent that started before it opened.
 No proof on rev got past `sorry`, so the `keep` check never fired: the verification count is 0. In
 the first run a builder changed `myRev_append`'s statement and the goal passed it; the guard would
 now fail that check and count it as verification, as the guard's tests and a run against the Lean
-worker show.
+worker show. (Corrected 2026-12-13: the statement hadn't changed, only a line break; see the
+[second comparison](../goals-eval2-2026-12-13-windows11-rtx4070/README.md).)
