@@ -72,8 +72,8 @@ its statement changed on purpose, was refused. [runs.jsonl](runs.jsonl) keeps th
 ## What else went wrong
 
 - **invoice never counts as done.** In both arms four functions pass their tests, but no chat called
-  `goal__check`, so the goal said 0 of 5. They ran the tests with `code__run_check`, which doesn't mark a
-  task. The first comparison's one agent did the same.
+  `goal__check`, so the goal said 0 of 5. They ran the tests with `code__run_check`, which didn't mark a
+  task. The first comparison's one agent did the same. Fixed since: see the end.
 - **`render` beat both arms.** It must match the README's column widths exactly. One agent spent its last
   chat counting spaces; the hierarchy's builders ran out of calls on it.
 - **A lead told a builder to wait for itself.** On rev, the lead sent one builder the same message,
@@ -90,3 +90,32 @@ Before the comparison, the hierarchy ran rev by itself on the same commit, to tr
 
 #155's advice, to delete a theorem the task doesn't need, didn't come up there or in the comparison: no
 builder got stuck on one. Its only evidence is still the trials in that write-up.
+
+## invoice counts as done, 2026-12-14
+
+Agents keep `goal__check` for when every test passes, and on invoice `render` never does. On shop, where
+everything passed in the end, one agent also left it until then. So the guard now records a
+`code__run_check` that is a task's own check, and says in its result what is done and what is still open.
+
+Replaying every such call from this comparison's invoice and shop runs through the new code, both invoice
+runs would have said 4 of 5, as scored. One agent's shop goal would have been done in its second chat, not
+its third.
+
+Then invoice ran live, 12 minutes for each arm, same models and settings
+([invoice-rerun.jsonl](invoice-rerun.jsonl)):
+
+| Run | One agent: passing / recorded | Hierarchy: passing / recorded |
+|---|---|---|
+| First version: only a task's own check counts | 4 / 4 | 4 / **1** |
+| Second version: a run of more files counts too | 4 / 4 | 4 / 4 |
+
+- **The first version missed the hierarchy's work.** Its builder ran the whole `tests` folder. Now, when
+  pytest's list of failures doesn't match what the goal says of a task, the guard runs that task's own
+  check, and only that decides.
+- **The second run didn't show that part**, because everyone ran the files one by one. A direct call to the
+  running guard did: `tests` recorded four tasks, a function broken on purpose reopened its task, `tests`
+  again after the repair closed it, and a run of a single test changed nothing.
+- **Nobody stopped early** on seeing a task recorded: all went on to the next one. In the first version's
+  run, one agent's second chat went straight to `render`; before, each new chat ran all five files again.
+- **`render` still fails** in all four runs, so invoice stays at 4 of 5. This changes what the goal says,
+  not what the agents finish.

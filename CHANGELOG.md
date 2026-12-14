@@ -96,6 +96,14 @@ All notable changes to this project are recorded here. The format follows
 
 ### Fixed
 
+- A goal's task is marked done when its own test passes, not only when an agent asks `goal__check`. On A5's
+  `invoice` four tasks of five were finished, but the agents ran the tests with `code__run_check` and
+  left `goal__check` for when all of them passed, so the goal said 0 of 5. Now the guard records a
+  `code__run_check` that is a task's check, and after a pytest run over more files it runs the check of
+  each task that run seems to have changed. The result says what was recorded and which tasks are still
+  open. A task that fails this way is reopened. The brief stays open until `goal__check` passes
+  ([write-up](docs/validation/goals-eval2-2026-12-13-windows11-rtx4070/README.md)).
+
 - A proof is no longer refused because its statement is laid out differently. A goal's `keep` lines, and
   the score in `evals/goals.py`, were compared as whole lines ending in `:= by`, so a right proof with `by`
   on the next line "changed what it proves". On A5's `rev` fixture that refused all three of one agent's

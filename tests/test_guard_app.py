@@ -1206,6 +1206,51 @@ def test_a_lean_file_check_on_a_goal_says_when_only_an_extra_theorem_fails(guard
     assert "What task p needs is already proved: kept." in said and "delete extra" in said
 
 
+def test_a_tasks_own_check_counts_however_it_is_run(guard):
+    """On A5's invoice fixture nobody ran goal__check, so four finished tasks of five were never marked done."""
+    client, fakes = guard
+    goal_id = new_goal(client, TWO_TASKS)
+    connection = open_session(client)
+    run = {"check": "pytest", "path": "tests/test_app.py"}
+    call(client, connection, "goal__read", lead({"goal": goal_id}))
+    call(client, connection, "goal__brief", lead(brief()))
+    failed = text_of(call(client, connection, "code__run_check", child("bld", run, role="builder")))
+    assert "[AEGIS]" not in failed  # the task was open before, too
+    call(client, connection, "code__apply_patch", child("bld", {"diff": FIX_APP}, role="builder"))
+    other = {"check": "pytest", "path": "tests/test_other.py"}
+    one_test = {"check": "pytest", "path": "tests/test_app.py::test_one"}
+    for not_its_check in (one_test, other, {"check": "compileall", "path": "tests/test_app.py"}):
+        ran = call(client, connection, "code__run_check", child("bld", not_its_check, role="builder"))
+        assert not ran.get("isError") and "[AEGIS]" not in text_of(ran)
+    assert goal_status(client, goal_id)["progress"] == "0 of 2 tasks done"
+    passed = call(
+        client, connection, "code__run_check", child("bld", {**run, "path": "./tests/test_app.py"}, role="builder")
+    )
+    assert "exit code 0" in text_of(passed)
+    assert f"Recorded on {goal_id}: tests done. 1 of 2 tasks done; still open: lint." in text_of(passed)
+    status = goal_status(client, goal_id)
+    assert status["progress"] == "1 of 2 tasks done" and [t["done"] for t in status["tasks"]] == [True, False]
+    # The builder may have more of its brief to write, so the brief is still its own.
+    assert len(status["open_briefs"]) == 1
+    read = call(client, connection, "code__read_file", child("bld", {"path": "src/app.py"}, role="builder"))
+    assert not read.get("isError")
+    fakes.patch_fails = True  # the tests fail again
+    call(client, connection, "code__apply_patch", child("bld", {"diff": FIX_APP + " "}, role="builder"))
+    reopened = call(client, connection, "code__run_check", child("bld", run, role="builder"))
+    assert "tests open again. 0 of 2 tasks done" in text_of(reopened)
+    assert goal_status(client, goal_id)["progress"] == "0 of 2 tasks done"
+
+
+def test_a_chat_that_works_on_no_goal_marks_nothing(guard):
+    client, _ = guard
+    goal_id = new_goal(client)
+    connection = open_session(client)
+    call(client, connection, "code__apply_patch", {"diff": FIX_APP})
+    ran = call(client, connection, "code__run_check", {"check": "pytest", "path": "tests/test_app.py"})
+    assert not ran.get("isError") and "[AEGIS]" not in text_of(ran)
+    assert goal_status(client, goal_id)["progress"] == "0 of 1 tasks done"
+
+
 def test_a_lead_on_a_goal_hands_out_work_only_by_brief(guard):
     client, _ = guard
     goal_id = new_goal(client, TWO_TASKS)

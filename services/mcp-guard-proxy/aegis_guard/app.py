@@ -226,6 +226,11 @@ async def _quarantine(
     return {"content": shown, "isError": bool(result.get("isError"))}
 
 
+def _round_key(state: SessionState, session_id: str) -> str:
+    """The chat a goal counts as a round: a subagent's whole tree is one."""
+    return state.root or session_id.partition(":")[2] or session_id
+
+
 async def _call_tool(
     app: FastAPI,
     session_id: str,
@@ -367,7 +372,7 @@ async def _call_tool(
     save()  # so the marks hold even if the guard stops while the call runs
     try:
         if isinstance(upstream, GoalServer):
-            chat_key = state.root or session_id.partition(":")[2] or session_id  # a subagent's tree is one round
+            chat_key = _round_key(state, session_id)
             tainted = state.taint.tainted
             result, state.goal, carries = await upstream.call(
                 tool, arguments, chat_key, state.goal, tainted, brief=state.brief if state.parent else ""
@@ -385,6 +390,9 @@ async def _call_tool(
                 goals: GoalServer = app.state.upstreams["goal"]
                 brief = state.brief if state.parent else ""
                 result = await goals.lean_advice(state.goal, brief, str(arguments.get("source", "")), result)
+            elif name == "code__run_check" and state.goal:
+                goals = app.state.upstreams["goal"]
+                result = await goals.saw_check(state.goal, _round_key(state, session_id), arguments, result)
     except UpstreamError as exc:
         state.breaker.record_result(digest, ok=False)
         if upstream.spec.trust is Trust.UNTRUSTED:

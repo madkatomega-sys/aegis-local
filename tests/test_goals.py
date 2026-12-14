@@ -191,6 +191,84 @@ def test_a_proof_that_keeps_its_statement_passes():
     assert lean.sources[0].endswith("\n\n#print axioms myRev_append\n")
 
 
+def test_a_recorded_check_is_shown_in_the_structured_copy_too():
+    """OpenCode's code mode shows a script the structured copy of a result, not its text."""
+    store = GoalStore(":memory:")
+    goal_id = store.create(SPEC)
+    server = GoalServer(None, store, {})
+    ran = {"content": [{"type": "text", "text": "exit code 0"}], "structuredContent": {"result": "exit code 0"}}
+
+    def saw(**arguments: str) -> dict:
+        return asyncio.run(server.saw_check(goal_id, "chat", arguments, ran))
+
+    said = saw(check="pytest", path="tests/test_parse.py")
+    note = f"[AEGIS] Recorded on {goal_id}: parse done. 1 of 3 tasks done; still open: t2, proof."
+    assert said["structuredContent"]["result"] == f"exit code 0\n{note}" and said["content"][1]["text"] == note
+    assert ran["content"] == [{"type": "text", "text": "exit code 0"}]
+    assert saw(check="pytest", path="tests/test_parse.py") == ran  # nothing changed, so nothing to say
+    assert [e["kind"] for e in store.get(goal_id)["log"]].count("check") == 1
+    assert saw(check="ruff", select="E1") == ran  # not the same run
+    assert not store.get(goal_id)["tasks"][1]["done"]
+
+
+class FiveTests:
+    """A code worker where each test file passes or fails, and that keeps the paths it was asked to run."""
+
+    def __init__(self, **passes: bool) -> None:
+        self.passes, self.asked = passes, []
+
+    def output(self, code: int | None = None) -> dict:
+        bad = [f"FAILED tests/test_{name}.py::test_it[2 x @ 3.50] - boom" for name, ok in self.passes.items() if not ok]
+        code = code if code is not None else int(bool(bad))
+        return {"content": [{"type": "text", "text": "\n".join([f"exit code {code}", *bad])}], "isError": code != 0}
+
+    async def call_tool(self, name: str, arguments: dict) -> dict:
+        self.asked.append(arguments["path"])
+        ok = self.passes[arguments["path"].removeprefix("tests/test_").removesuffix(".py")]
+        return {"content": [{"type": "text", "text": f"exit code {int(not ok)}"}], "isError": not ok}
+
+
+def five(**passes: bool) -> tuple[GoalStore, str, GoalServer, FiveTests]:
+    store, code = GoalStore(":memory:"), FiveTests(**passes)
+    tasks = [{"id": name, "title": name, "test": f"tests/test_{name}.py"} for name in passes]
+    return store, store.create({**SPEC, "tasks": tasks}), GoalServer(None, store, {"code": code}), code
+
+
+@pytest.mark.parametrize("path", ["tests", "tests/", "./tests", ".", None])
+def test_a_run_of_the_whole_folder_counts_for_each_task_in_it(path):
+    """A5's hierarchy finished four tasks, but its builder ran `tests`, so the goal said one was done."""
+    store, goal_id, server, code = five(parse=True, tax=True, render=False)
+    arguments = {"check": "pytest", **({"path": path} if path else {})}
+
+    def saw() -> str:
+        result = asyncio.run(server.saw_check(goal_id, "chat", arguments, code.output()))
+        return result["content"][-1]["text"]
+
+    assert saw() == f"[AEGIS] Recorded on {goal_id}: parse, tax done. 2 of 3 tasks done; still open: render."
+    assert code.asked == ["tests/test_parse.py", "tests/test_tax.py"]  # each task's own check decided
+    assert "[AEGIS]" not in saw() and len(code.asked) == 2  # nothing changed, so nothing more is run
+    code.passes.update(tax=False, render=True)
+    assert saw() == f"[AEGIS] Recorded on {goal_id}: render done; tax open again. 2 of 3 tasks done; still open: tax."
+    assert [t["done"] for t in store.get(goal_id)["tasks"]] == [True, False, True]
+
+
+def test_a_folders_run_only_hints_and_the_tasks_own_check_decides():
+    store, goal_id, server, code = five(parse=False)
+    says_all_passed = {"content": [{"type": "text", "text": "exit code 0"}], "isError": False}
+    result = asyncio.run(server.saw_check(goal_id, "chat", {"check": "pytest", "path": "tests"}, says_all_passed))
+    assert result == says_all_passed and code.asked == ["tests/test_parse.py"]
+    assert not store.get(goal_id)["tasks"][0]["done"]
+
+
+@pytest.mark.parametrize("path, code_", [("src", 0), ("test", 0), ("tests/test_parse.py::test_it", 0), ("tests", 2)])
+def test_a_run_that_says_nothing_of_a_task_starts_no_check(path, code_):
+    """Another folder, one test of a file, or a pytest that stopped before the end."""
+    store, goal_id, server, code = five(parse=True)
+    ran = code.output(code_)
+    assert asyncio.run(server.saw_check(goal_id, "chat", {"check": "pytest", "path": path}, ran)) == ran
+    assert code.asked == [] and not store.get(goal_id)["tasks"][0]["done"]
+
+
 STATED = APPEND.removesuffix(" := by")
 
 

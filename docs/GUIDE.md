@@ -438,8 +438,9 @@ The guard holds the brief, not the subagent's prompt:
   own open briefs;
 - its budget is the brief's, which can't be more than its role's, and its tools are its role's;
 - it may check only its own brief's task;
-- at most four briefs are open at once. A brief closes when its task's check passes, or when the
-  lead closes it with `goal__close_brief`.
+- at most four briefs are open at once. A brief closes when `goal__check` passes its task, or when the
+  lead closes it with `goal__close_brief`. The task's tests passing in `code__run_check` marks the task
+  done but leaves the brief open, since its builder may have more to write.
 
 `aegis.py goal status` shows every open brief, whichever chat wrote it.
 
@@ -471,17 +472,18 @@ python aegis.py goal list
 
 Then ask in a new chat: "Work on goal g-1a2b3c." The agent reads it with `goal__read`, which shows
 the progress log earlier chats left, adds to the log with `goal__note`, and runs a task's check with
-`goal__check`. A task is done only when its check passes there; there is no other way to mark it,
-and a check that fails later reopens it. Each chat that reads the goal is a round, and every tool
-call it makes counts against the goal's budget; when the hours, calls or rounds are spent, the guard
-stops those chats until you extend it. A `proof` task should list the lines it must `keep`: its
-theorems' statements, copied from the file. The check fails if any of them is gone or changed
-(comments, spacing and line breaks don't count, and a proof may start anywhere after the `:=`), and
-Lean is asked which axioms each kept theorem rests on, so a proof can't pass by proving an easier
-statement, or by assuming what it was asked to prove. With those lines the guard can also tell the
-agent when its theorems are proved and only one the task doesn't need still fails, and to delete
-that one. A note written by a chat that had read untrusted content marks the chat that reads it as
-having read untrusted content too.
+`goal__check`. A task is done only when its check passes; there is no other way to mark it, and a
+check that fails later reopens it. Running the task's test file, or its whole folder, with
+`code__run_check` counts too: the guard then records the task's check itself. Each chat that reads
+the goal is a round, and every tool call it makes counts against the goal's budget; when the hours,
+calls or rounds are spent, the guard stops those chats until you extend it. A `proof` task should
+list the lines it must `keep`: its theorems' statements, copied from the file. The check fails if
+any of them is gone or changed (comments, spacing and line breaks don't count, and a proof may start
+anywhere after the `:=`), and Lean is asked which axioms each kept theorem rests on, so a proof
+can't pass by proving an easier statement, or by assuming what it was asked to prove. With those
+lines the guard can also tell the agent when its theorems are proved and only one the task doesn't
+need still fails, and to delete that one. A note written by a chat that had read untrusted content
+marks the chat that reads it as having read untrusted content too.
 
 **If something is held for approval.** When a chat has read untrusted content (GitHub, if you've
 enabled it), the guard holds its next change and the agent tells you. Decide from a terminal:
