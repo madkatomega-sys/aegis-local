@@ -83,12 +83,12 @@ be refused. Report that back in your final message.
 The lead's message gives the goal's ID and your task's ID. Use them as written; don't make one up from
 a theorem or a file name. If the guard says "Your brief is for task X", X is your task's ID.
 
-When your change is ready, run `goal__check` with your task's ID. It runs the task's real check on the
-files as they are, and it is the only check that finishes the task. For a Lean proof it is also the
+When your change is ready, run `goal__check` with your task's ID. It runs the task's real check on
+the files as they are, and it is the check that closes your brief. For a Lean proof it is also the
 one to use while you work: `compileall` and the other `code__run_check` names say nothing about a
 `.lean` file. If the check fails, change the file, then run it again. If it passes, your brief is
-closed, so stop there. In your final message, say what you changed and what `goal__check` said. Never
-call a task done or a proof verified unless `goal__check` passed.
+closed, so stop there. In your final message, say what you changed and what `goal__check` said.
+Never call a task done or a proof verified unless `goal__check` passed.
 
 ## Changing files
 

@@ -10,9 +10,13 @@ The guard offers it to agents as a server of its own, `goal`:
   counts against the goal's budget.
 - `goal__note` adds a line to the progress log, for the next session to read.
 - `goal__check` runs a task's check (pytest on a test file, another `run_check`, or a Lean proof) through
-  the guard's own servers, and records the result. That is the only way a task is marked done, and a
-  check that fails again reopens it. There is no tool to mark a task done, and any other `goal__` call
+  the guard's own servers, and records the result. A task is marked done only when its check passes, and
+  a check that fails again reopens it. There is no tool to mark a task done, and any other `goal__` call
   is refused.
+- `code__run_check` from a chat on a goal counts too, when it is exactly a task's check: the same call
+  `goal__check` would make. After a pytest run over more files, the guard runs the check of each task
+  that run seems to have changed. Agents ran the tests that way and kept `goal__check` for when all of
+  them passed, so a goal with one hard task said nothing was done.
 
 When the budget is spent (wall time from the first round, tool calls, or rounds), every call from a
 chat working on the goal is refused until the user adds to it with `aegis.py goal extend`.
@@ -27,7 +31,7 @@ none; a call that names no file takes a brief only if a single one is free. A su
 when that closes, it can't take another. Only the subagents of the chat that wrote a brief can take it,
 so `goal__read` lists a chat only its own. The role, not the brief, sets its tools, so
 a lead can't give a subagent more. A lead has at most four briefs open at once; a brief closes when
-its task's check passes or the lead closes it with `goal__close_brief`.
+`goal__check` passes its task or the lead closes it with `goal__close_brief`.
 
 The guard checks for the three groups of failures in multi-agent work (MAST, A4), and counts each
 time one fires on the goal, for `aegis.py goal status` and the evals:
@@ -48,6 +52,7 @@ unnoticed.
 from __future__ import annotations
 
 import json
+import posixpath
 import re
 import secrets
 import sqlite3
@@ -72,6 +77,7 @@ MAX_BRIEF = 2000
 MAX_FILES = 20
 SOURCE = "goal notes"  # the taint source a tainted chat's notes pass on
 FAILURES = ("specification", "misalignment", "verification")  # MAST's three groups (A4)
+CONFIRM_SECONDS = 30  # after a wide test run, no more tasks' own checks are started past this
 MAX_KEEP = 20  # statement lines a proof task keeps
 STANDARD_AXIOMS = frozenset({"propext", "Classical.choice", "Quot.sound"})
 NUMBERED = re.compile(r" *\d+\|(.*)", re.DOTALL)  # a line as code__read_file writes it
@@ -103,7 +109,7 @@ TOOLS = [
         "name": "note",
         "description": (
             "Add a line to the goal's progress log for the next session: what you did, what you learned, "
-            "what is left. It doesn't change any task; only goal__check marks a task done."
+            "what is left. It doesn't change any task; only its check passing marks a task done."
         ),
         "inputSchema": {
             "type": "object",
@@ -130,7 +136,7 @@ TOOLS = [
             "task's check is the brief's check), the files it works in, its budget of tool calls, and what "
             "to do. Then start the subagent of that role, naming the files in its prompt: its first call takes "
             "this brief, or with several open, its first call on one of their files. At most four "
-            "briefs are open at once; a brief closes when its task's check passes, or with goal__close_brief."
+            "briefs are open at once; a brief closes when goal__check passes its task, or with goal__close_brief."
         ),
         "inputSchema": {
             "type": "object",
@@ -540,6 +546,20 @@ def _structured(result: dict[str, Any]) -> dict[str, Any]:
     return {}
 
 
+def _normal(path: Any) -> str:
+    """A path as the goal writes it, or "" for the whole workspace."""
+    return "" if not path or posixpath.normpath(str(path)) == "." else posixpath.normpath(str(path))
+
+
+def _with_note(result: dict[str, Any], note: str) -> dict[str, Any]:
+    """A tool's result with a line after its text. OpenCode's code mode shows the structured copy if there is one."""
+    blocks = [*result.get("content", []), {"type": "text", "text": note}]
+    found = result.get("structuredContent")
+    if isinstance(found, dict) and isinstance(found.get("result"), str):
+        return {**result, "content": blocks, "structuredContent": {**found, "result": f"{found['result']}\n{note}"}}
+    return {**result, "content": blocks}
+
+
 def _first_text(result: dict[str, Any], limit: int = 600) -> str:
     text = "\n".join(b.get("text", "") for b in result.get("content", []) if b.get("type") == "text")
     return text if len(text) <= limit else text[: limit // 2] + "\n...\n" + text[-limit // 2 :]
@@ -803,10 +823,53 @@ class GoalServer:
         ok, detail, cheated = await self._run(task["check"], kept_by_any(goal))
         return self._record(goal_id, task_id, chat, ok, detail, cheated)  # not into `goal`: it is old by now
 
-    def _record(self, goal_id: str, task_id: str, chat: str, ok: bool, detail: str, cheated: bool) -> dict[str, Any]:
+    async def saw_check(
+        self, goal_id: str, chat: str, arguments: dict[str, Any], result: dict[str, Any]
+    ) -> dict[str, Any]:
+        """`code__run_check`'s result, with what it changed on the goal.
+
+        If the check and the path are a task's, it is the call `goal__check` makes, so it counts as one. A
+        pytest run over more files than a task's only hints: where its list of failures doesn't match what
+        the goal says of a task, the guard runs that task's own check, and that decides.
+
+        A brief stays open: a builder may pass its task's tests with more of its brief still to write."""
+        goal, ok = self.store.get(goal_id), not result.get("isError", False)
+        if goal is None or set(arguments) - {"check", "path"}:  # anything more may not be the same run
+            return result
+        name, path, text = str(arguments.get("check")), _normal(arguments.get("path")), _first_text(result, 10**6)
+        ran = re.search(r"^exit code ([01])$", text, re.MULTILINE)  # 2 and up: pytest stopped before the end
+        failed = {posixpath.normpath(m) for m in re.findall(r"^(?:FAILED|ERROR) ([^\s:]+)", text, re.MULTILINE)}
+        changed, stop = {}, time.monotonic() + CONFIRM_SECONDS
+        for task in goal["tasks"]:
+            check, test = task["check"], _normal(task["check"].get("path"))
+            if check["kind"] != "run_check" or check["check"] != name:
+                continue
+            if test == path:
+                passed, detail = ok, _first_text(result)
+            elif name == "pytest" and ran and test and (not path or test.startswith(f"{path}/")):
+                if (test not in failed) == task["done"] or time.monotonic() > stop:
+                    continue
+                passed, detail, _ = await self._run(check)
+            else:
+                continue
+            if passed != task["done"]:
+                self._record(goal_id, task["id"], chat, passed, detail, False, close=False)
+                changed[task["id"]] = passed
+        if not changed:
+            return result
+        tasks = self.store.get(goal_id)["tasks"]
+        left = [t["id"] for t in tasks if not t["done"]]
+        news = [f"{', '.join(ids)} {word}" for word, want in (("done", True), ("open again", False))
+                if (ids := [t for t, passed in changed.items() if passed is want])]  # fmt: skip
+        say = (f"[AEGIS] Recorded on {goal_id}: {'; '.join(news)}. {len(tasks) - len(left)} of {len(tasks)} tasks "
+               f"done{'; still open: ' + ', '.join(left) if left else ''}.")  # fmt: skip
+        return _with_note(result, say)
+
+    def _record(self, goal_id: str, task_id: str, chat: str, ok: bool, detail: str, cheated: bool,
+                close: bool = True) -> dict[str, Any]:  # fmt: skip
         """Put a check's result into the goal as it is now: other calls may have changed it while the check
         ran. The result says whether the task's work is done, so it stands even if the brief it was run
-        for has closed since, and a pass closes every brief then open for the task."""
+        for has closed since, and a pass closes every brief then open for the task, unless `close` is false."""
         goal = self.store.get(goal_id)
         task = next(t for t in goal["tasks"] if t["id"] == task_id)  # a goal's tasks never change or go
         if cheated:
@@ -815,7 +878,7 @@ class GoalServer:
         was = task["done"]
         task["done"] = ok
         for brief in goal.get("briefs", []):
-            if ok and brief["open"] and brief["task"] == task_id:
+            if close and ok and brief["open"] and brief["task"] == task_id:
                 brief["open"] = False  # its check passed
         change = "done" if ok and not was else ("reopened" if was and not ok else ("passed" if ok else "failed"))
         goal["log"].append({"at": time.time(), "kind": "check", "chat": chat, "task": task_id,
