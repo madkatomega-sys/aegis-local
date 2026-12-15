@@ -229,6 +229,35 @@ of a large image and a slower start.
   were the same ([measured](validation/vllm-2026-12-07-windows11-rtx4070/README.md)). vLLM pays off with several requests at once, and on
   larger cards.
 
+### When the model keeps failing: tier 2 (optional)
+
+A profile can name a larger model as tier 2, for the chats where tier 1 fails too often. The 12 GB
+profile names Qwen4-35B-A3B. In one trial on an RTX 4070, it got all five parts of the `invoice` eval
+right on its own, `render` included, which the 9B never did. But it runs at about 40 tokens a second
+against the 9B's 50, and it thinks for longer, so it isn't the right model for every step.
+
+- **How a chat moves up:** on a goal, once a task's check has failed 3 times, the task moves to
+  tier 2, and so does the chat doing its work: its next requests go to tier 2, for the rest of the
+  chat. Apart from that, a chat moves up once 4 of its last 8 calls that ran have failed. The model
+  is told in the result of the call that tipped it. Calls the guard refused don't count.
+  `escalation` in `config/policy.yaml` sets the numbers.
+- **In a hierarchy:** the subagent with the task's brief moves up with the task, and so does every
+  subagent briefed on it later. `goal__read` shows the task with `"tier": "tier2"`. The lead stays on
+  tier 1: in a trial, Qwen 4 as the lead spent the whole run planning.
+- **On one GPU:** tier 2 runs in tier 1's llama-server, which holds one model at a time and swaps
+  them as requests ask for each (llama-server's router mode). On the RTX 4070, swapping to the 9B
+  took about 6 seconds, and to Qwen 4 13 to 29 seconds. Qwen 4 keeps the experts of 22 of its 40
+  layers in system RAM, so it needs 32 GB of RAM, and llama.cpp b13150 or later.
+- **Turning it on:** download the two files of `UD-IQ4_XS` from
+  [unsloth/Qwen4-35B-A3B-GGUF](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF) (32.0 GB in all) into
+  one folder, set `AEGIS_TIER2_MODEL` in `.env` to the first file, and run `python aegis.py up`.
+  `models get` doesn't download tier 2 yet. Leave `AEGIS_TIER2_MODEL` empty and nothing changes:
+  no chat moves, and tier 1 runs as before.
+- **What decides it:** the router asks the guard which tier each request's chat is on, using
+  OpenCode's `x-opencode-session` header and a token only the two share. If the guard doesn't
+  answer, the request goes to tier 1. Only `aegis-reasoner` follows its chat: chat summaries,
+  titles, extraction and review stay where they were.
+
 ## 5. Start the stack
 
 ```bash

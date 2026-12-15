@@ -506,7 +506,14 @@ def summary(goal_id: str, goal: dict[str, Any], entries: int = SHOWN_LOG) -> dic
         "objective": goal["objective"],
         "progress": f"{done} of {len(goal['tasks'])} tasks done",
         "tasks": [
-            {"id": t["id"], "title": t["title"], "done": t["done"], "check": t["check"], "last_check": t["last"]}
+            {
+                "id": t["id"],
+                "title": t["title"],
+                "done": t["done"],
+                "check": t["check"],
+                "last_check": t["last"],
+                **{k: t[k] for k in ("failed_checks", "tier") if t.get(k)},
+            }
             for t in goal["tasks"]
         ],  # fmt: skip
         "budget_left": left(goal),
@@ -581,6 +588,7 @@ class GoalServer:
         self.upstreams = upstreams  # the guard's servers, which run the checks
         self.roles = roles  # () -> the policy's subagent roles, by name
         self.stopped = stopped  # whether a chat is paused or has spent its calls, so can do no more
+        self.task_failures = 0  # failed checks after which a task moves to tier 2 (escalation.py); 0: never
 
     async def list_tools(self) -> list[dict[str, Any]]:
         return TOOLS
@@ -787,6 +795,35 @@ class GoalServer:
             self.store.put(goal_id, goal)
         return mine, ""
 
+    def escalate(self, goal_id: str, brief_id: str, chat: str) -> None:
+        """A subagent on this brief moved to tier 2 (escalation.py): so does its task, for the next one briefed."""
+        goal = self.store.get(goal_id)
+        brief = next((b for b in (goal or {}).get("briefs", []) if b["id"] == brief_id), None)
+        if goal is None or brief is None:
+            return
+        task = next(t for t in goal["tasks"] if t["id"] == brief["task"])
+        if task.get("tier") != "tier2":
+            task["tier"] = "tier2"
+            text = f"{task['id']}: moved to tier 2 after too many failed calls on {brief_id}"
+            goal["log"].append({"at": time.time(), "kind": "tier", "chat": chat, "task": task["id"], "text": text})
+            self.store.put(goal_id, goal)
+
+    def on_tier2(self, goal_id: str) -> set[str]:
+        """The goal's tasks on tier 2."""
+        goal = self.store.get(goal_id)
+        return {t["id"] for t in goal["tasks"] if t.get("tier") == "tier2"} if goal else set()
+
+    def brief_on_tier2(self, goal_id: str, brief_id: str) -> bool:
+        """Whether a brief's task is on tier 2, so the subagent working to it is too."""
+        goal = self.store.get(goal_id)
+        brief = next((b for b in (goal or {}).get("briefs", []) if b["id"] == brief_id), None)
+        return brief is not None and brief["task"] in self.on_tier2(goal_id)
+
+    def leads(self, goal_id: str, chat: str) -> bool:
+        """Whether a chat has written briefs on the goal: a lead, which hands its tasks out."""
+        goal = self.store.get(goal_id)
+        return goal is not None and any(b["lead"] == chat for b in goal.get("briefs", []))
+
     def _read(self, goal_id: str, chat: str, working_on: str) -> tuple[dict[str, Any], str, bool]:
         def refuse(text: str) -> tuple[dict[str, Any], str, bool]:
             return _text_result(text, error=True), working_on, False
@@ -846,6 +883,8 @@ class GoalServer:
                 continue
             if test == path:
                 passed, detail = ok, _first_text(result)
+                if not passed and not task["done"]:  # no change to record, but a failed check all the same
+                    self._failed_again(goal_id, task["id"], chat)
             elif name == "pytest" and ran and test and (not path or test.startswith(f"{path}/")):
                 if (test not in failed) == task["done"] or time.monotonic() > stop:
                     continue
@@ -865,6 +904,20 @@ class GoalServer:
                f"done{'; still open: ' + ', '.join(left) if left else ''}.")  # fmt: skip
         return _with_note(result, say)
 
+    def _count_failure(self, goal: dict[str, Any], task: dict[str, Any], chat: str) -> None:
+        """One more failed check of a task, which moves it to tier 2 once there are enough (escalation.py)."""
+        task["failed_checks"] = task.get("failed_checks", 0) + 1
+        if self.task_failures and task["failed_checks"] >= self.task_failures and task.get("tier") != "tier2":
+            task["tier"] = "tier2"
+            text = f"{task['id']}: moved to tier 2 after {task['failed_checks']} failed checks"
+            goal["log"].append({"at": time.time(), "kind": "tier", "chat": chat, "task": task["id"], "text": text})
+
+    def _failed_again(self, goal_id: str, task_id: str, chat: str) -> None:
+        """A task that was open failed its own check again: counted, though the goal's record doesn't change."""
+        goal = self.store.get(goal_id)
+        self._count_failure(goal, next(t for t in goal["tasks"] if t["id"] == task_id), chat)
+        self.store.put(goal_id, goal)
+
     def _record(self, goal_id: str, task_id: str, chat: str, ok: bool, detail: str, cheated: bool,
                 close: bool = True) -> dict[str, Any]:  # fmt: skip
         """Put a check's result into the goal as it is now: other calls may have changed it while the check
@@ -875,6 +928,8 @@ class GoalServer:
         if cheated:
             count_failure(goal, "verification", chat, f"{task_id}: {detail[:300]}")
         task["last"] = {"at": time.time(), "ok": ok, "chat": chat, "output": detail}
+        if not ok:
+            self._count_failure(goal, task, chat)
         was = task["done"]
         task["done"] = ok
         for brief in goal.get("briefs", []):

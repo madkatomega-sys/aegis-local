@@ -8,6 +8,14 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- Tier 2: a larger model for the work tier 1 keeps failing. Once a goal's task has failed its check 3
+  times, the guard moves the task to tier 2, and the router sends the requests of the chat doing it
+  there for the rest of the chat. In a hierarchy, that is the subagent with the task's brief and any
+  briefed on it later; the lead stays on tier 1. A chat also moves up once 4 of its last 8 calls fail. Tier 2 shares tier 1's GPU: one llama-server holds one model at a time
+  and swaps them. The 12 GB profile names Qwen4-35B-A3B, which got all of the `invoice` eval right on
+  its own, `render` included, where the 9B never had. It is off until `AEGIS_TIER2_MODEL` is set
+  ([guide](docs/GUIDE.md#when-the-model-keeps-failing-tier-2-optional)).
+
 - Long-horizon evals (A5): `evals/goals.py` runs goals that take several chats, three ways at the
   same wall time: the builder alone, the planner leading a hierarchy, and best-of-N attempts by the
   builder. Three fixtures in `evals/goal-fixtures/`: a feature in five parts, a refactor across

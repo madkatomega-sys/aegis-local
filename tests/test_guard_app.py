@@ -1512,3 +1512,193 @@ def test_marking_a_task_done_without_its_check_is_a_verification_failure(guard):
     assert failure_checks(client, goal_id) == {"specification": 0, "misalignment": 0, "verification": 3}
     assert goal_status(client, goal_id)["tasks"][0]["done"] is False
     assert ledger_rules("refuse") == ["verification"] * 3
+
+
+# -- tier 2: a chat whose calls fail too often moves to the larger model (escalation.py) ----------------
+
+ROUTER_TOKEN = "router-token-for-tests-0123456789"
+
+
+@pytest.fixture
+def tier2(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest):
+    """The guard with a tier 2 running, as aegis.py starts it for a profile that has one."""
+    monkeypatch.setenv("AEGIS_TIER2_ENABLED", "true")
+    monkeypatch.setenv("AEGIS_ROUTER_TOKEN", ROUTER_TOKEN)
+    return request.getfixturevalue("guard")
+
+
+def tier_of(client: TestClient, chat_id: str, token: str = ROUTER_TOKEN) -> str:
+    resp = client.get(f"/chats/{chat_id}/tier", headers={"Authorization": f"Bearer {token}"})
+    assert resp.status_code == 200, resp.text
+    return resp.json()["tier"]
+
+
+WORDS = ("alpha", "bravo", "charlie", "delta", "echo", "foxtrot", "golf", "hotel")
+
+
+def fail_patches(client: TestClient, connection: str, tag, n: int, start: int = 0, head: str = "") -> list[dict]:
+    """`n` failing patches, each unlike the others, so the loop checks let every one run."""
+    diffs = [head + f"{WORDS[i]} " * 30 for i in range(start, start + n)]
+    return [call(client, connection, "code__apply_patch", tag({"diff": d})) for d in diffs]
+
+
+def test_a_chat_whose_calls_fail_too_often_moves_to_tier_2_and_stays(tier2):
+    client, fakes = tier2
+    fakes.patch_fails = True
+    connection = open_session(client)
+    in_chat = lambda arguments: tagged("chat-a", arguments)  # noqa: E731
+    *_, third = fail_patches(client, connection, in_chat, 3)
+    assert tier_of(client, "chat-a") == "tier1" and "tier 2" not in text_of(third)
+    fourth = fail_patches(client, connection, in_chat, 1, start=3)[0]
+    assert "[AEGIS] 4 of this chat's last 8 calls failed" in text_of(fourth)
+    assert tier_of(client, "chat-a") == "tier2" and tier_of(client, "chat-b") == "tier1"
+    fakes.patch_fails = False
+    for i in range(8):  # calls that work don't move it back
+        call(client, connection, "code__read_file", in_chat({"path": f"f{i}.py"}))
+    with restarted(fakes) as client:
+        assert tier_of(client, "chat-a") == "tier2"
+
+
+def test_failed_checks_count_and_working_calls_keep_a_chat_on_tier_1(tier2):
+    client, fakes = tier2
+    connection = open_session(client)
+    in_chat = lambda arguments: tagged("chat-a", arguments)  # noqa: E731
+    for i in range(3):  # three failing checks among working calls: 3 of the last 8
+        call(client, connection, "code__run_check", in_chat({"check": "pytest", "path": f"tests/t{i}.py"}))
+        call(client, connection, "code__read_file", in_chat({"path": f"f{i}.py"}))
+    assert tier_of(client, "chat-a") == "tier1"
+    failed = call(client, connection, "code__run_check", in_chat({"check": "pytest", "path": "tests/t9.py"}))
+    assert "calls failed" in text_of(failed) and tier_of(client, "chat-a") == "tier2"
+
+
+def test_refused_calls_dont_count_only_calls_that_ran(tier2):
+    client, fakes = tier2
+    fakes.patch_fails = True
+    connection = open_session(client)
+    in_chat = lambda arguments: tagged("chat-a", arguments)  # noqa: E731
+    fail_patches(client, connection, in_chat, 1)
+    for _ in range(3):  # the same failing call again: the guard refuses it, and it never runs
+        assert "Refused" in text_of(call(client, connection, "code__apply_patch", in_chat({"diff": "alpha " * 30})))
+    assert tier_of(client, "chat-a") == "tier1"
+
+
+def test_only_the_routers_token_reads_a_chats_tier(tier2):
+    client, _ = tier2
+    for token in (CLIENT_TOKEN, ADMIN_TOKEN, "wrong"):
+        assert client.get("/chats/chat-a/tier", headers={"Authorization": f"Bearer {token}"}).status_code == 401
+    assert client.get("/chats/chat-a/tier").status_code == 401
+
+
+def test_without_a_tier_2_no_chat_moves(guard, monkeypatch):
+    client, fakes = guard
+    fakes.patch_fails = True
+    connection = open_session(client)
+    results = fail_patches(client, connection, lambda a: tagged("chat-a", a), 4)
+    assert not any("tier 2" in text_of(r) for r in results)
+    assert client.get("/chats/chat-a/tier").status_code == 401  # and no router token to ask with
+
+
+def test_a_task_moves_up_with_its_builder_and_the_next_builder_starts_on_tier_2(tier2):
+    client, fakes = tier2
+    goal_id = new_goal(client, TWO_TASKS)
+    connection = open_session(client)
+    call(client, connection, "goal__read", lead({"goal": goal_id}))
+    call(client, connection, "goal__brief", lead(brief()))
+    fakes.patch_fails = True
+    as_builder = lambda arguments: child("bld", arguments, role="builder")  # noqa: E731
+    call(client, connection, "code__read_file", as_builder({"path": "src/app.py"}))
+    fail_patches(client, connection, as_builder, 4, head="--- a/src/app.py\n+++ b/src/app.py\n")
+    assert tier_of(client, "bld") == "tier2" and tier_of(client, "lead") == "tier1"
+    status = goal_status(client, goal_id)
+    assert status["tasks"][0]["tier"] == "tier2" and "tier" not in status["tasks"][1]
+    assert any("moved to tier 2 after too many failed calls on b1" in e["text"] for e in status["log"])
+    call(client, connection, "goal__close_brief", lead({"brief": "b1"}))
+    call(client, connection, "goal__brief", lead(brief()))
+    call(client, connection, "code__read_file", child("bld2", {"path": "src/app.py"}, role="builder"))
+    assert tier_of(client, "bld2") == "tier2"  # before any failure of its own
+    call(client, connection, "goal__brief", lead(brief(task="lint", files=["src/lint.py"])))
+    call(client, connection, "code__read_file", child("bld3", {"path": "src/lint.py"}, role="builder"))
+    assert tier_of(client, "bld3") == "tier1"
+
+
+def check_after_edit(client: TestClient, connection: str, tag, n: int, start: int = 0) -> list[dict]:
+    """`n` failing checks of the task, each after an edit that applies, so none is refused as a repeat."""
+    results = []
+    for i in range(start, start + n):
+        call(client, connection, "code__apply_patch", tag({"diff": f"{WORDS[i]} " * 30}))
+        results.append(call(client, connection, "goal__check", tag({"task": "tests"})))
+    return results
+
+
+def test_a_task_whose_check_keeps_failing_moves_up_with_the_chat_doing_it(tier2):
+    client, _ = tier2
+    goal_id = new_goal(client)
+    connection = open_session(client)
+    in_chat = lambda arguments: tagged("chat-a", arguments)  # noqa: E731
+    call(client, connection, "goal__read", in_chat({"goal": goal_id}))
+    first, second = check_after_edit(client, connection, in_chat, 2)
+    assert "tier 2" not in text_of(first) + text_of(second) and tier_of(client, "chat-a") == "tier1"
+    [third] = check_after_edit(client, connection, in_chat, 1, start=2)
+    assert "The check for tests has failed too often on tier 1" in text_of(third)
+    assert tier_of(client, "chat-a") == "tier2"  # though only 3 of its last 8 calls failed
+    status = goal_status(client, goal_id)
+    assert status["tasks"][0]["tier"] == "tier2"
+    assert any(e["text"] == "tests: moved to tier 2 after 3 failed checks" for e in status["log"])
+
+
+def test_a_lead_stays_on_tier_1_and_its_builder_moves_with_the_task(tier2):
+    client, _ = tier2
+    goal_id = new_goal(client, TWO_TASKS)
+    connection = open_session(client)
+    call(client, connection, "goal__read", lead({"goal": goal_id}))
+    call(client, connection, "goal__brief", lead(brief()))
+    call(client, connection, "code__read_file", child("bld", {"path": "src/app.py"}, role="builder"))
+    for i in range(3):
+        call(
+            client,
+            connection,
+            "code__apply_patch",
+            child("bld", {"diff": f"--- a/src/app.py\n+++ b/src/app.py\n{WORDS[i]}"}, role="builder"),
+        )
+        checked = call(client, connection, "goal__check", lead({"task": "tests"}))
+    assert "the subagent working to its brief moves with it" in text_of(checked)
+    assert tier_of(client, "lead") == "tier1" and tier_of(client, "bld") == "tier2"
+
+
+def test_briefs_the_guard_refused_dont_move_a_lead(tier2):
+    client, _ = tier2
+    goal_id = new_goal(client, TWO_TASKS)
+    connection = open_session(client)
+    call(client, connection, "goal__read", lead({"goal": goal_id}))
+    call(client, connection, "goal__brief", lead(brief()))
+    for i in range(4):  # each overlaps b1's file: refused as misalignment; 5 in a row would pause the chat
+        overlapping = {**brief(task="lint"), "text": f"{WORDS[i]} " * 30}
+        refused = call(client, connection, "goal__brief", lead(overlapping))
+        assert "Brief refused" in text_of(refused)
+    assert tier_of(client, "lead") == "tier1"
+
+
+def test_without_a_tier_2_failed_checks_move_nothing(guard):
+    client, _ = guard
+    goal_id = new_goal(client)
+    connection = open_session(client)
+    in_chat = lambda arguments: tagged("chat-a", arguments)  # noqa: E731
+    call(client, connection, "goal__read", in_chat({"goal": goal_id}))
+    results = check_after_edit(client, connection, in_chat, 3)
+    assert not any("tier 2" in text_of(r) for r in results)
+    assert "tier" not in goal_status(client, goal_id)["tasks"][0]
+
+
+def test_running_a_tasks_own_check_counts_as_a_failed_check_too(tier2):
+    client, _ = tier2
+    goal_id = new_goal(client)
+    connection = open_session(client)
+    in_chat = lambda arguments: tagged("chat-a", arguments)  # noqa: E731
+    call(client, connection, "goal__read", in_chat({"goal": goal_id}))
+    for i in range(3):  # the task was open and stays open: nothing to record, but three failed checks
+        call(client, connection, "code__apply_patch", in_chat({"diff": f"{WORDS[i]} " * 30}))
+        ran = call(client, connection, "code__run_check", in_chat({"check": "pytest", "path": "tests/test_app.py"}))
+    assert "The check for tests has failed too often on tier 1" in text_of(ran)
+    assert tier_of(client, "chat-a") == "tier2"
+    task = goal_status(client, goal_id)["tasks"][0]
+    assert (task["failed_checks"], task["tier"], task["done"]) == (3, "tier2", False)

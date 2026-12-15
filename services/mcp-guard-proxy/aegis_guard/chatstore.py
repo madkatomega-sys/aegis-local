@@ -60,6 +60,8 @@ class SessionState:
     children: list[str] = field(default_factory=list)  # subagents started since the user's last message
     scope: list[str] = field(default_factory=list, compare=False)  # its brief's files, set on each call
     chat_id: str = field(default="", compare=False)  # its chat's ID, while the guard holds it in memory
+    tier: str = ""  # "tier2" once too many of its calls failed (escalation.py); "" is tier 1
+    outcomes: list[bool] = field(default_factory=list)  # its latest calls' outcomes, as escalation.py counts
 
 
 def _strings(value: Any, name: str) -> list[str]:
@@ -104,6 +106,7 @@ def dump(state: SessionState, prints: dict[str, Any] | None = None) -> dict[str,
             "brief": state.brief,
             "children": state.children,
         },
+        "escalation": {"tier": state.tier, "outcomes": state.outcomes},
         "taint": {
             "tainted": taint.tainted,
             "sources": sorted(taint.sources),
@@ -179,7 +182,21 @@ def load(data: Any, config: BreakerConfig) -> SessionState:
     if not isinstance(children, list) or not all(isinstance(c, str) for c in children):
         raise ValueError("children must be a list of chat IDs")
     links["children"] = children
-    return SessionState(breaker=breaker, taint=taint, turn=_text(data["turn"], "turn"), goal=goal, **links)
+    escalation = data.get("escalation") or {}  # absent in states saved before tier 2
+    if not isinstance(escalation, dict):
+        raise ValueError("escalation must be a mapping")
+    outcomes = escalation.get("outcomes", [])
+    if not isinstance(outcomes, list):
+        raise ValueError("outcomes must be a list")
+    return SessionState(
+        breaker=breaker,
+        taint=taint,
+        turn=_text(data["turn"], "turn"),
+        goal=goal,
+        tier=_text(escalation.get("tier", ""), "tier") or "",
+        outcomes=[_flag(o, "outcome") for o in outcomes],
+        **links,
+    )
 
 
 def unreadable(config: BreakerConfig) -> SessionState:

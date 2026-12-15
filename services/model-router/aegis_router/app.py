@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import re
 from collections.abc import Coroutine
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -17,13 +18,15 @@ from fastapi.responses import JSONResponse, StreamingResponse
 
 from aegis_router import __version__
 from aegis_router.control import without_control
-from aegis_router.routing import RouterConfig, RoutingError, prepare_upstream_body, select_route
+from aegis_router.routing import RouterConfig, RoutingError, follows_chat, prepare_upstream_body, select_route
 from aegis_router.streams import Relay
 
 log = logging.getLogger("uvicorn.error")  # which uvicorn already prints
 
 CONFIG_PATH = Path(os.environ.get("AEGIS_ROUTER_CONFIG", "/config/router.yaml"))
 TIMEOUT = httpx.Timeout(connect=5.0, read=600.0, write=60.0, pool=5.0)
+GUARD_URL = os.environ.get("AEGIS_GUARD_URL", "http://mcp-guard-proxy:8000").rstrip("/")
+CHAT_ID = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
 
 
 def load_config() -> RouterConfig:
@@ -101,6 +104,28 @@ async def unless_gone(request: Request, work: Coroutine[Any, Any, httpx.Response
         task.cancel()
 
 
+async def chat_tier(request: Request, config: RouterConfig, body: dict[str, Any]) -> str:
+    """The tier the guard has this request's chat on, if its alias follows its chat and a tier 2 is running.
+
+    "" when that can't be told: no tier 2, no chat header, or no answer from the guard. Then tier 1 serves it,
+    as it did before the chat moved, so a guard that is down costs the larger model, never the request."""
+    token = os.environ.get("AEGIS_ROUTER_TOKEN", "")
+    chat = request.headers.get("x-opencode-session", "")
+    if not token or not follows_chat(config, body) or not CHAT_ID.match(chat):
+        return ""
+    if not os.environ.get(config.tiers["tier2"].upstream_env, ""):
+        return ""  # this profile has no tier 2
+    client: httpx.AsyncClient = request.app.state.client
+    try:
+        resp = await client.get(f"{GUARD_URL}/chats/{chat}/tier", headers={"authorization": f"Bearer {token}"},
+                                timeout=3.0)  # fmt: skip
+        resp.raise_for_status()
+        return str(resp.json().get("tier", ""))
+    except (httpx.HTTPError, ValueError, AttributeError) as exc:
+        log.warning("couldn't ask the guard which tier chat %s is on: %s", chat, exc)
+        return ""
+
+
 @app.post("/v1/chat/completions")
 async def chat_completions(request: Request):
     config: RouterConfig = request.app.state.config
@@ -114,7 +139,7 @@ async def chat_completions(request: Request):
 
     headers = {k.lower(): v for k, v in request.headers.items()}
     try:
-        route = select_route(config, body, headers)
+        route = select_route(config, body, headers, await chat_tier(request, config, body))
         url = f"{upstream_url(config, route.tier.name)}/chat/completions"
     except RoutingError as exc:
         return error(str(exc), exc.status)

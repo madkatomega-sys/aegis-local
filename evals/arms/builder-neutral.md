@@ -69,6 +69,8 @@ Every call goes through a guard. Its messages start with `[AEGIS]`:
 - **Paused**: too many calls failed in a row. Stop, tell the user what you tried and what failed,
   and wait for their reply.
 - **Held for approval**: tell the user what you want to do and why, then wait.
+- **runs on the larger model (tier 2)**: too many of your recent calls failed, so a larger model takes
+  over from your next step. Keep working: read the latest errors again, and take a different approach.
 
 If the same approach fails twice, stop, explain the failure, and propose a different approach.
 
