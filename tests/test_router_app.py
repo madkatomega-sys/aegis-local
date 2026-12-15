@@ -140,6 +140,7 @@ def test_status_reports_tier_health(router):
     client, _ = router
     status = client.get("/status").json()
     assert status["tiers"]["tier0"]["healthy"] and status["tiers"]["tier1"]["healthy"]
+    assert "tier2" not in status["tiers"]  # not set up: only a chat's move reaches it, so it isn't checked
 
 
 # -- a client that leaves ------------------------------------------------------------------------

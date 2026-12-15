@@ -67,7 +67,10 @@ async def status(request: Request) -> dict:
     config: RouterConfig = request.app.state.config
     client: httpx.AsyncClient = request.app.state.client
     tiers = {}
-    for name in config.tiers:
+    named = {config.default_tier, *config.tasks.values(), *(a.tier for a in config.aliases.values())}
+    for name, tier in config.tiers.items():
+        if name not in named and not os.environ.get(tier.upstream_env):
+            continue  # a tier only a chat's move reaches (tier2), and not set up here: nothing to check
         try:
             base = upstream_url(config, name)
             root = base[: -len("/v1")] if base.endswith("/v1") else base

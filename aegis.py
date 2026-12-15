@@ -879,7 +879,8 @@ def spawn(tier: str, args: list[str]) -> subprocess.Popen[bytes]:
 
 def preset_lines(name: str, spec: dict[str, Any], model: str) -> list[str]:
     """One model's section of a llama-server presets file: its command line's options as `key = value`."""
-    lines = [f"[{name}]", f"model = {Path(model).as_posix()}", f"c = {spec['ctx']}", f"ngl = {spec['gpu_layers']}"]
+    model = model.replace("\\", "/")  # llama-server reads either; the same on every OS, so a test can match it
+    lines = [f"[{name}]", f"model = {model}", f"c = {spec['ctx']}", f"ngl = {spec['gpu_layers']}"]
     args = [str(a) for a in [*slot_args(spec), "--metrics", *spec.get("extra_args", [])]]
     i = 0
     while i < len(args):
