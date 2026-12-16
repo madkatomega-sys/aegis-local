@@ -436,9 +436,16 @@ def _is_lead(app: FastAPI, state: SessionState) -> bool:
     return bool(state.goal) and not state.parent and app.state.upstreams["goal"].leads(state.goal, state.chat_id)
 
 
+def _solo(app: FastAPI, state: SessionState) -> bool:
+    """A chat working alone in a role that starts on tier 2 (escalation.py): it is there already."""
+    return escalation.starts_on_tier2(app.state.escalation, state.role, state.parent)
+
+
 def _task_moved(app: FastAPI, state: SessionState, tasks: list[str], result: dict[str, Any]) -> dict[str, Any]:
     """A check failed once too often, and its task moved to tier 2: so does the chat that does the work."""
     names = ", ".join(tasks)
+    if _solo(app, state):
+        return result  # on tier 2 already: nothing changes for this chat
     if _is_lead(app, state):
         return _with_note(result, escalation.lead_note(names))
     state.tier = STRONG
@@ -449,7 +456,9 @@ def _escalate(app: FastAPI, state: SessionState, ok: bool, result: dict[str, Any
     """Count a call that ran toward the chat's tier (escalation.py). When the chat moves to tier 2, so does the
     task of its brief, and the result says so: the next request the model makes goes to the larger model."""
     config: EscalationConfig = app.state.escalation
-    if state.tier == STRONG or _is_lead(app, state) or not escalation.note(state.outcomes, ok, config):
+    if state.tier == STRONG or _is_lead(app, state) or _solo(app, state):
+        return result
+    if not escalation.note(state.outcomes, ok, config):
         return result
     state.tier = STRONG
     if state.goal and state.brief:
@@ -718,7 +727,8 @@ async def chat_tier(request: Request, chat_id: str) -> Response:
     goals: GoalServer = request.app.state.upstreams["goal"]
     # A subagent is on its brief's task's tier too: the task may have moved since it started, or before.
     on_brief = bool(state.goal and state.brief) and goals.brief_on_tier2(state.goal, state.brief)
-    return JSONResponse({"chat": chat_id, "tier": STRONG if state.tier == STRONG or on_brief else "tier1"})
+    strong = state.tier == STRONG or on_brief or _solo(request.app, state)
+    return JSONResponse({"chat": chat_id, "tier": STRONG if strong else "tier1"})
 
 
 @app.get("/admin/approvals")
