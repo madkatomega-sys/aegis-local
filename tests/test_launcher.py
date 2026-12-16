@@ -977,3 +977,75 @@ def test_doctor_checks_the_tier_ports_where_up_binds_them(monkeypatch, capsys, b
     )
     # The router and the guard publish on loopback whatever the OS, so those are still checked there.
     assert ("127.0.0.1", 4000) in asked and ("127.0.0.1", 4100) in asked
+
+
+# -- tier 2: a larger model in tier 1's llama-server --------------------------------------------------
+
+
+@pytest.fixture
+def tier2_up(fake_up, monkeypatch, tmp_path):
+    """`up` on the 12 GB profile with both tiers' llama-servers faked and a tier 2 model file."""
+    started, shared = [], []
+    files = {}
+    for tier in ("tier0", "tier1", "tier2"):
+        files[tier] = tmp_path / f"{tier}.gguf"
+        files[tier].write_bytes(b"gguf")
+    cfg = {"AEGIS_PROFILE": "nvidia-12gb", **{f"AEGIS_{t.upper()}_MODEL": str(p) for t, p in files.items()}}
+    monkeypatch.setattr(aegis, "settings", lambda: cfg)
+    monkeypatch.setattr(aegis, "RUN", tmp_path / ".aegis" / "run")
+    monkeypatch.setattr(aegis, "llama_binary", lambda cfg: "llama-server")
+    monkeypatch.setattr(aegis, "llama_bind_host", lambda cfg, runtime: "127.0.0.1")
+    monkeypatch.setattr(aegis, "port_in_use", lambda host, port: False)
+    monkeypatch.setattr(aegis, "start_tier", lambda binary, tier, spec, model, host: started.append(tier) or FakeProc())
+    monkeypatch.setattr(aegis, "spawn", lambda tier, args: shared.append((tier, args)) or FakeProc())
+    monkeypatch.setattr(aegis, "wait_healthy", lambda *a, **k: True)
+    monkeypatch.setattr(aegis, "record_profile", lambda name, left_running: None)
+    return started, shared, cfg, files
+
+
+def test_up_runs_tier_2_in_tier_1s_llama_server_and_tells_the_router_and_guard(tier2_up, fake_up, tmp_path):
+    started, shared, _, files = tier2_up
+    assert aegis.main(["up", "--no-build"]) == 0
+    assert started == ["tier0"]
+    [(tier, args)] = shared
+    assert tier == "tier1" and args[args.index("--models-max") + 1] == "1" and args[args.index("--port") + 1] == "8081"
+    presets = aegis.Path(args[args.index("--models-preset") + 1]).read_text(encoding="utf-8")
+    tier1, tier2 = presets.split("[tier2]")
+    assert f"model = {files['tier1'].as_posix()}" in tier1 and "cache-type-k = q8_0" in tier1
+    assert f"model = {files['tier2'].as_posix()}" in tier2 and "n-cpu-moe = 22" in tier2
+    assert "jinja = true" in tier2 and "parallel = 1" in tier2 and "metrics = true" in tier2
+    _, env = next((a, e) for a, e in fake_up if a[0] == "up")
+    assert env["AEGIS_TIER2_URL"] == env["AEGIS_TIER1_URL"] == "http://host.docker.internal:8081/v1"
+    assert env["AEGIS_TIER2_ENABLED"] == "true"
+    assert env["AEGIS_ROUTER_TOKEN"] == aegis.read_env_file(aegis.TOKENS)["AEGIS_ROUTER_TOKEN"]
+
+
+def test_without_a_tier_2_model_up_is_as_before(tier2_up, fake_up):
+    started, shared, cfg, _ = tier2_up
+    cfg["AEGIS_TIER2_MODEL"] = ""
+    assert aegis.main(["up", "--no-build"]) == 0
+    assert started == ["tier0", "tier1"] and shared == []
+    _, env = next((a, e) for a, e in fake_up if a[0] == "up")
+    assert "AEGIS_TIER2_URL" not in env and "AEGIS_TIER2_ENABLED" not in env and "AEGIS_ROUTER_TOKEN" not in env
+
+
+def test_a_missing_tier_2_file_stops_up(tier2_up, fake_up, tmp_path):
+    _, _, cfg, _ = tier2_up
+    cfg["AEGIS_TIER2_MODEL"] = str(tmp_path / "gone.gguf")
+    with pytest.raises(SystemExit):
+        aegis.main(["up", "--no-build"])
+
+
+def test_a_tier_2_needs_tier_1_on_llama_server():
+    profile = aegis.load_profile("nvidia-12gb-vllm")
+    profile["tiers"]["tier2"] = dict(aegis.load_profile("nvidia-12gb")["tiers"]["tier2"])
+    assert any("tier 1 must run on llama-server" in p for p in aegis.validate_profile(profile))
+    del profile["tiers"]["tier2"]["ctx"]
+    assert any("tiers.tier2.ctx" in p for p in aegis.validate_profile(profile))
+
+
+def test_a_presets_section_writes_each_option_once():
+    spec = {"ctx": 4096, "gpu_layers": 0, "extra_args": ["--jinja", "--reasoning-budget", "-1", "-np", "2"]}
+    lines = aegis.preset_lines("tier1", spec, "C:\\models\\m.gguf")
+    assert lines == ["[tier1]", "model = C:/models/m.gguf", "c = 4096", "ngl = 0", "metrics = true",
+                     "jinja = true", "reasoning-budget = -1", "np = 2", ""]  # fmt: skip

@@ -120,3 +120,19 @@ def test_config_rejects_unknown_tier():
                 "tiers": {"tier0": {"upstream_env": "X", "max_output_tokens": 1, "max_context_tokens": 1}},
             }
         )
+
+
+def test_a_chat_the_guard_moved_goes_to_tier_2_on_an_alias_that_follows_it(config):
+    route = select_route(config, body("aegis-reasoner"), {}, chat_tier="tier2")
+    assert route.tier.name == "tier2" and route.reason == "alias:aegis-reasoner+escalated:chat_failures"
+    assert prepare_upstream_body(body("aegis-reasoner"), route)["model"] == "tier2"  # the preset llama-server loads
+    assert select_route(config, body("aegis-reasoner"), {}, chat_tier="tier1").tier.name == "tier1"
+    assert select_route(config, body("aegis-reasoner"), {}).tier.name == "tier1"
+
+
+@pytest.mark.parametrize("alias", ["aegis-summary", "aegis-fast", "aegis-reviewer", "aegis-web-extractor"])
+def test_other_aliases_stay_where_they_are(config, alias):
+    from aegis_router.routing import follows_chat
+
+    assert not follows_chat(config, body(alias))
+    assert select_route(config, body(alias), {}, chat_tier="tier2").tier.name != "tier2"

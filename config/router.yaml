@@ -10,7 +10,9 @@
 #   2. The `X-Aegis-Task` header matches an entry in `tasks`.
 #   3. `default_tier`.
 # Then, if the chosen tier is tier0 and the prompt is larger than `escalation.tier0_max_prompt_tokens`,
-# the request moves to tier1 unless the alias sets `escalate: false`.
+# the request moves to tier1 unless the alias sets `escalate: false`. And if the chosen tier is tier1, the
+# alias sets `follows_chat: true` and a tier2 is running, the router asks the guard which tier the request's
+# chat is on (OpenCode's `x-opencode-session` header): a chat whose calls failed too often is on tier2.
 
 version: 1
 
@@ -28,10 +30,18 @@ tiers:
     upstream_env: AEGIS_TIER1_URL
     max_output_tokens: 8192
     max_context_tokens: 32768
+  tier2:
+    description: >-
+      Larger model for chats where tier 1 failed too often. Shares tier 1's GPU: the same llama-server swaps
+      the two models, so it is there only when the profile has a tier 2 (AEGIS_TIER2_URL set).
+    upstream_env: AEGIS_TIER2_URL
+    max_output_tokens: 8192
+    max_context_tokens: 32768
 
 aliases:
   aegis-reasoner:
     tier: tier1
+    follows_chat: true     # on tier2 once the guard has moved its chat there
   aegis-summary:
     tier: tier1
     # OpenCode's chat summaries, which make room in a long chat. The chat is too long for tier 0, and

@@ -243,7 +243,21 @@ def validate_profile(profile: dict[str, Any]) -> list[str]:
         ports.add(port)
         if port in (4000, 4100):
             problems.append(f"tiers.{tier}.port {port} collides with the router or guard")
+    spec = profile["tiers"].get("tier2")
+    if spec is not None:
+        for field, kind in (("ctx", int), ("model", str), ("gpu_layers", int), ("extra_args", list)):
+            if not isinstance(spec.get(field), kind):
+                problems.append(f"tiers.tier2.{field} must be {kind.__name__}")
+        if tier_backend(profile["tiers"].get("tier1", {})) != "llama":
+            problems.append("tiers.tier2: a tier 2 shares tier 1's llama-server, so tier 1 must run on llama-server")
     return problems
+
+
+def tier2_model(cfg: dict[str, str], profile: dict[str, Any]) -> str:
+    """Tier 2's model file, or "" when the profile has no tier 2 or none is set: then nothing moves up."""
+    if "tier2" not in profile["tiers"]:
+        return ""
+    return cfg.get("AEGIS_TIER2_MODEL") or profile["tiers"]["tier2"].get("model", "")
 
 
 def model_path(cfg: dict[str, str], profile: dict[str, Any], tier: str) -> str:
@@ -828,8 +842,6 @@ def slot_args(spec: dict[str, Any]) -> list[str]:
 
 
 def start_tier(binary: str, tier: str, spec: dict[str, Any], model: str, host: str) -> subprocess.Popen[bytes]:
-    RUN.mkdir(parents=True, exist_ok=True)
-    LOGS.mkdir(parents=True, exist_ok=True)
     args = [
         binary,
         "-m",
@@ -847,6 +859,13 @@ def start_tier(binary: str, tier: str, spec: dict[str, Any], model: str, host: s
         "--metrics",
         *[str(a) for a in spec.get("extra_args", [])],
     ]
+    return spawn(tier, args)
+
+
+def spawn(tier: str, args: list[str]) -> subprocess.Popen[bytes]:
+    """Start a tier's llama-server in the background, with its log in .aegis/logs and its pid in .aegis/run."""
+    RUN.mkdir(parents=True, exist_ok=True)
+    LOGS.mkdir(parents=True, exist_ok=True)
     log = (LOGS / f"{tier}.log").open("ab")
     kwargs: dict[str, Any] = {"stdout": log, "stderr": subprocess.STDOUT, "stdin": subprocess.DEVNULL}
     if IS_WINDOWS:
@@ -856,6 +875,35 @@ def start_tier(binary: str, tier: str, spec: dict[str, Any], model: str, host: s
     proc = subprocess.Popen(args, **kwargs)
     (RUN / f"{tier}.pid").write_text(str(proc.pid), encoding="utf-8")
     return proc
+
+
+def preset_lines(name: str, spec: dict[str, Any], model: str) -> list[str]:
+    """One model's section of a llama-server presets file: its command line's options as `key = value`."""
+    model = model.replace("\\", "/")  # llama-server reads either; the same on every OS, so a test can match it
+    lines = [f"[{name}]", f"model = {model}", f"c = {spec['ctx']}", f"ngl = {spec['gpu_layers']}"]
+    args = [str(a) for a in [*slot_args(spec), "--metrics", *spec.get("extra_args", [])]]
+    i = 0
+    while i < len(args):
+        key = args[i].lstrip("-")
+        value = args[i + 1] if i + 1 < len(args) and not args[i + 1].startswith("--") else None
+        lines.append(f"{key} = {value if value is not None else 'true'}")
+        i += 1 if value is None else 2
+    return [*lines, ""]
+
+
+def start_shared(
+    binary: str, specs: dict[str, tuple[dict[str, Any], str]], host: str, port: int
+) -> subprocess.Popen[bytes]:
+    """Tier 1 and tier 2 in one llama-server that holds one model at a time and swaps them as requests ask
+    for each (its router mode): both fit on the GPU only one after the other. The router names the model."""
+    RUN.mkdir(parents=True, exist_ok=True)
+    presets = RUN / "tier1-models.ini"
+    lines = ["version = 1", ""]
+    for name, (spec, model) in specs.items():
+        lines += preset_lines(name, spec, model)
+    presets.write_text("\n".join(lines), encoding="utf-8")
+    args = [binary, "--models-preset", str(presets), "--models-max", "1", "--host", host, "--port", str(port)]
+    return spawn("tier1", args)
 
 
 def record_profile(name: str, left_running: bool) -> None:
@@ -1050,6 +1098,13 @@ def cmd_up(args: argparse.Namespace) -> int:
     on_vllm = vllm_tiers(profile)
     for tier in TIERS:
         env[f"AEGIS_{tier.upper()}_URL"] = f"http://host.docker.internal:{profile['tiers'][tier]['port']}/v1"
+    strong = tier2_model(cfg, profile)
+    if strong and not Path(strong).is_file():
+        die(f"tier2 model file not found: {strong}; set AEGIS_TIER2_MODEL in .env, or leave it empty for no tier 2")
+    if strong:
+        # Tier 2 is served by tier 1's llama-server; the router asks the guard which one each chat is on.
+        env |= {"AEGIS_TIER2_URL": env["AEGIS_TIER1_URL"], "AEGIS_TIER2_ENABLED": "true"}
+        env["AEGIS_ROUTER_TOKEN"] = ensure_secret("AEGIS_ROUTER_TOKEN")
     for tier in on_vllm:
         env[f"AEGIS_{tier.upper()}_URL"] = VLLM_URL
     if on_vllm and not args.no_inference:
@@ -1087,7 +1142,12 @@ def cmd_up(args: argparse.Namespace) -> int:
                 print(f"{tier}: something is already listening on {host}:{spec['port']}; leaving it")
                 left.append(tier)
                 continue
-            started[tier] = proc = start_tier(binary, tier, spec, model, host)
+            if tier == "tier1" and strong:
+                shared = {"tier1": (spec, model), "tier2": (profile["tiers"]["tier2"], strong)}
+                started[tier] = proc = start_shared(binary, shared, host, spec["port"])
+                print(f"tier2: {Path(strong).name}, in tier 1's llama-server; it swaps in for chats that fail often")
+            else:
+                started[tier] = proc = start_tier(binary, tier, spec, model, host)
             where = f"{host}:{spec['port']}"
             print(f"{tier}: starting llama-server (pid {proc.pid}) on {where}; log in .aegis/logs/{tier}.log")
         if started:

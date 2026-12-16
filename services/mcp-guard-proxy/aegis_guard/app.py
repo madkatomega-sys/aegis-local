@@ -28,15 +28,17 @@ import yaml
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse
 
-from aegis_guard import __version__, chat
+from aegis_guard import __version__, chat, escalation
 from aegis_guard.breaker import BreakerConfig, CycleBreaker
 from aegis_guard.canonical import call_digest, content_digest
 from aegis_guard.chatstore import ChatStore, SessionState
+from aegis_guard.escalation import STRONG, EscalationConfig
 from aegis_guard.goals import (
     FAILURE_KEY,
     GoalError,
     GoalServer,
     GoalStore,
+    _with_note,
     in_scope,
     named_paths,
     summary,
@@ -97,6 +99,10 @@ async def lifespan(app: FastAPI):
     app.state.admin_token = _require_token("AEGIS_ADMIN_TOKEN")
     app.state.policy = Policy.from_dict(raw_policy)
     app.state.breaker_config = BreakerConfig.from_policy(raw_policy)
+    # Tier 2 is there only when aegis.py started one; without it no chat moves up (escalation.py).
+    tier2 = os.environ.get("AEGIS_TIER2_ENABLED", "").lower() == "true"
+    app.state.escalation = EscalationConfig.from_policy(raw_policy, enabled=tier2)
+    app.state.router_token = os.environ.get("AEGIS_ROUTER_TOKEN", "")
     app.state.router_url = os.environ.get("AEGIS_ROUTER_URL", "http://model-router:8000/v1").rstrip("/")
     app.state.ledger = Ledger(os.environ.get("AEGIS_LEDGER", "/data/ledger.sqlite"), max_age=_max_age(raw_policy))
     # Held calls belong to connections, which don't outlive the guard: none from before this start can be made.
@@ -112,6 +118,8 @@ async def lifespan(app: FastAPI):
         roles=lambda: app.state.policy.roles,
         stopped=lambda chat: _stopped(app, chat),
     )
+    escalate = app.state.escalation
+    app.state.upstreams["goal"].task_failures = escalate.task_failures if escalate.enabled else 0
     app.state.sessions: dict[str, SessionState] = {}
     keep_days = _keep_days(raw_policy)
     chats_path = os.environ.get("AEGIS_CHATS", "/data/chats.sqlite")
@@ -370,6 +378,8 @@ async def _call_tool(
     state.taint.private |= rule is not None and rule.private
     state.taint.isolated |= rule is not None and rule.isolates
     save()  # so the marks hold even if the guard stops while the call runs
+    goals: GoalServer = app.state.upstreams["goal"]
+    moved_before = goals.on_tier2(state.goal) if state.goal else set()
     try:
         if isinstance(upstream, GoalServer):
             chat_key = _round_key(state, session_id)
@@ -381,17 +391,15 @@ async def _call_tool(
             if failure:  # a failure check fired (A4): recorded under its group, not as an allowed call
                 state.breaker.record_result(digest, ok=False)
                 record("refuse", rule=failure, reason=_tool_text(result), ok=False)
-                return result
+                return result  # a refused brief or note is the lead's, and doesn't count toward a tier
             if carries:
                 state.taint.mark(GOAL_NOTES)  # notes from a chat that had read untrusted content
         else:
             result = await upstream.call_tool(tool, arguments)
             if name == "lean__check_lean_file" and state.goal:
-                goals: GoalServer = app.state.upstreams["goal"]
                 brief = state.brief if state.parent else ""
                 result = await goals.lean_advice(state.goal, brief, str(arguments.get("source", "")), result)
             elif name == "code__run_check" and state.goal:
-                goals = app.state.upstreams["goal"]
                 result = await goals.saw_check(state.goal, _round_key(state, session_id), arguments, result)
     except UpstreamError as exc:
         state.breaker.record_result(digest, ok=False)
@@ -399,12 +407,12 @@ async def _call_tool(
             # The error's text can come from the server, so it gets no closer to the model than its output.
             state.taint.record(server, str(exc))
             record("error", reason=str(exc), ok=False)
-            return _tool_error(
+            return _escalate(app, state, False, _tool_error(
                 f"[AEGIS] {name} failed. Its error text came from an untrusted source and is withheld; "
                 "the user can find it in the guard's ledger."
-            )
+            ))  # fmt: skip
         record("error", reason=str(exc), ok=False)
-        return _tool_error(f"[AEGIS] {exc}")
+        return _escalate(app, state, False, _tool_error(f"[AEGIS] {exc}"))
 
     ok = not result.get("isError", False)
     progress = rule is not None and rule.progress
@@ -417,7 +425,36 @@ async def _call_tool(
         if policy.taint.quarantine:
             result = await _quarantine(app, name, upstream.spec, result, state.taint)
     record("allow", rule=verdict.rule, ok=ok, result_digest=content_digest(result.get("content", [])))
-    return result
+    moved = sorted(goals.on_tier2(state.goal) - moved_before) if state.goal else []
+    if moved:  # a failed check moved its task (escalation.py)
+        return _task_moved(app, state, moved, result)
+    return _escalate(app, state, ok, result)
+
+
+def _is_lead(app: FastAPI, state: SessionState) -> bool:
+    """A chat that hands a goal's tasks out: it stays on tier 1, and its subagents move up instead."""
+    return bool(state.goal) and not state.parent and app.state.upstreams["goal"].leads(state.goal, state.chat_id)
+
+
+def _task_moved(app: FastAPI, state: SessionState, tasks: list[str], result: dict[str, Any]) -> dict[str, Any]:
+    """A check failed once too often, and its task moved to tier 2: so does the chat that does the work."""
+    names = ", ".join(tasks)
+    if _is_lead(app, state):
+        return _with_note(result, escalation.lead_note(names))
+    state.tier = STRONG
+    return _with_note(result, escalation.task_note(names))
+
+
+def _escalate(app: FastAPI, state: SessionState, ok: bool, result: dict[str, Any]) -> dict[str, Any]:
+    """Count a call that ran toward the chat's tier (escalation.py). When the chat moves to tier 2, so does the
+    task of its brief, and the result says so: the next request the model makes goes to the larger model."""
+    config: EscalationConfig = app.state.escalation
+    if state.tier == STRONG or _is_lead(app, state) or not escalation.note(state.outcomes, ok, config):
+        return result
+    state.tier = STRONG
+    if state.goal and state.brief:
+        app.state.upstreams["goal"].escalate(state.goal, state.brief, state.chat_id)
+    return _with_note(result, escalation.moved_note(config))
 
 
 # -- chats ----------------------------------------------------------------------------------
@@ -669,6 +706,19 @@ async def status(request: Request) -> Response:
             "pending_approvals": len(request.app.state.ledger.pending()),
         }
     )
+
+
+@app.get("/chats/{chat_id}/tier")
+async def chat_tier(request: Request, chat_id: str) -> Response:
+    """The tier a chat's model requests go to, for the router (escalation.py). Only the router's token reads it."""
+    token = request.app.state.router_token
+    if not token or not _authorized(request, token):
+        return JSONResponse({"error": "unauthorized"}, status_code=401)
+    state = _chat_state(request.app, chat_id)
+    goals: GoalServer = request.app.state.upstreams["goal"]
+    # A subagent is on its brief's task's tier too: the task may have moved since it started, or before.
+    on_brief = bool(state.goal and state.brief) and goals.brief_on_tier2(state.goal, state.brief)
+    return JSONResponse({"chat": chat_id, "tier": STRONG if state.tier == STRONG or on_brief else "tier1"})
 
 
 @app.get("/admin/approvals")

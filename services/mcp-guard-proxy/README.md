@@ -14,7 +14,8 @@ and applies [`config/policy.yaml`](../../config/policy.yaml) to every call.
 | [`ledger.py`](aegis_guard/ledger.py) | SQLite audit log and the one-shot approval queue |
 | [`upstream.py`](aegis_guard/upstream.py) | Minimal Streamable HTTP MCP client for upstream servers |
 | [`goals.py`](aegis_guard/goals.py) | Goals that outlive a chat: their store, budget, briefs for a hierarchy, and the guard's own `goal__` tools |
-| [`app.py`](aegis_guard/app.py) | The MCP endpoint, status, and admin API |
+| [`escalation.py`](aegis_guard/escalation.py) | Which tier each chat's model runs on: tier 2 once too many of its calls have failed |
+| [`app.py`](aegis_guard/app.py) | The MCP endpoint, status, the router's tier lookup, and admin API |
 
 ## Order of checks for `tools/call`
 
@@ -31,11 +32,15 @@ and applies [`config/policy.yaml`](../../config/policy.yaml) to every call.
 4. **Taint and quarantine.** Output from an untrusted server taints the session and is replaced
    by a structured extraction before it reaches the agent.
 5. **Ledger.** Decision, rule, outcome, and a hash of the result.
+6. **Tier.** With a tier 2 running, the outcome counts toward the chat's tier (`escalation` in the
+   policy). A call refused above never ran, and doesn't count.
 
 ## Authentication
 
 - `AEGIS_CLIENT_TOKEN` is required on `/mcp` and `/status`. OpenCode sends it from its environment.
 - `AEGIS_ADMIN_TOKEN` is required on `/admin/*`. Only `aegis.py` has it.
+- `AEGIS_ROUTER_TOKEN` is required on `/chats/{chat}/tier`, which says only which tier a chat is on.
+  Only the router has it, and only when the profile has a tier 2.
 
 The service refuses to start without both. Sandbox containers can reach the guard over their
 internal networks but never receive either token.
