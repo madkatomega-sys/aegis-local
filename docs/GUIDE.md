@@ -236,6 +236,15 @@ profile names Qwen4-35B-A3B. In one trial on an RTX 4070, it got all five parts 
 right on its own, `render` included, which the 9B never did. But it runs at about 40 tokens a second
 against the 9B's 50, and it thinks for longer, so it isn't the right model for every step.
 
+- **Which model each chat starts on:** a builder working alone (the one-agent way, `--agent builder`)
+  starts on tier 2: with one agent, Qwen 4 finished every task of all three long-horizon fixtures
+  (30 of 30), sooner than the 9B moving up after three failed checks. A planner, and the subagents it
+  starts, begin on tier 1: a Qwen 4 lead took 5 to 11 minutes to plan, and builders sharing its one
+  GPU slot finished fewer tasks than 9B builders did. Summaries, titles, extraction, web pages and
+  review stay on tier 1 or tier 0, where the 9B reads long prompts 2 to 7 times faster.
+  `escalation.solo` in `config/policy.yaml` lists the roles that start on tier 2 when alone; an empty
+  list starts every chat on tier 1. The guard learns a chat's role from its first tool call, so a
+  chat's very first reply comes from tier 1.
 - **How a chat moves up:** on a goal, once a task's check has failed 3 times, the task moves to
   tier 2, and so does the chat doing its work: its next requests go to tier 2, for the rest of the
   chat. Apart from that, a chat moves up once 4 of its last 8 calls that ran have failed. The model

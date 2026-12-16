@@ -16,6 +16,11 @@ All notable changes to this project are recorded here. The format follows
   its own, `render` included, where the 9B never had. It is off until `AEGIS_TIER2_MODEL` is set
   ([guide](docs/GUIDE.md#when-the-model-keeps-failing-tier-2-optional)).
 
+- A builder working alone starts on tier 2, when a tier 2 is set up: with one agent, Qwen 4 finished
+  all 30 tasks of the three long-horizon fixtures. A planner and the subagents it starts stay on tier 1
+  until a task moves up, and summaries, extraction and review stay where they were.
+  `escalation.solo` in `config/policy.yaml` lists the roles; empty turns it off.
+
 - Long-horizon evals (A5): `evals/goals.py` runs goals that take several chats, three ways at the
   same wall time: the builder alone, the planner leading a hierarchy, and best-of-N attempts by the
   builder. Three fixtures in `evals/goal-fixtures/`: a feature in five parts, a refactor across

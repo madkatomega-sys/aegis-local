@@ -26,9 +26,13 @@ breaker:
 # task's check has failed `task_failures` times, the task moves to tier 2, and so does the chat that does its
 # work: the one that ran the check, or the subagent with its brief, and every later one briefed on it. Apart
 # from goals, once `failures` of a chat's latest `window` calls that ran have failed, the chat moves up. A lead
-# that hands tasks out stays on tier 1, and the briefs the guard refused it don't count.
+# that hands tasks out stays on tier 1, and the briefs the guard refused it don't count. A chat working alone in
+# a `solo` role starts on tier 2 instead.
 escalation:
   enabled: true
+  # A chat working alone in one of these roles (not a lead's subagent) starts on tier 2. Empty: every chat
+  # starts on tier 1.
+  solo: [builder]
   task_failures: 3
   window: 8
   failures: 4

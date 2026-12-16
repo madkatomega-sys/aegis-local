@@ -22,9 +22,10 @@ import pytest
 import yaml
 from fastapi.testclient import TestClient
 
-from aegis_guard import chat
+from aegis_guard import chat, escalation
 from aegis_guard.app import app
 from aegis_guard.breaker import CycleBreaker
+from aegis_guard.escalation import EscalationConfig
 
 CLIENT_TOKEN = "client-token-for-tests-0123456789"
 ADMIN_TOKEN = "admin-token-for-tests-0123456789"
@@ -1702,3 +1703,56 @@ def test_running_a_tasks_own_check_counts_as_a_failed_check_too(tier2):
     assert tier_of(client, "chat-a") == "tier2"
     task = goal_status(client, goal_id)["tasks"][0]
     assert (task["failed_checks"], task["tier"], task["done"]) == (3, "tier2", False)
+
+
+# -- a builder working alone starts on tier 2 (escalation.py, `solo`) ------------------------------------
+
+
+def test_a_builder_working_alone_runs_on_tier_2_from_its_first_call(tier2):
+    client, fakes = tier2
+    goal_id = new_goal(client)
+    connection = open_session(client)
+    alone = lambda arguments: tree("solo", arguments, role="builder", turn="msg_1")  # noqa: E731
+    call(client, connection, "goal__read", alone({"goal": goal_id}))
+    assert tier_of(client, "solo") == "tier2"
+    results = check_after_edit(client, connection, alone, 3)
+    assert not any("tier 2" in text_of(r) for r in results)  # it is there already: no note to move it
+    fakes.patch_fails = True
+    assert not any("tier 2" in text_of(r) for r in fail_patches(client, connection, alone, 4, start=3))
+    with restarted(fakes) as client:
+        assert tier_of(client, "solo") == "tier2"
+
+
+def test_a_lead_and_the_builders_it_starts_stay_on_tier_1(tier2):
+    client, _ = tier2
+    goal_id = new_goal(client, TWO_TASKS)
+    connection = open_session(client)
+    call(client, connection, "goal__read", lead({"goal": goal_id}))
+    call(client, connection, "goal__brief", lead(brief()))
+    call(client, connection, "code__read_file", child("bld", {"path": "src/app.py"}, role="builder"))
+    assert tier_of(client, "lead") == "tier1" and tier_of(client, "bld") == "tier1"
+
+
+def test_a_chat_alone_in_another_role_starts_on_tier_1(tier2):
+    client, _ = tier2
+    connection = open_session(client)
+    call(client, connection, "web__search", tree("res", {"query": "x"}, role="researcher", turn="msg_1"))
+    assert tier_of(client, "res") == "tier1"
+
+
+def test_without_a_tier_2_a_builder_alone_stays_on_tier_1(monkeypatch, request):
+    monkeypatch.setenv("AEGIS_ROUTER_TOKEN", ROUTER_TOKEN)  # the router may ask; the answer is tier 1
+    client, _ = request.getfixturevalue("guard")
+    connection = open_session(client)
+    call(client, connection, "code__read_file", tree("solo", {"path": "f.py"}, role="builder", turn="msg_1"))
+    assert tier_of(client, "solo") == "tier1"
+
+
+def test_solo_roles_must_be_a_list_of_names():
+    with pytest.raises(ValueError, match="solo"):
+        EscalationConfig.from_policy({"escalation": {"solo": "builder"}}, enabled=True)
+    config = EscalationConfig.from_policy({"escalation": {"solo": ["builder"]}}, enabled=True)
+    assert escalation.starts_on_tier2(config, "builder", "")
+    assert not escalation.starts_on_tier2(config, "builder", "lead")
+    off = EscalationConfig.from_policy({"escalation": {"solo": ["builder"]}}, enabled=False)
+    assert not escalation.starts_on_tier2(off, "builder", "")
