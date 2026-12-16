@@ -11,8 +11,9 @@ sees each call's outcome, so it decides, in two ways:
   does the task of its brief. A call fails when its tool returned an error, as a check does when its tests
   fail; a call the guard refused never ran, and neither counts.
 
-A lead that hands a goal's tasks out stays on tier 1 either way: its subagents move instead, and the briefs the
-guard refused it are its own planning, which a larger model didn't do better. A chat that moves up stays up:
+A lead that hands a goal's tasks out stays on tier 1 either way: the task that failed moves, with the subagent
+working on it, and a lead on tier 2 between subagents on tier 1 would swap the models at every turn. The briefs
+the guard refused a lead are its rules at work, not a task failing, so they don't count. A chat that moves up stays up:
 moving back would bring the same failures back. The router asks the guard which tier a chat is on before each
 of its model requests (`GET /chats/{chat}/tier`).
 """

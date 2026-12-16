@@ -243,7 +243,17 @@ against the 9B's 50, and it thinks for longer, so it isn't the right model for e
   `escalation` in `config/policy.yaml` sets the numbers.
 - **In a hierarchy:** the subagent with the task's brief moves up with the task, and so does every
   subagent briefed on it later. `goal__read` shows the task with `"tier": "tier2"`. The lead stays on
-  tier 1: in a trial, Qwen 4 as the lead spent the whole run planning.
+  tier 1: the task that failed moves, and a lead on tier 2 between builders on tier 1 would swap the
+  models at every turn.
+- **Or Qwen 4 as tier 1:** with 32 GB of RAM, a profile whose tier 1 is Qwen 4 did as well or better
+  in a first comparison (below), at the cost of about 10 GB of RAM held throughout. Tier 2 keeps that
+  RAM free until a task needs it.
+
+  | `invoice`, 2 runs of 25 min, RTX 4070 | One agent | Hierarchy |
+  |---|---|---|
+  | 9B only | 6 of 10 tasks | 7 of 10 |
+  | 9B, with Qwen 4 as tier 2 | 10 of 10, median 19 min | 9 of 10, 25 min |
+  | Qwen 4 only | 10 of 10, median 16 min | 10 of 10, median 20 min |
 - **On one GPU:** tier 2 runs in tier 1's llama-server, which holds one model at a time and swaps
   them as requests ask for each (llama-server's router mode). On the RTX 4070, swapping to the 9B
   took about 6 seconds, and to Qwen 4 13 to 29 seconds. Qwen 4 keeps the experts of 22 of its 40
