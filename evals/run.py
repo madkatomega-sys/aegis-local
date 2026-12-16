@@ -186,7 +186,7 @@ def load_arms() -> dict[str, dict[str, Any]]:
 
 def build_config(arm: dict[str, Any], dest: Path) -> Path:
     """This checkout's OpenCode config with the arm's builder changes, written to `dest`. Returns opencode.json."""
-    shutil.copytree(ROOT / "config" / "agents", dest / "agents")
+    shutil.copytree(ROOT / "config" / "agents", dest / "agents", dirs_exist_ok=True)  # a resumed run writes it again
     if arm.get("builder_prompt"):
         shutil.copyfile(EVALS / arm["builder_prompt"], dest / "agents" / "builder.md")
     config = json.loads((ROOT / "config" / "opencode.json").read_text(encoding="utf-8"))
