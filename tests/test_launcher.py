@@ -17,7 +17,7 @@ def test_every_profile_is_valid(name):
 
 @pytest.mark.parametrize("name", aegis.list_profiles())
 def test_tier0_never_thinks(name):
-    """tier0 serves the extractor; thinking would spend its token budget before the JSON starts."""
+    """tier0 writes titles, and serves the tier 0 eval's extractor; thinking would spend its budget first."""
     args = aegis.load_profile(name)["tiers"]["tier0"]["extra_args"]
     assert args[args.index("--reasoning-budget") + 1] == "0"
 

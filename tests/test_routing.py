@@ -36,8 +36,15 @@ def test_large_prompt_escalates_fast_alias(config):
 
 def test_extractor_never_escalates(config):
     big = "word " * (config.tier0_max_prompt_tokens * config.chars_per_token // 5 + 100)
-    route = select_route(config, body("aegis-extractor", big), {})
+    route = select_route(config, body("aegis-extractor-tier0", big), {})
     assert route.tier.name == "tier0"
+
+
+def test_quarantine_runs_on_tier1_and_never_follows_a_chat_to_tier2(config):
+    """Tier 0 obeyed injections in evals/tier0.py; untrusted text must not ride a chat to a tier it chose."""
+    route = select_route(config, body("aegis-extractor"), {}, chat_tier="tier2")
+    assert route.tier.name == "tier1" and route.alias.tools_forbidden and not route.alias.follows_chat
+    assert config.tasks["extract"] == "tier1"
 
 
 def test_extraction_schema_is_bounded(config):

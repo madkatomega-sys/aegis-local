@@ -71,6 +71,8 @@ def test_models_lists_aliases(router):
         "aegis-summary",
         "aegis-fast",
         "aegis-extractor",
+        "aegis-extractor-tier0",
+        "aegis-fast-tier1",
         "aegis-web-extractor",
         "aegis-reviewer",
         "aegis-reviewer-fast",

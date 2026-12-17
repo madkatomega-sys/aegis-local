@@ -8,6 +8,13 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- The guard's quarantine of untrusted tool output (`aegis-extractor`) runs on tier 1. In a new eval of
+  tier 0's jobs (`evals/tier0.py`), tier 0 (Qwen3-4B) did what two of three prompt injections asked in
+  every run: their words became its summary, and it listed nothing under `requested_actions`. Qwen 4
+  on tier 1 listed all of them, obeyed none, and was about three times faster. Titles (`aegis-fast`)
+  stay on tier 0: with tier 1 busy, a title took about 1 s there and 26 s on tier 1
+  ([measured](docs/validation/tier0-eval-2026-12-17-windows11-rtx4070/README.md)).
+
 - The 12 GB profile's tier 1 is Qwen4-35B-A3B (UD-IQ4_XS, the experts of 22 of its 40 layers in RAM),
   in place of Qwen3.5-9B. With one agent it finished all 24 tasks of the long-horizon fixtures; as the
   reviewer every rule cleared the precision floor (duplicated-logic 89%, from the 9B's 40%); and it

@@ -121,8 +121,10 @@ AEGIS_LLAMA_SERVER=/home/you/llama.cpp/llama-server        # Linux
 ## 4. Gather the models
 
 Each profile runs two models:
-- **Tier 0**, small, often on the CPU: it extracts facts from untrusted content and writes titles.
-- **Tier 1**, the reasoner: the model the agents actually think with.
+- **Tier 0**, small, often on the CPU: it writes chat titles, which it can do while tier 1 is busy.
+- **Tier 1**, the reasoner: the model the agents actually think with. It also turns untrusted content
+  (issues, web pages, unfamiliar files) into structured data for the guard: tier 0 did that until it was
+  measured following the injections it should have reported ([measured](validation/tier0-eval-2026-12-17-windows11-rtx4070/README.md)).
 
 ### The quick way
 

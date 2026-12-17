@@ -8,8 +8,8 @@ profile in [`config/profiles/`](../config/profiles/) encodes one row of these ta
 
 | Tier | Alias | Job | What matters |
 |---|---|---|---|
-| 0 | `aegis-extractor`, `aegis-fast` | Reads untrusted text (issues, web pages, unfamiliar files) with **no tools**, and returns schema-constrained JSON. Also handles quick lookups and summaries. | Instruction following and JSON reliability. Speed. It can run on the CPU. |
-| 1 | `aegis-reasoner` | Planning, code synthesis, setting up math and physics for the symbolic tools, drafting prose. | Reasoning and coding quality. Context length. |
+| 0 | `aegis-fast` | Chat titles, while tier 1 is busy with the agent. | Speed. It can run on the CPU. |
+| 1 | `aegis-reasoner`, `aegis-extractor` | Planning, code synthesis, setting up math and physics for the symbolic tools, drafting prose. Also reads untrusted text (issues, web pages, unfamiliar files) with **no tools**, and returns schema-constrained JSON: a 4B model on tier 0 did what injections in that text asked ([measured](validation/tier0-eval-2026-12-17-windows11-rtx4070/README.md)). | Reasoning and coding quality. Context length. Resisting instructions in data. |
 | 2 | (tools, not a model) | Exact math, units, numerics, compilation, tests, citation checks. | Determinism. Lives in the sandbox workers. |
 
 ## Picking a quantization

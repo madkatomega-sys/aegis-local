@@ -133,7 +133,7 @@ control plane, never by a model and never by the IDE.**
 2. OpenCode calls the GitHub tool through the guard proxy. The guard forwards it, receives the
    issue text, and labels it **TAINTED** (source: `github`).
 3. Because the session holds write-capable tools, the guard does not return the raw issue text.
-   It sends the text to the router's `aegis-extractor` alias (Tier 0, no tools, JSON-schema
+   It sends the text to the router's `aegis-extractor` alias (Tier 1 since 0.6, no tools, JSON-schema
    constrained) and returns only the structured extraction, still labeled as tainted-derived.
 4. The planner (Tier 1) writes a plan and hands it to the builder, which calls
    `code__apply_patch`. The guard checks the session's taint level (tainted, so mutating calls
@@ -196,7 +196,7 @@ Each stage closes one failure mode. Stages are listed in dependency order.
   - **Taint labels.** Each upstream server has a trust level in `config/mcp-servers.yaml`. Output
     from `untrusted` sources marks the session tainted (a high-water mark that never goes back
     down within a session).
-  - **Quarantine.** Raw untrusted output is passed through the Tier 0 extractor with a fixed
+  - **Quarantine.** Raw untrusted output is passed through the extractor (Tier 0 until 0.6, now Tier 1) with a fixed
     schema before it is returned, so a privileged model reads fields, not free text.
   - **Approvals.** Tools marked `mutating` require out-of-band approval when the session is
     tainted, or always, per policy. Approval happens through `aegis approve`, not through the
@@ -606,6 +606,7 @@ starts without the maintainer's approval of its file, source and size.
 | G4 | **The breaker's embedding similarity, wired in.** Built and tested in 0.5, not connected ([embeddings.md](design/embeddings.md#the-breaker)). It catches a repeat reworded to dodge the exact-match rule. | Off by default, on with a policy setting. Its threshold is set from the ledgers of the 0.5 and 0.6 eval runs, and the false trips it would have caused there are counted and written down. | M |
 | G5 | **The GitHub upstream with a real token (needs you: a fine-grained token, or a decision to drop it).** Deferred since 0.2. R5 below depends on it. | The walkthrough reads issues and pull requests through the guard with a read-only token, and a write is held for approval. Or the upstream is removed, with the reason. | S–M |
 | G6 | **The desktop app and the browser status display under 2.x.** The app is experimental, and the browser page shows no status under 2.x. | The app goes through `desktop_check.py` on 2.4.4 and is supported, or stays experimental with the reason written down. The browser page shows status, or the guide says why it can't. | M |
+| G8 | **Tier 0's place beside Qwen 4.** With Qwen 4 as tier 1 (A7), tier 0 shares the CPU with its experts, and nothing had measured tier 0's two jobs since 0.1. | `evals/tier0.py` measures quarantine and titles on both tiers, idle and with tier 1 busy, and each job runs where it did better. *As built:* tier 0 did what two of three injections asked in every run and was three times slower; tier 1 obeyed none. Quarantine (`aegis-extractor`) moved to tier 1; titles stay on tier 0, which answered in about 1 s while tier 1 kept them waiting 26 ([write-up](validation/tier0-eval-2026-12-17-windows11-rtx4070/README.md)). | S |
 | G7 | **Per-value taint, step 2: a design doc.** `when_carrying` misses changes untrusted content causes without copying it. The fix in the literature is CaMeL's: a privileged planner writes a program from the user's request only, a quarantined model reads untrusted data without tools, and values carry their origin through an interpreter ([Debenedetti et al.](https://arxiv.org/abs/2503.18813)). Hierarchies (A2) are the first place Aegis has a planner, so the design comes now; the code can wait. | A design doc says what a planner program would look like over OpenCode and the guard, what it would cost on a local model, and which of `when_carrying`'s misses it closes. | M |
 
 #### Review before the pull request
