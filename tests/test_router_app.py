@@ -253,9 +253,16 @@ def test_a_chat_the_guard_moved_up_is_served_by_tier_2(router2):
 def test_only_aliases_that_follow_their_chat_ask_the_guard(router2):
     client, fakes = router2
     fakes.moved.add("ses_moved")
-    assert in_chat(client, "aegis-summary", "ses_moved").headers["x-aegis-tier"] == "tier1"
     assert in_chat(client, "aegis-fast", "ses_moved").headers["x-aegis-tier"] == "tier0"
     assert fakes.asked == []
+
+
+def test_a_moved_chat_is_summarized_on_tier_2(router2):
+    client, fakes = router2
+    fakes.moved.add("ses_moved")
+    assert in_chat(client, "aegis-summary", "ses_moved").headers["x-aegis-tier"] == "tier2"
+    assert fakes.requests[-1][1]["model"] == "tier2"
+    assert in_chat(client, "aegis-summary", "ses_other").headers["x-aegis-tier"] == "tier1"
 
 
 @pytest.mark.parametrize("chat_id", ["", "../admin/goals", "a b"])

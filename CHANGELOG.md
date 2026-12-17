@@ -18,8 +18,13 @@ All notable changes to this project are recorded here. The format follows
 
 - A builder working alone starts on tier 2, when a tier 2 is set up: with one agent, Qwen 4 finished
   all 30 tasks of the three long-horizon fixtures. A planner and the subagents it starts stay on tier 1
-  until a task moves up, and summaries, extraction and review stay where they were.
+  until a task moves up, and extraction and review stay where they were.
   `escalation.solo` in `config/policy.yaml` lists the roles; empty turns it off.
+
+- A chat on tier 2 is summarized on tier 2 (`aegis-summary` follows its chat). Summarized on tier 1,
+  a builder alone on tier 2 swapped models about every three minutes and read its files again after
+  each summary, and it finished 15 of 24 eval tasks. Summarized on tier 2, it swapped 6 times in the
+  same eval and finished all 24.
 
 - Long-horizon evals (A5): `evals/goals.py` runs goals that take several chats, three ways at the
   same wall time: the builder alone, the planner leading a hierarchy, and best-of-N attempts by the

@@ -127,10 +127,12 @@ def test_a_chat_the_guard_moved_goes_to_tier_2_on_an_alias_that_follows_it(confi
     assert route.tier.name == "tier2" and route.reason == "alias:aegis-reasoner+escalated:chat_failures"
     assert prepare_upstream_body(body("aegis-reasoner"), route)["model"] == "tier2"  # the preset llama-server loads
     assert select_route(config, body("aegis-reasoner"), {}, chat_tier="tier1").tier.name == "tier1"
+    summary = select_route(config, body("aegis-summary"), {}, chat_tier="tier2")  # its summaries go with it
+    assert summary.tier.name == "tier2" and not summary.alias.reasoning
     assert select_route(config, body("aegis-reasoner"), {}).tier.name == "tier1"
 
 
-@pytest.mark.parametrize("alias", ["aegis-summary", "aegis-fast", "aegis-reviewer", "aegis-web-extractor"])
+@pytest.mark.parametrize("alias", ["aegis-fast", "aegis-reviewer", "aegis-web-extractor"])
 def test_other_aliases_stay_where_they_are(config, alias):
     from aegis_router.routing import follows_chat
 
