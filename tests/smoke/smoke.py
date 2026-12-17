@@ -142,7 +142,7 @@ def check_router(base: str, live: bool, schema_runs: int) -> None:
             pass
     if schema_runs:
         elapsed = time.monotonic() - started
-        check(f"aegis-extractor (tier0) JSON valid {valid}/{schema_runs} ({elapsed:.0f}s)", valid == schema_runs)
+        check(f"aegis-extractor JSON valid {valid}/{schema_runs} ({elapsed:.0f}s)", valid == schema_runs)
     if live:
         print("    (live model: replies came from llama-server)")
 
