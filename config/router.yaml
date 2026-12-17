@@ -47,6 +47,10 @@ aliases:
     # OpenCode's chat summaries, which make room in a long chat. The chat is too long for tier 0, and
     # with thinking on, a summary took a minute.
     reasoning: off
+    # A chat on tier 2 is summarized there too. On tier 1, each summary swapped the models twice and the
+    # larger one read the chat again, about 30 to 40 seconds, and the agent then re-read the files the
+    # smaller model's summary had left out.
+    follows_chat: true
   aegis-fast:
     tier: tier0
     # OpenCode's small model: titles, summaries. With thinking on, a 4B model reasons out loud in

@@ -240,8 +240,8 @@ against the 9B's 50, and it thinks for longer, so it isn't the right model for e
   starts on tier 2: with one agent, Qwen 4 finished every task of all three long-horizon fixtures
   (30 of 30), sooner than the 9B moving up after three failed checks. A planner, and the subagents it
   starts, begin on tier 1: a Qwen 4 lead took 5 to 11 minutes to plan, and builders sharing its one
-  GPU slot finished fewer tasks than 9B builders did. Summaries, titles, extraction, web pages and
-  review stay on tier 1 or tier 0, where the 9B reads long prompts 2 to 7 times faster.
+  GPU slot finished fewer tasks than 9B builders did. Titles, extraction, web pages and review stay
+  on tier 1 or tier 0, where the 9B reads long prompts 2 to 7 times faster.
   `escalation.solo` in `config/policy.yaml` lists the roles that start on tier 2 when alone; an empty
   list starts every chat on tier 1. The guard learns a chat's role from its first tool call, so a
   chat's very first reply comes from tier 1.
@@ -274,8 +274,10 @@ against the 9B's 50, and it thinks for longer, so it isn't the right model for e
   no chat moves, and tier 1 runs as before.
 - **What decides it:** the router asks the guard which tier each request's chat is on, using
   OpenCode's `x-opencode-session` header and a token only the two share. If the guard doesn't
-  answer, the request goes to tier 1. Only `aegis-reasoner` follows its chat: chat summaries,
-  titles, extraction and review stay where they were.
+  answer, the request goes to tier 1. `aegis-reasoner` and `aegis-summary` follow their chat,
+  so a chat on tier 2 is summarized there too: on tier 1, each summary swapped the models twice, about
+  30 to 40 seconds, and the 9B's summaries left out what Qwen 4 had read, so it read the files again.
+  Titles, extraction and review stay where they were.
 
 ## 5. Start the stack
 
