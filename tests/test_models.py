@@ -30,6 +30,16 @@ def test_every_catalog_entry_is_pinned():
                 assert re.fullmatch(r"[0-9a-f]{64}", f["sha256"]) and isinstance(f["size"], int), (model_id, f)
             assert aegis.entry_size(entry) > 100_000_000, model_id
             continue
+        if "parts" in entry:  # a GGUF split in parts, at a pinned revision, in llama.cpp's naming
+            assert re.fullmatch(r"[0-9a-f]{40}", entry["revision"]), model_id
+            names = [f["path"].rsplit("/", 1)[-1] for f in entry["parts"]]
+            assert len(names) > 1 and all(aegis.SPLIT_PART.search(n) for n in names), model_id
+            assert len({aegis.SPLIT_PART.sub("", n) for n in names}) == 1, model_id  # one model's parts
+            for f in entry["parts"]:
+                assert re.fullmatch(r"([A-Za-z0-9._-]+/)?[A-Za-z0-9._-]+\.gguf", f["path"]), (model_id, f["path"])
+                assert re.fullmatch(r"[0-9a-f]{64}", f["sha256"]) and isinstance(f["size"], int), (model_id, f)
+            assert entry["license"], model_id
+            continue
         assert re.fullmatch(r"[0-9a-f]{64}", entry["sha256"]), model_id
         assert isinstance(entry["size"], int) and entry["size"] > 100_000_000, model_id
         assert entry["path"].endswith(".gguf") and "/" not in entry["path"], model_id
@@ -51,7 +61,7 @@ def test_every_profile_can_be_downloaded(name):
         assert profile["tiers"][tier]["download"] in catalog, (name, tier)
 
 
-@pytest.mark.parametrize("name", ["nvidia-12gb", "nvidia-8gb", "cpu-only"])
+@pytest.mark.parametrize("name", ["nvidia-12gb", "nvidia-12gb-9b", "nvidia-8gb", "cpu-only"])
 def test_measured_profiles_download_what_was_measured(name):
     profile = aegis.load_profile(name)
     plan = aegis.model_plan(profile, aegis.load_catalog(), {})
@@ -115,6 +125,17 @@ def test_suggest_profile(gpus, expected):
     assert profile == expected
     assert reason
     assert profile in aegis.list_profiles()
+
+
+@pytest.mark.parametrize(
+    "ram, expected",
+    [(31.9, "nvidia-12gb"), (64.0, "nvidia-12gb"), (15.9, "nvidia-12gb-9b"), (24.0, "nvidia-12gb-9b")],
+)
+def test_a_12gb_card_without_the_ram_for_qwen4_gets_the_9b(ram, expected):
+    profile, reason = aegis.suggest_profile([gpu("nvidia", 12.0)], ram)
+    assert profile == expected
+    assert (str(ram) in reason) == (expected == "nvidia-12gb-9b")
+    assert aegis.suggest_profile([gpu("nvidia", 8.0)], 8.0)[0] == "nvidia-8gb"  # only the 12 GB profile asks
 
 
 # -- downloads -------------------------------------------------------------------------------
@@ -492,3 +513,52 @@ def test_a_vllm_folder_with_a_bad_file_is_not_marked_finished(vllm_catalog, tmp_
     with pytest.raises(SystemExit):
         aegis.main(["models", "get", "--dir", str(tmp_path / "models"), "--only", "tier1", "--yes"])
     assert not aegis.model_ready(str(tmp_path / "models" / "tiny-st"), "vllm")
+
+
+# -- a GGUF in parts -------------------------------------------------------------------------
+
+
+@pytest.fixture
+def split_catalog(small_catalog, monkeypatch, hub):
+    """tier1 as a GGUF in two parts at a pinned revision, in a folder of the repository."""
+    revision = "c" * 40
+    parts = {"Big-Q4-00001-of-00002.gguf": b"first part " * 5000, "Big-Q4-00002-of-00002.gguf": b"second " * 4000}
+    entry = {
+        "name": "Big model",
+        "repo": "org/big-GGUF",
+        "revision": revision,
+        "license": "mit",
+        "parts": [
+            {"path": f"Q4/{p}", "size": len(d), "sha256": hashlib.sha256(d).hexdigest()} for p, d in parts.items()
+        ],
+    }
+    for path, data in parts.items():
+        FakeHub.files[f"/org/big-GGUF/resolve/{revision}/Q4/{path}"] = data
+    catalog = {**aegis.load_catalog(), "big-q4": entry}
+    profile = aegis.load_profile("cpu-only")
+    profile["tiers"]["tier1"]["download"] = "big-q4"
+    monkeypatch.setattr(aegis, "load_catalog", lambda: catalog)
+    monkeypatch.setattr(aegis, "load_profile", lambda name: profile)
+    return parts
+
+
+def test_get_puts_a_split_gguf_in_one_folder_and_points_at_its_first_part(split_catalog, tmp_path, monkeypatch):
+    for key in ("AEGIS_PROFILE", "AEGIS_TIER0_MODEL", "AEGIS_TIER1_MODEL"):
+        monkeypatch.delenv(key, raising=False)
+    models = tmp_path / "models"
+    assert aegis.main(["models", "get", "--dir", str(models), "--only", "tier1", "--yes"]) == 0
+    folder = models / "Big-Q4"
+    for name, data in split_catalog.items():
+        assert (folder / name).read_bytes() == data
+    first = folder / "Big-Q4-00001-of-00002.gguf"
+    assert aegis.read_env_file(tmp_path / ".env")["AEGIS_TIER1_MODEL"] == first.as_posix()
+    assert aegis.model_ready(str(first), "llama")
+    before = len(FakeHub.requests)
+    assert aegis.main(["models", "get", "--dir", str(models), "--only", "tier1", "--yes"]) == 0
+    assert len(FakeHub.requests) == before  # both parts there and checked
+    monkeypatch.setenv("AEGIS_TIER1_MODEL", first.as_posix())
+    (folder / "Big-Q4-00002-of-00002.gguf").write_bytes(b"tampered" * 3500)  # same size, other bytes
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        aegis.main(["models", "verify"])
+    assert "tier1: Big-Q4-00001-of-00002.gguf DOES NOT MATCH big-q4" in out.getvalue()
