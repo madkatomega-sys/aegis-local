@@ -26,6 +26,14 @@ python evals/goals.py run --fixtures rev,shop --arms one,hierarchy --runs 2 --mi
 rev and shop: [report](goals-rev-shop-report.md), commit `60879bf`. One agent finished all 24 tasks
 with no interventions. The hierarchy didn't beat it, so hierarchies stay opt-in.
 
+A hierarchy did better on the 9B on two of the three fixtures. The 9B's hierarchy finished rev 3 of 3
+and shop 4 of 4 (one run of 30 min each, [report](../goals-eval2-2026-12-13-windows11-rtx4070/report.md)),
+against Qwen 4's 4 of 6 and 5 of 8 here. On invoice it was the other way: Qwen 4's hierarchy finished
+10 of 10, the 9B's 7 of 10, or 9 of 10 with Qwen 4 as tier 2 (two runs of 25 min, in the plan's A7). The builders take turns on one GPU
+slot, so a slower model slows each of them, and a Qwen 4 lead took 5 to 11 minutes to plan. So
+`nvidia-12gb` is the profile for one agent, and `nvidia-12gb-9b`, with Qwen 4 as tier 2, the one for
+a planner leading subagents.
+
 For comparison, on the same fixtures and budgets: the 9B alone finished 6 of 10 on `invoice` and never
 `render`; the 9B with Qwen 4 as tier 2 (a builder alone starting there, summaries on tier 2) finished
 24 of 24, with shop's median at 23 min against 10 here.

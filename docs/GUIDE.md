@@ -44,8 +44,8 @@ Then pick the profile in `config/profiles/` that matches (`python aegis.py profi
 | Your GPU | Profile | Backend |
 |---|---|---|
 | NVIDIA with 8 GB | `nvidia-8gb` | CUDA |
-| NVIDIA with 12 GB (RTX 3060 12 GB, 4070, 5070) and 32 GB of RAM | `nvidia-12gb` | CUDA |
-| NVIDIA with 12 GB and less RAM | `nvidia-12gb-9b` | CUDA |
+| NVIDIA with 12 GB (RTX 3060 12 GB, 4070, 5070) and 32 GB of RAM, one agent at a time | `nvidia-12gb` | CUDA |
+| NVIDIA with 12 GB, for a planner leading subagents, or with less RAM | `nvidia-12gb-9b` | CUDA |
 | NVIDIA with 16 GB | `nvidia-16gb` | CUDA |
 | NVIDIA with 24 GB or more | `nvidia-24gb-plus` | CUDA |
 | AMD with 16 GB / 24 GB | `amd-16gb` / `amd-24gb` | HIP (ROCm) or Vulkan |
@@ -217,6 +217,14 @@ it finished all 24 tasks of the long-horizon fixtures, and as the reviewer every
 precision floor ([measured](validation/qwen4-tier1-2026-12-17-windows11-rtx4070/README.md)). It is
 slower: about 45 tokens a second against the 9B's 51, about 500 on prompts against 860 or more, and a
 review takes about 7 seconds against 3.6.
+
+**One agent or a hierarchy.** Qwen 4 is the better model for one agent working through a goal. For a
+planner leading subagents (a hierarchy), use `nvidia-12gb-9b`: there the planner and its builders run
+on the 9B, and a task that keeps failing its check moves to Qwen 4 as tier 2. The builders take turns
+on one GPU slot, so a slower model slows every one of them, and a Qwen 4 lead took 5 to 11 minutes to
+plan. On `rev` and `shop` the 9B's hierarchy finished 7 of 7 tasks (one run, 30 minutes); Qwen 4's
+finished 9 of 14 (two runs, 25 minutes). `invoice` went the other way: Qwen 4's hierarchy finished
+10 of 10, the 9B's 7 of 10, or 9 of 10 with Qwen 4 as tier 2. The runs differ in count and length, so take this as a lean, not a rule.
 
 The 9B on tier 1 fixed 14 of 15 eval runs, against 10 of 19 with a 4B on tier 1. If your GPU has
 less memory than the profile assumes, use a smaller quantization (for example `Q4_K_M`) before you

@@ -14,7 +14,8 @@ All notable changes to this project are recorded here. The format follows
   found every unmet criterion in the change-against-its-task eval, against the 9B's 6 of 9. It is slower
   (about 45 tokens a second, and a review in 7 s against 3.6), holds about 10 GB of RAM, and needs
   32 GB of RAM and llama.cpp b13150 or later. The 9B profile is now `nvidia-12gb-9b`, for 12 GB cards
-  with less RAM, with Qwen 4 as its optional tier 2
+  with less RAM and for a planner leading subagents, with Qwen 4 as its optional tier 2: its
+  hierarchies finished rev and shop 7 of 7, against Qwen 4's 9 of 14, though invoice went the other way
   ([measured](docs/validation/qwen4-tier1-2026-12-17-windows11-rtx4070/README.md)).
 - `models get` downloads a model that comes in several files (a split GGUF), into one folder, and
   points `.env` at the first. `doctor` checks a profile's `min_ram_gb` and `min_llama_build`, and says

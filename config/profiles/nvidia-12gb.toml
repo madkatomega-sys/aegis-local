@@ -10,6 +10,7 @@ vram_gb = 12
 description = "GeForce RTX 3060 12 GB, 4070, 5070, and similar, with 32 GB of RAM or more."
 placement = "Tier 1 split across GPU and RAM (a MoE, its experts partly in RAM), tier 0 in system RAM."
 # Qwen 4 keeps the experts of 22 of its 40 layers in RAM: with less than 32 GB, use nvidia-12gb-9b.
+# Best for one agent at a time; for a planner leading subagents, nvidia-12gb-9b (docs/GUIDE.md, section 4).
 min_ram_gb = 32
 # The first llama.cpp build that runs Qwen 4.
 min_llama_build = 13150
