@@ -88,6 +88,19 @@ size = 28514152256
 sha256 = "713dbde8f4ce3924544b280080f9b044cf0203c97eca3e46fc407db5db7977fc"
 license = "apache-2.0"
 
+# A GGUF in parts: `models get` puts them in one folder named after the model and points .env at the
+# first; llama-server loads the rest from beside it. Checked on Hugging Face on 2026-12-17: not gated.
+[models."qwen4-35b-a3b-ud-iq4_xs"]
+name = "Qwen4-35B-A3B UD-IQ4_XS"
+repo = "unsloth/Qwen4-35B-A3B-GGUF"
+revision = "3260a77d6f04ad2a5b227b1915b6a1d148140fad"
+license = "apache-2.0"
+measured = "docs/validation/qwen4-tier1-2026-12-17-windows11-rtx4070/README.md"
+parts = [
+  { path = "UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf", size = 20516282464, sha256 = "9ac1d6d207656af457571f7acd06896f0af1a71c40cd14ea1c99d2c1d2bd1832" },
+  { path = "UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00002-of-00002.gguf", size = 11520258240, sha256 = "419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4" },
+]
+
 [models."gemma-4-26b-a4b-iq4_xs"]
 name = "Gemma 4 26B-A4B IQ4_XS"
 repo = "unsloth/gemma-4-26B-A4B-it-GGUF"

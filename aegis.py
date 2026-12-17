@@ -208,6 +208,10 @@ def validate_profile(profile: dict[str, Any]) -> list[str]:
             problems.append(f"missing [{section}]")
     if problems:
         return problems
+    for key, kind in (("min_ram_gb", (int, float)), ("min_llama_build", int)):
+        value = profile["profile"].get(key)
+        if value is not None and (not isinstance(value, kind) or isinstance(value, bool) or value <= 0):
+            problems.append(f"profile.{key} must be a positive number")
     for key in ("windows", "linux"):
         backend = profile["backend"].get(key)
         if backend not in BACKENDS:
@@ -281,10 +285,36 @@ def model_ready(model: str, backend: str) -> bool:
 
 
 def entry_files(entry: dict[str, Any]) -> list[dict[str, Any]]:
-    """A catalog entry's files: one GGUF, or a folder of files (safetensors, config, tokenizer) for vLLM."""
+    """A catalog entry's files: one GGUF, a GGUF split into parts, or a folder of files (safetensors, config,
+    tokenizer) for vLLM."""
     if "files" in entry:
         return [{**f, "repo": entry["repo"], "revision": entry["revision"]} for f in entry["files"]]
+    if "parts" in entry:
+        return [{**f, "repo": entry["repo"], "revision": entry["revision"]} for f in entry["parts"]]
     return [entry]
+
+
+SPLIT_PART = re.compile(r"-\d{5}-of-\d{5}\.gguf$")  # llama.cpp's names for the parts of a split GGUF
+
+
+def entry_target(entry: dict[str, Any], model_id: str, dest_dir: Path) -> Path:
+    """What `models get` points .env at: a GGUF file; the first part of a split GGUF, in a folder named
+    after the model (llama-server finds the other parts beside it); or a vLLM model's folder."""
+    if "files" in entry:
+        return dest_dir / model_id
+    if "parts" in entry:
+        first = Path(entry["parts"][0]["path"]).name
+        return dest_dir / SPLIT_PART.sub("", first) / first
+    return dest_dir / entry["path"]
+
+
+def file_dest(entry: dict[str, Any], target: Path, file: dict[str, Any]) -> Path:
+    """Where one of an entry's files goes, given its target."""
+    if "files" in entry:
+        return target / file["path"]
+    if "parts" in entry:
+        return target.parent / Path(file["path"]).name
+    return target
 
 
 def entry_size(entry: dict[str, Any]) -> int:
@@ -413,8 +443,14 @@ def system_ram_gb() -> float:
     return 0.0
 
 
-def suggest_profile(gpus: list[dict[str, Any]]) -> tuple[str, str]:
-    """The profile for the strongest supported GPU, and why. Memory thresholds sit between profile sizes."""
+def enough_ram(ram_gb: float, needed_gb: float) -> bool:
+    """Whether a machine has the RAM a profile asks for. A 32 GB machine reports a little less than 32."""
+    return ram_gb + 1 >= needed_gb
+
+
+def suggest_profile(gpus: list[dict[str, Any]], ram_gb: float | None = None) -> tuple[str, str]:
+    """The profile for the strongest supported GPU, and why. Memory thresholds sit between profile sizes.
+    With `ram_gb`, a 12 GB NVIDIA card gets the 9B profile when there isn't the RAM for Qwen 4's experts."""
     ranked = sorted(gpus, key=lambda g: g["memory_gb"] or 0, reverse=True)
     for gpu in ranked:
         memory, vendor, name = gpu["memory_gb"], gpu["vendor"], gpu["name"]
@@ -425,6 +461,9 @@ def suggest_profile(gpus: list[dict[str, Any]]) -> tuple[str, str]:
                 if memory < limit:
                     if profile is None:
                         return "cpu-only", f"{name} has {memory} GB, less than the smallest GPU profile"
+                    needed = load_profile(profile)["profile"].get("min_ram_gb") if ram_gb is not None else None
+                    if profile == "nvidia-12gb" and needed and not enough_ram(ram_gb or 0.0, needed):
+                        return "nvidia-12gb-9b", f"{name}, {memory} GB, with {ram_gb} GB of RAM (Qwen 4 needs {needed})"
                     return profile, f"{name}, {memory} GB"
             return "nvidia-24gb-plus", f"{name}, {memory} GB"
         if vendor == "amd":
@@ -579,9 +618,13 @@ def cmd_models(args: argparse.Namespace) -> int:
         print(f"{'id':26} {'size':>9}  {'license':11} measured  repository / file")
         for model_id, entry in catalog.items():
             mark = "yes" if entry.get("measured") else "-"
-            where = f"{entry['repo']} ({len(entry['files'])} files, vLLM)" if "files" in entry else entry["path"]
-            print(f"{model_id:26} {entry_size(entry) / 1e9:6.2f} GB  {entry['license']:11} {mark:9} "
-                  f"{where if 'files' in entry else entry['repo'] + '/' + where}")  # fmt: skip
+            if "files" in entry:
+                where = f"{entry['repo']} ({len(entry['files'])} files, vLLM)"
+            elif "parts" in entry:
+                where = f"{entry['repo']}/{entry['parts'][0]['path']} ({len(entry['parts'])} parts)"
+            else:
+                where = f"{entry['repo']}/{entry['path']}"
+            print(f"{model_id:26} {entry_size(entry) / 1e9:6.2f} GB  {entry['license']:11} {mark:9} {where}")
         return 0
 
     if args.action == "auditor":
@@ -589,8 +632,9 @@ def cmd_models(args: argparse.Namespace) -> int:
 
     cfg = settings()
     if args.action == "verify":
-        # A GGUF is known by its file name; a vLLM model by its folder, which `models get` names after its id.
-        by_file = {entry.get("path", model_id): (model_id, entry) for model_id, entry in catalog.items()}
+        # A GGUF is known by its file name (a split one by its first part's); a vLLM model by its folder,
+        # which `models get` names after its id.
+        by_file = {entry_target(entry, model_id, Path()).name: (model_id, entry) for model_id, entry in catalog.items()}
         bad = 0
         for tier in TIERS:
             configured = cfg.get(f"AEGIS_{tier.upper()}_MODEL", "")
@@ -603,7 +647,7 @@ def cmd_models(args: argparse.Namespace) -> int:
             if known is None:
                 print(f"{tier}: {path.name} isn't in config/models.toml, so there is no hash to check it against")
                 continue
-            files = [(path / f["path"] if path.is_dir() else path, f) for f in entry_files(known[1])]
+            files = [(file_dest(known[1], path, f), f) for f in entry_files(known[1])]
             ok = all(
                 where.is_file() and where.stat().st_size == f["size"] and sha256_of(where) == f["sha256"]
                 for where, f in files
@@ -627,7 +671,7 @@ def cmd_models(args: argparse.Namespace) -> int:
         return 1 if bad else 0
 
     gpus, ram = detect_gpus(), system_ram_gb()
-    suggested, reason = suggest_profile(gpus)
+    suggested, reason = suggest_profile(gpus, ram)
     if args.action == "suggest":
         for gpu in gpus or [{"name": "none found", "memory_gb": None}]:
             memory = f"{gpu['memory_gb']} GB" if gpu.get("memory_gb") is not None else "memory unknown"
@@ -657,11 +701,10 @@ def cmd_models(args: argparse.Namespace) -> int:
     print(f"profile {name}; files go to {dest_dir}")
     for tier, model_id in plan.items():
         entry = catalog[model_id]
-        # A GGUF is one file; a vLLM model is a folder named after its id.
-        target = dest_dir / model_id if "files" in entry else dest_dir / entry["path"]
+        target = entry_target(entry, model_id, dest_dir)
         files = []
         for f in entry_files(entry):
-            where = target / f["path"] if "files" in entry else target
+            where = file_dest(entry, target, f)
             files.append((f, where, where.is_file() and where.stat().st_size == f["size"]))
         missing = sum(f["size"] for f, _, present in files if not present)
         note = f"{missing / 1e9:.2f} GB to download" if missing else "already there (will be checked)"
@@ -809,6 +852,17 @@ def llama_binary(cfg: dict[str, str]) -> str | None:
     if explicit:
         return explicit if Path(explicit).is_file() else None
     return shutil.which("llama-server")
+
+
+def llama_build(binary: str) -> int | None:
+    """The build number `llama-server --version` prints: "version: 13150 (abc)", or "(build 13333, ...)"."""
+    try:
+        out = subprocess.run([binary, "--version"], capture_output=True, text=True, timeout=60, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    text = out.stdout + out.stderr
+    found = re.search(r"\(build (\d+)", text) or re.search(r"version:\s*(\d+)\b", text)
+    return int(found.group(1)) if found else None
 
 
 def sees_no_gpu(binary: str) -> bool:
@@ -1017,8 +1071,25 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     failures += bool(problems)
     if binary and not problems and profile["backend"][os_key()] != "cpu" and sees_no_gpu(binary):
         say("warn", "llama-server lists no GPU, so it would run on the CPU; a CUDA build also needs its runtime files")
+    needed_build = profile.get("profile", {}).get("min_llama_build")
+    if binary and needed_build:
+        build = llama_build(binary)
+        if build is None:
+            say("warn", f"llama-server: couldn't read its build number; {name} needs build {needed_build} or later")
+        else:
+            ok = build >= needed_build
+            say("ok" if ok else "FAIL", f"llama-server build {build} ({name} needs {needed_build} or later)")
+            failures += not ok
+    needed_ram = profile.get("profile", {}).get("min_ram_gb")
+    if needed_ram:
+        ram = system_ram_gb()
+        ok = enough_ram(ram, needed_ram)
+        hint = "" if ok else "; `python aegis.py models suggest` picks a profile for this machine"
+        say("ok" if ok else "FAIL", f"RAM: {ram} GB ({name} needs {needed_ram}){hint}")
+        failures += not ok
 
     if not problems:
+        catalog = load_catalog()
         host = None  # where `up` would bind llama-server: the bridge address on Linux with Docker Engine
         for tier in TIERS:
             backend = tier_backend(profile["tiers"][tier])
@@ -1029,6 +1100,10 @@ def cmd_doctor(args: argparse.Namespace) -> int:
                 "ok" if exists else "FAIL", f"{tier} model ({'vLLM' if backend == 'vllm' else 'llama-server'}): {label}"
             )
             failures += not exists
+            named = profile["tiers"][tier].get("download")
+            entry = catalog.get(named) if named else None
+            if exists and entry and Path(model).name != entry_target(entry, named, Path()).name:
+                say("info", f"{tier}: the profile names {entry['name']}; `python aegis.py models get` fetches it")
             if backend == "vllm":
                 gpu = runtime is not None and docker_has_nvidia(runtime)
                 say(

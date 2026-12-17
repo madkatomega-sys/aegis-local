@@ -8,11 +8,26 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- The 12 GB profile's tier 1 is Qwen4-35B-A3B (UD-IQ4_XS, the experts of 22 of its 40 layers in RAM),
+  in place of Qwen3.5-9B. With one agent it finished all 24 tasks of the long-horizon fixtures; as the
+  reviewer every rule cleared the precision floor (duplicated-logic 89%, from the 9B's 40%); and it
+  found every unmet criterion in the change-against-its-task eval, against the 9B's 6 of 9. It is slower
+  (about 45 tokens a second, and a review in 7 s against 3.6), holds about 10 GB of RAM, and needs
+  32 GB of RAM and llama.cpp b13150 or later. The 9B profile is now `nvidia-12gb-9b`, for 12 GB cards
+  with less RAM and for a planner leading subagents, with Qwen 4 as its optional tier 2: its
+  hierarchies finished rev and shop 7 of 7, against Qwen 4's 9 of 14, though invoice went the other way
+  ([measured](docs/validation/qwen4-tier1-2026-12-17-windows11-rtx4070/README.md)).
+- `models get` downloads a model that comes in several files (a split GGUF), into one folder, and
+  points `.env` at the first. `doctor` checks a profile's `min_ram_gb` and `min_llama_build`, and says
+  when `.env` points a tier at another model than the profile names. `models suggest` picks
+  `nvidia-12gb-9b` on a 12 GB card with less than 32 GB of RAM.
+- The reviewer's duplicated-logic rule is on by default again, at 89% precision on Qwen 4.
+
 - Tier 2: a larger model for the work tier 1 keeps failing. Once a goal's task has failed its check 3
   times, the guard moves the task to tier 2, and the router sends the requests of the chat doing it
   there for the rest of the chat. In a hierarchy, that is the subagent with the task's brief and any
   briefed on it later; the lead stays on tier 1. A chat also moves up once 4 of its last 8 calls fail. Tier 2 shares tier 1's GPU: one llama-server holds one model at a time
-  and swaps them. The 12 GB profile names Qwen4-35B-A3B, which got all of the `invoice` eval right on
+  and swaps them. `nvidia-12gb-9b` names Qwen4-35B-A3B, which got all of the `invoice` eval right on
   its own, `render` included, where the 9B never had. It is off until `AEGIS_TIER2_MODEL` is set
   ([guide](docs/GUIDE.md#when-the-model-keeps-failing-tier-2-optional)).
 

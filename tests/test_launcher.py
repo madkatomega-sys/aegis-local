@@ -979,18 +979,86 @@ def test_doctor_checks_the_tier_ports_where_up_binds_them(monkeypatch, capsys, b
     assert ("127.0.0.1", 4000) in asked and ("127.0.0.1", 4100) in asked
 
 
+@pytest.fixture
+def doctor_12gb(monkeypatch):
+    """doctor on the 12 GB profile with everything but RAM and the llama.cpp build faked as fine."""
+    monkeypatch.setattr(aegis, "settings", lambda: {"AEGIS_PROFILE": "nvidia-12gb"})
+    monkeypatch.setattr(aegis, "detect_runtime", lambda cfg: "docker")
+    monkeypatch.setattr(aegis, "llama_binary", lambda cfg: "llama-server")
+    monkeypatch.setattr(aegis, "sees_no_gpu", lambda binary: False)
+    monkeypatch.setattr(aegis, "model_path", lambda cfg, profile, tier: f"{tier}.gguf")
+    monkeypatch.setattr(aegis, "model_ready", lambda model, backend: True)
+    monkeypatch.setattr(aegis, "llama_bind_host", lambda cfg, runtime: "127.0.0.1")
+    monkeypatch.setattr(aegis, "port_in_use", lambda host, port: False)
+    monkeypatch.setattr(aegis, "TOKENS", aegis.ROOT / "no-such-tokens.env")
+
+
+@pytest.mark.parametrize(
+    "ram, build, code, line",
+    [
+        (31.9, 13333, 0, "[ ok ] RAM: 31.9 GB (nvidia-12gb needs 32)"),
+        (15.9, 13333, 1, "[FAIL] RAM: 15.9 GB (nvidia-12gb needs 32); `python aegis.py models suggest`"),
+        (31.9, 12361, 1, "[FAIL] llama-server build 12361 (nvidia-12gb needs 13150 or later)"),
+        (31.9, None, 0, "[warn] llama-server: couldn't read its build number"),
+    ],
+)
+def test_doctor_checks_the_ram_and_llama_build_qwen4_needs(doctor_12gb, monkeypatch, capsys, ram, build, code, line):
+    monkeypatch.setattr(aegis, "system_ram_gb", lambda: ram)
+    monkeypatch.setattr(aegis, "llama_build", lambda binary: build)
+    assert aegis.main(["doctor"]) == code
+    assert line in capsys.readouterr().out
+
+
+def test_doctor_says_when_env_points_at_another_model_than_the_profile(doctor_12gb, monkeypatch, capsys):
+    monkeypatch.setattr(aegis, "system_ram_gb", lambda: 32.0)
+    monkeypatch.setattr(aegis, "llama_build", lambda binary: 13333)
+    first = "Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf"
+    models = {"tier0": "models/Qwen3-4B-Q4_K_M.gguf", "tier1": "models/Qwen3.5-9B-Q6_K.gguf"}
+    monkeypatch.setattr(aegis, "model_path", lambda cfg, profile, tier: models[tier])
+    assert aegis.main(["doctor"]) == 0
+    out = capsys.readouterr().out
+    assert "tier1: the profile names Qwen4-35B-A3B UD-IQ4_XS" in out and "tier0: the profile names" not in out
+    models["tier1"] = f"models/Qwen4-35B-A3B-UD-IQ4_XS/{first}"
+    aegis.main(["doctor"])
+    assert "the profile names" not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "out, build",
+    [
+        ("version: 1.1.1-dev (build 13333, commit fdbe49388)\nbuilt with Clang", 13333),
+        ("version: 13150 (a1b2c3d)\nbuilt with MSVC", 13150),
+        ("something else", None),
+    ],
+)
+def test_llama_build_reads_both_version_formats(monkeypatch, out, build):
+    result = subprocess.CompletedProcess([], 0, stdout="", stderr=out)
+    monkeypatch.setattr(aegis.subprocess, "run", lambda *a, **k: result)
+    assert aegis.llama_build("llama-server") == build
+
+
+def test_profile_minimums_must_be_positive_numbers():
+    profile = aegis.load_profile("nvidia-12gb")
+    assert aegis.validate_profile(profile) == []
+    profile["profile"]["min_ram_gb"] = "32"
+    profile["profile"]["min_llama_build"] = 0
+    problems = aegis.validate_profile(profile)
+    assert "profile.min_ram_gb must be a positive number" in problems
+    assert "profile.min_llama_build must be a positive number" in problems
+
+
 # -- tier 2: a larger model in tier 1's llama-server --------------------------------------------------
 
 
 @pytest.fixture
 def tier2_up(fake_up, monkeypatch, tmp_path):
-    """`up` on the 12 GB profile with both tiers' llama-servers faked and a tier 2 model file."""
+    """`up` on the 12 GB profile with the 9B with both tiers' llama-servers faked and a tier 2 model file."""
     started, shared = [], []
     files = {}
     for tier in ("tier0", "tier1", "tier2"):
         files[tier] = tmp_path / f"{tier}.gguf"
         files[tier].write_bytes(b"gguf")
-    cfg = {"AEGIS_PROFILE": "nvidia-12gb", **{f"AEGIS_{t.upper()}_MODEL": str(p) for t, p in files.items()}}
+    cfg = {"AEGIS_PROFILE": "nvidia-12gb-9b", **{f"AEGIS_{t.upper()}_MODEL": str(p) for t, p in files.items()}}
     monkeypatch.setattr(aegis, "settings", lambda: cfg)
     monkeypatch.setattr(aegis, "RUN", tmp_path / ".aegis" / "run")
     monkeypatch.setattr(aegis, "llama_binary", lambda cfg: "llama-server")
@@ -1038,7 +1106,7 @@ def test_a_missing_tier_2_file_stops_up(tier2_up, fake_up, tmp_path):
 
 def test_a_tier_2_needs_tier_1_on_llama_server():
     profile = aegis.load_profile("nvidia-12gb-vllm")
-    profile["tiers"]["tier2"] = dict(aegis.load_profile("nvidia-12gb")["tiers"]["tier2"])
+    profile["tiers"]["tier2"] = dict(aegis.load_profile("nvidia-12gb-9b")["tiers"]["tier2"])
     assert any("tier 1 must run on llama-server" in p for p in aegis.validate_profile(profile))
     del profile["tiers"]["tier2"]["ctx"]
     assert any("tiers.tier2.ctx" in p for p in aegis.validate_profile(profile))

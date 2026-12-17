@@ -44,7 +44,8 @@ Then pick the profile in `config/profiles/` that matches (`python aegis.py profi
 | Your GPU | Profile | Backend |
 |---|---|---|
 | NVIDIA with 8 GB | `nvidia-8gb` | CUDA |
-| NVIDIA with 12 GB (RTX 3060 12 GB, 4070, 5070) | `nvidia-12gb` | CUDA |
+| NVIDIA with 12 GB (RTX 3060 12 GB, 4070, 5070) and 32 GB of RAM, one agent at a time | `nvidia-12gb` | CUDA |
+| NVIDIA with 12 GB, for a planner leading subagents, or with less RAM | `nvidia-12gb-9b` | CUDA |
 | NVIDIA with 16 GB | `nvidia-16gb` | CUDA |
 | NVIDIA with 24 GB or more | `nvidia-24gb-plus` | CUDA |
 | AMD with 16 GB / 24 GB | `amd-16gb` / `amd-24gb` | HIP (ROCm) or Vulkan |
@@ -52,11 +53,12 @@ Then pick the profile in `config/profiles/` that matches (`python aegis.py profi
 | Intel Arc 12 GB / 16 GB | `intel-arc-12gb` / `intel-arc-16gb` | SYCL or Vulkan |
 | No usable GPU | `cpu-only` | CPU |
 
-Three profiles have measured results so far, all on one RTX 4070 machine:
+Four profiles have measured results so far, all on one RTX 4070 machine:
 
 | Profile | Fixed in the eval suite | Tier 1 speed | Evidence |
 |---|---|---|---|
-| `nvidia-12gb` | 14/15 | about 51 tokens/s | [12 GB](validation/12gb-tier1-2026-11-17-windows11-rtx4070/README.md) |
+| `nvidia-12gb` | not run yet; 24 of 24 long-horizon tasks with one agent | about 45 tokens/s | [Qwen 4](validation/qwen4-tier1-2026-12-17-windows11-rtx4070/README.md) |
+| `nvidia-12gb-9b` | 14/15 | about 51 tokens/s | [12 GB](validation/12gb-tier1-2026-11-17-windows11-rtx4070/README.md) |
 | `nvidia-8gb` | 17/18 | about 49 tokens/s; the tiers take about 6.1 GB of GPU memory | [8 GB and CPU](validation/8gb-and-cpu-2026-11-27-windows11-rtx4070/README.md) |
 | `cpu-only` | 12/12, about four times slower per run | about 4 tokens/s | [8 GB and CPU](validation/8gb-and-cpu-2026-11-27-windows11-rtx4070/README.md) |
 
@@ -78,7 +80,8 @@ nobody has reported numbers yet. All stay `tested = false` until a second person
 the build for your profile's backend: CUDA (also the matching `cudart` archive), HIP/ROCm, SYCL,
 Vulkan, or CPU. Unpack it anywhere. On Windows, put the CUDA runtime's files beside `llama-server`;
 on Linux, put their folder on `LD_LIBRARY_PATH`. Without them llama-server runs on the CPU;
-`python aegis.py doctor` warns when it lists no GPU. Aegis was validated with build b12361.
+`python aegis.py doctor` warns when it lists no GPU. Aegis was validated with build b12361; the 12 GB
+profile's Qwen 4 needs b13150 or later, which `doctor` checks.
 
 **OpenCode.** Use **2.4.4**. That is the version the Aegis config, plugins and launcher were
 checked with. Aegis no longer supports OpenCode 1.x, and the launcher refuses it. 2.x isn't on npm
@@ -196,12 +199,32 @@ For each tier:
    AEGIS_TIER1_MODEL=C:\models\Qwen3.5-9B-Q6_K.gguf
    ```
 
-**What the 12 GB profile was measured with**, on an RTX 4070:
+**What the 12 GB profiles were measured with**, on an RTX 4070:
 
-| Tier | File | From | SHA-256 | License |
+| Profile, tier | File | From | SHA-256 | License |
 |---|---|---|---|---|
-| 1 | `Qwen3.5-9B-Q6_K.gguf` (7.36 GB) | `lmstudio-community/Qwen3.5-9B-GGUF` | `b2ccc477f0a2449de299bef560b63e498cae94a2f3a3bae13df01168d77773e6` | Apache-2.0 |
-| 0 | `Qwen3-4B-Q4_K_M.gguf` (2.50 GB) | `Qwen/Qwen3-4B-GGUF` | `7485fe6f11af29433bc51cab58009521f205840f5b4ae3a32fa7f92e8534fdf5` | Apache-2.0 |
+| `nvidia-12gb`, 1 | `Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf` (20.5 GB) and `-00002-of-00002.gguf` (11.5 GB), in one folder | `unsloth/Qwen4-35B-A3B-GGUF`, folder `UD-IQ4_XS` | `9ac1d6d207656af457571f7acd06896f0af1a71c40cd14ea1c99d2c1d2bd1832` and `419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4` | Apache-2.0 |
+| `nvidia-12gb-9b`, 1 | `Qwen3.5-9B-Q6_K.gguf` (7.36 GB) | `lmstudio-community/Qwen3.5-9B-GGUF` | `b2ccc477f0a2449de299bef560b63e498cae94a2f3a3bae13df01168d77773e6` | Apache-2.0 |
+| both, 0 | `Qwen3-4B-Q4_K_M.gguf` (2.50 GB) | `Qwen/Qwen3-4B-GGUF` | `7485fe6f11af29433bc51cab58009521f205840f5b4ae3a32fa7f92e8534fdf5` | Apache-2.0 |
+
+Qwen 4 comes in two files: put both in one folder and point `AEGIS_TIER1_MODEL` at the first;
+llama-server loads the second from beside it. `models get` does this for you.
+
+Qwen 4 is a mixture of experts: 35B parameters, of which 3.8B work on each token. The profile keeps
+the experts of 22 of its 40 layers in system RAM, about 10 GB, so it needs 32 GB of RAM; with less,
+use `nvidia-12gb-9b` (`models suggest` picks it, and `doctor` says so). Against the 9B, with one agent
+it finished all 24 tasks of the long-horizon fixtures, and as the reviewer every rule cleared the
+precision floor ([measured](validation/qwen4-tier1-2026-12-17-windows11-rtx4070/README.md)). It is
+slower: about 45 tokens a second against the 9B's 51, about 500 on prompts against 860 or more, and a
+review takes about 7 seconds against 3.6.
+
+**One agent or a hierarchy.** Qwen 4 is the better model for one agent working through a goal. For a
+planner leading subagents (a hierarchy), use `nvidia-12gb-9b`: there the planner and its builders run
+on the 9B, and a task that keeps failing its check moves to Qwen 4 as tier 2. The builders take turns
+on one GPU slot, so a slower model slows every one of them, and a Qwen 4 lead took 5 to 11 minutes to
+plan. On `rev` and `shop` the 9B's hierarchy finished 7 of 7 tasks (one run, 30 minutes); Qwen 4's
+finished 9 of 14 (two runs, 25 minutes). `invoice` went the other way: Qwen 4's hierarchy finished
+10 of 10, the 9B's 7 of 10, or 9 of 10 with Qwen 4 as tier 2. The runs differ in count and length, so take this as a lean, not a rule.
 
 The 9B on tier 1 fixed 14 of 15 eval runs, against 10 of 19 with a 4B on tier 1. If your GPU has
 less memory than the profile assumes, use a smaller quantization (for example `Q4_K_M`) before you
@@ -231,8 +254,8 @@ of a large image and a slower start.
 
 ### When the model keeps failing: tier 2 (optional)
 
-A profile can name a larger model as tier 2, for the chats where tier 1 fails too often. The 12 GB
-profile names Qwen4-35B-A3B. In one trial on an RTX 4070, it got all five parts of the `invoice` eval
+A profile can name a larger model as tier 2, for the chats where tier 1 fails too often.
+`nvidia-12gb-9b` names Qwen4-35B-A3B, the model `nvidia-12gb` now runs as tier 1. In one trial on an RTX 4070, it got all five parts of the `invoice` eval
 right on its own, `render` included, which the 9B never did. But it runs at about 40 tokens a second
 against the 9B's 50, and it thinks for longer, so it isn't the right model for every step.
 
@@ -254,9 +277,9 @@ against the 9B's 50, and it thinks for longer, so it isn't the right model for e
   subagent briefed on it later. `goal__read` shows the task with `"tier": "tier2"`. The lead stays on
   tier 1: the task that failed moves, and a lead on tier 2 between builders on tier 1 would swap the
   models at every turn.
-- **Or Qwen 4 as tier 1:** with 32 GB of RAM, a profile whose tier 1 is Qwen 4 did as well or better
-  in a first comparison (below), at the cost of about 10 GB of RAM held throughout. Tier 2 keeps that
-  RAM free until a task needs it.
+- **Or Qwen 4 as tier 1,** which is what `nvidia-12gb` does now: with 32 GB of RAM it did as well or
+  better (below, and on all three fixtures), at the cost of about 10 GB of RAM held throughout. Tier 2
+  keeps that RAM free until a task needs it, and the 9B reviews about twice as fast.
 
   | `invoice`, 2 runs of 25 min, RTX 4070 | One agent | Hierarchy |
   |---|---|---|

@@ -109,7 +109,7 @@ requirements.
 | Profile | Hardware |
 |---|---|
 | `cpu-only` | No GPU (testing, CI) |
-| `nvidia-8gb`, `nvidia-12gb`, `nvidia-16gb`, `nvidia-24gb-plus` | GeForce RTX 30/40/50 series |
+| `nvidia-8gb`, `nvidia-12gb`, `nvidia-12gb-9b`, `nvidia-16gb`, `nvidia-24gb-plus` | GeForce RTX 30/40/50 series (`nvidia-12gb` needs 32 GB of RAM) |
 | `amd-16gb`, `amd-24gb`, `amd-unified-128gb` | Radeon RX 7000/9000, Ryzen AI Max |
 | `intel-arc-12gb`, `intel-arc-16gb` | Arc B580, A770 |
 
