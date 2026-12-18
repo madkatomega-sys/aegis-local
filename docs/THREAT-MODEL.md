@@ -143,7 +143,9 @@ triggers. (The sandbox limits the damage such weights could do, but detecting th
   5. text that left the chat and came back: untrusted text written to a file and read in a new
      chat reads as trusted.
   So it suits changes the user often asks for in tainted chats and can undo cheaply (workspace
-  edits, under git); not deleting, pushing or anything outbound. It can't be the default.
+  edits, under git); not deleting, pushing or anything outbound. It can't be the default. Planner
+  programs ([design only](design/planner-programs.md)) would close the first four for calls a program
+  makes.
 - **vLLM runs code it compiles.** Triton and torch compile GPU kernels when vLLM starts and load
   them, so the vLLM container has one writable folder where files can be executed (`/cache`, in
   memory); `/tmp` stays `noexec`. What vLLM compiles comes from its own image, not from requests, and

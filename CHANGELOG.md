@@ -8,6 +8,13 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- A design for planner programs, per-value taint's second step (G7, [design](docs/design/planner-programs.md)).
+  A planner chat would write one program from the user's request, before reading anything untrusted. The
+  guard would run it, follow every value back to its sources, and hold a change only when it depends on
+  untrusted content. That covers four of `when_carrying`'s five misses for calls inside a program. A
+  probe found that Qwen 4 with thinking off writes such a program in a median of 7.8 s, valid for 18 of
+  18 requests within three tries. With thinking on, two of six plans ran out of tokens
+  ([probe](docs/validation/planner-probe-2026-12-17-windows11-rtx4070/README.md)). Nothing is built yet.
 - The circuit breaker's near-miss rule also judges similarity by meaning (G4). When three calls to one tool
   fail in a row and difflib doesn't find their arguments similar, the guard asks the writing auditor's
   embedding model, through a `chain_similarity` tool the policy hides from models. At 0.93

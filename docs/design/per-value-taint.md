@@ -144,7 +144,8 @@ not deleting, not pushing, not anything outbound.
 
 ## Not in this step
 
-- Tracking values through the model's reasoning. Not possible without a planner.
+- Tracking values through the model's reasoning. Not possible without a planner; step 2 designs one
+  ([planner-programs.md](planner-programs.md)).
 - Making `when_carrying` the default. That needs evidence the misses above don't matter in
   practice, and miss 1 will always matter.
 - Per-value rules for outbound tools.
