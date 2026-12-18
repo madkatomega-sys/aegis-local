@@ -223,11 +223,11 @@ Finish A5 and A6, the G items, and R5 if G5 is settled. Three of these matter fo
 |---|---|---|---|
 | A1m | **Module skeleton and event socket.** A process with its own loop, a typed event stream to the kernel, and MCP tools for intents only: mission legs, waypoints, game objectives. | The guard sees each intent as a tool call, and the ledger records it. No tick passes through the guard. The conformance suite (K6) passes | M |
 | A2m | **A deterministic envelope.** For the drone: geofence, altitude, speed, and return on low battery, checked by the module before each setpoint, with PX4's own failsafe parameters set to the same or tighter values. For games: allowed keys, window focus checked, and a kill switch. | Tests drive setpoints outside the envelope and none reach PX4. A test turns the module's check off, and PX4's failsafe still holds the vehicle | M |
-| A3m | **PX4 SITL and Gazebo in containers.** Scripted missions with wind and obstacles, run headless. | Five fixture missions run from `aegis.py module load sensorimotor` with no manual step; their logs go to the trace | M–L |
-| A4m | **One offline game in a VM.** A single-player open-source game. Screen capture at 5–10 Hz goes into the module's ring buffer. | A fixture save with a "dark" scene (static frames) trips K5's watchdog within its time to live and forces a re-plan | M |
+| A3m | **PX4 SITL and Gazebo in containers.** Scripted missions with wind and obstacles, run headless in CI; observed runs show Gazebo's window. | Five fixture missions run from `aegis.py module load sensorimotor` with no manual step; their logs go to the trace | M–L |
+| A4m | **One offline game in a VM.** A single-player open-source game, in its own window. Capture of that window at 5–10 Hz goes into the module's ring buffer. | A fixture save with a "dark" scene (static frames) trips K5's watchdog within its time to live and forces a re-plan | M |
 | A5m | **The latent predictor, as a study.** A LeWorldModel-sized JEPA trained on SITL rollouts, used for short-horizon MPC, compared with a baseline (straight-line planning with the envelope). Three arms, collapse checks on every run, and latent surprise logged; see the notes below. | A written result: planning latency, mission success and envelope trips for each arm, over at least five seeds, with each run's collapse check. A JEPA arm is kept only if it beats the baseline (D6) | L |
-| A6m | **A game suite, one genre at a time (D7).** Six genres, two candidate games each, all open source, offline and single-player, in A4m's VM with networking off. Games are official downloads, used unchanged and never redistributed; Aegis uses only the interfaces each one ships. Each game is its own challenge, with a card in [design/game-suite.md](design/game-suite.md). The list is below. | The first game of each genre runs from one command in the VM. Its seeds replay exactly, or, for a game without replay, the spread over 20 runs is measured. The random and scripted arms are scored on five seeds each | L |
-| A7m | **Testing cycles and reports.** Every approach runs as an arm on the same games, seeds, time budget and envelope, against hypotheses H0 to H4 below. Each cycle's plan (suite, seeds, arms) is committed before it runs, and each ends at a gate. | Cycles 0 and 1 have run on every game in the suite, with a report in `docs/results/`: the scorecard, raw per-episode CSV, replays of the best and worst episodes, and a verdict on H0, H2 and H4. Null and negative results are published the same way | M |
+| A6m | **A game suite, one genre at a time (D7).** Six genres, two candidate games each, all open source, offline and single-player, in A4m's VM with networking off. Games are official downloads, used unchanged and never redistributed; Aegis uses only the interfaces each one ships. Every scored run plays in the game's own window, watched live, and leaves its video, its trace with the model's full reasoning, and a manifest of its scaffolding config. Each game is its own challenge, with a card in [design/game-suite.md](design/game-suite.md). The list is below. | The first game of each genre runs from one command in the VM, in its own window, with the observer panel beside it. Its seeds replay exactly, or, for a game without replay, the spread over 20 runs is measured. The random and scripted arms are scored on five seeds each | L |
+| A7m | **Testing cycles and reports.** Every approach runs as an arm on the same games, seeds, time budget and envelope, against hypotheses H0 to H4 below. Each cycle's plan (suite, seeds, arms) is committed before it runs, and each ends at a gate. | Cycles 0 and 1 have run on every game in the suite, every run with its manifest and K7 trace, with a report in `docs/results/`: the scorecard, raw per-episode CSV, replays of the best and worst episodes, and a verdict on H0, H2 and H4. Null and negative results are published the same way | M |
 
 Notes on A5m, from the 2026 JEPA work (sources at the end):
 
@@ -275,6 +275,20 @@ Notes on A6m and A7m:
   such as TORCS's SCR server, are out. Every game is free to download for this use; licences are
   listed on each card. Levels are split into a tuning set and a held-out set before cycle 1, and
   only the held-out set is scored. Games without exact replay are scored over at least 20 runs.
+- **Watching and recording.** Set out in full in the design notes:
+  - Every scored run plays in the game's own window, with an observer panel beside it, never over
+    it. The panel shows the streaming reasoning, the intents, the tempo state, envelope trips and
+    the watchdog. Headless modes are for debugging only.
+  - Each arm runs in one tempo mode: real time, slowed, or pause to think. In pause to think,
+    stepped games wait, and real-time games are paused with their own pause key, so the pause
+    shows. Each pause is logged with its reason.
+  - The observer can pause, take over or press the kill switch. A run with a takeover is scored
+    apart.
+  - Every model call keeps its prompt, its reasoning (`reasoning_content`), its answer, its parsed
+    intent and its timings in the run's K7 trace, stamped with the game's clock and frame.
+  - A run manifest freezes the scaffolding config: arm, model and hash, server flags, router tier,
+    prompts and playbooks with hashes, intent schema, envelope, game version, level, seed, tempo,
+    capture settings, harness commit and hardware. A run without one doesn't count.
 - **Hypotheses.** Each is written so a result can refute it.
   - H0: scripted controllers match every learned approach. If it holds, the scripted controller
     ships.
@@ -303,8 +317,8 @@ Notes on A6m and A7m:
 - **The scorecard,** the same for every arm and game: success rate with a 95% interval over at
   least five seeds; score normalised between random and human; decision latency (median and 95th
   percentile); late actions counted apart from wrong ones; envelope trips; GPU memory, wall time,
-  training hours and LLM tokens per decision; and, for J arms, A5m's collapse and surprise
-  measures.
+  training hours and LLM tokens per decision; pauses (count and total time) and interventions;
+  and, for J arms, A5m's collapse and surprise measures.
 - **New ideas.** Each failed episode is tagged with its first cause: perception, prediction,
   planning, latency, goal or envelope. The counts per genre choose which idea to try next. Each idea
   gets a one-page card first: its hypothesis, the arm it adds, its cost, and the result that would
