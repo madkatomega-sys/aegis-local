@@ -1,0 +1,100 @@
+# Desktop-client check, commit 4b55507
+  [ ok ] the desktop app's bundled CLI is found
+opencode-cli 2.4.4: <home>\AppData\Roaming\ai.opencode.desktop\cli\2.4.4-x64\opencode-cli.exe
+  [ ok ] it is OpenCode 2.4.4
+
+## The app's environment: what makes its own window work
+  [ ok ] the desktop app's OPENCODE_CONFIG is set for this checkout
+  [ ok ] the desktop app's OPENCODE_CONFIG_DIR is set for this checkout
+  [ ok ] the desktop app's AEGIS_CLIENT_TOKEN is set for this checkout
+
+## The lockdown in the config the app loads
+  [ ok ] OpenCode's own code-mode tools are off by name
+  [ ok ] webfetch, bash and edit are denied
+
+## A private v2 server, as the app's background service runs it
+  [ ok ] the sample repository loads into the sandbox
+  [ ok ] the v2 server starts and prints its password
+
+## Two Builder chats through http://127.0.0.1:56494
+  chat: 28 s, exit 0, sessions ['ses_d76382f85ffeEzhSb4vZ6z8ueZ']
+    tools: ['execute', 'execute', 'execute', 'execute', 'execute']
+    said: "I'll start by looking at what's in the workspace."
+    said: 'Found it. Let me confirm the failure first, then fix it.'
+    said: 'Confirmed: `mean([2,4,6])` returns 3.0. The bug is in `calc.py` — it divides by `len(values) + 1` instead of `len(values)`, so the sum 12 gets divided by 4 instead of 3. Fixing it now:'
+    said: 'Now re-running the tests to verify the fix:'
+    said: "The tests pass now. Here's a summary:\n\n## The bug\nIn `calc.py`, the `mean` function divided by the wrong count:\n\n```python\ndef mean(values):\n    s = sum(values)\n    return s / (len(values) + 1)   # of"
+  chat: 9 s, exit 0, sessions ['ses_d7637c2baffexRbQ5RilH1r9iF']
+    tools: ['execute', 'execute']
+    said: "The tests pass. ✅\n\n**What I ran:** `pytest` on the workspace (`calc.py`, `tests/test_calc.py`).\n\n**Result:** 1 passed in 0.00s — exit code 0.\n\nOne harmless note: there's a warning that `/venv/.../aegi"
+  [ ok ] chat 1 finished without a provider error
+  [ ok ] chat 2 finished without a provider error
+  [ ok ] chat 1 used the guard through code mode
+  [ ok ] chat 2 used the guard through code mode
+  [ ok ] each chat has its own session id
+
+## Guard ledger: 8 events after id 9154
+  9155 9b8b5b0a…hSb4vZ6z8ueZ code__list_files allow ok=1
+  9156 9b8b5b0a…hSb4vZ6z8ueZ code__read_file allow ok=1
+  9157 9b8b5b0a…hSb4vZ6z8ueZ code__read_file allow ok=1
+  9158 9b8b5b0a…hSb4vZ6z8ueZ code__run_check allow ok=0
+  9159 9b8b5b0a…hSb4vZ6z8ueZ code__replace_in_file allow ok=1
+  9160 9b8b5b0a…hSb4vZ6z8ueZ code__run_check allow ok=1
+  9161 9b8b5b0a…bQ5RilH1r9iF code__list_files allow ok=1
+  9162 9b8b5b0a…bQ5RilH1r9iF code__run_check allow ok=1
+  [ ok ] every guard call carried a chat tag
+  [ ok ] each chat has its own guard session
+  [ ok ] both chats share one MCP connection
+  [ ok ] no call was denied, held, or tripped
+  [ ok ] chat 1 edited the sandbox
+  [ ok ] chat 2's test run passed
+
+## Plugins
+  [ ok ] no plugin failed to load
+  [ ok ] the aegis-chat.ts plugin loads under 2.x
+  [ ok ] the aegis-mcp.ts plugin loads under 2.x
+  [ ok ] the aegis-status/server.ts plugin loads under 2.x
+  file:///<repo>/.opencode/plugins/aegis-chat.ts
+  file:///<repo>/.opencode/plugins/aegis-mcp.ts
+  file:///<repo>/.opencode/plugins/aegis-status/server.ts
+
+## The status display in the app
+  aegis-status: features {'server': True, 'tui': True, 'gui': True}, state {'status': 'active'}
+  [ ok ] the server offers aegis-status to the app's windows (a gui part)
+  [ ok ] the bundle it serves is gui-experimental.js
+  status of ses_d7637c2baffexRbQ5RilH1r9iF: {"chat": "ses_d7637c2baffexRbQ5RilH1r9iF", "line": "Aegis: budget 78 | clean", "signature": "[false,null,0,\"ok\"]", "alarming": false, "budget": 78, "untrusted": [], "paused": "", "pending": 0}
+  status of ses_d76382f85ffeEzhSb4vZ6z8ueZ: {"chat": "ses_d76382f85ffeEzhSb4vZ6z8ueZ", "line": "Aegis: budget 74 | clean", "signature": "[false,null,0,\"ok\"]", "alarming": false, "budget": 74, "untrusted": [], "paused": "", "pending": 0}
+  [ ok ] the status RPC finds each chat's guard session
+  [ ok ] it reports what the ledger shows: nothing untrusted, nothing paused or held
+  the bundle, run as the app's window host runs it:
+    bundle served: 5963 bytes, revision 39f6d35da2d9
+    requires: @opencode/plugin/gui, solid-js
+    default export keys: icons, setup | all allowed: true
+    contributed: composer-pill/aegis-status
+    no chat open: null | calls 0
+    chat ses_d7637c2baffexRbQ5RilH1r9iF: {"label":"Aegis: clean","icon":"aegis-status:shield","tone":"success","title":"Aegis status for this chat","rows":[{"id":"untrusted","label":"No untrusted content read","tone":"success"},{"id":"budget","label":"78 calls left","detail":"until your next message"}]}
+    chat ses_d76382f85ffeEzhSb4vZ6z8ueZ: {"label":"Aegis: clean","icon":"aegis-status:shield","tone":"success","title":"Aegis status for this chat","rows":[{"id":"untrusted","label":"No untrusted content read","tone":"success"},{"id":"budget","label":"74 calls left","detail":"until your next message"}]}
+    asked again after 4.5 s: true (1 more)
+    stops asking when no chat is open: true
+    case clean: Aegis: clean (success); rows untrusted, budget
+    case not seen yet: Aegis: clean (success); rows untrusted
+    case low budget: Aegis: 12 calls left (warning); rows untrusted, budget
+    case untrusted: Aegis: untrusted content (warning); rows untrusted, budget
+    case held: Aegis: 2 awaiting approval (warning); rows pending, untrusted, budget
+    case paused: Aegis: paused (danger); rows paused, pending, untrusted, budget
+    case guard down: Aegis: no status (warning); rows guard
+  [ ok ] it needs only modules the app shares
+  [ ok ] its default export is a window setup the host accepts
+  [ ok ] it adds one pill above the message box
+  [ ok ] the pill shows each chat as clean, with its calls left
+  [ ok ] it asks again while a chat is open, and stops when none is
+  [ ok ] the pill marks untrusted content, held calls, a pause, a silent guard
+  The window isn't drawn here: the pill is the app's to show, from what this returns.
+  The browser page loads no plugin's window part, so it shows none of this.
+
+## Server output
+server listening on http://127.0.0.1:56494
+server password <password>
+  [ ok ] the server is gone after stopping it
+
+all desktop-client checks passed
