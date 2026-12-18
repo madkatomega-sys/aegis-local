@@ -20,6 +20,7 @@ breaker:
   oscillation_repeats: 2             # how many full repeats of the pattern trip the breaker
   near_miss:
     similarity: 0.92                 # difflib ratio between consecutive canonical argument strings
+    embedding_similarity: 0.93       # or this cosine similarity of their embeddings (writing auditor; 0: off)
     failing_streak: 3                # this many similar failing calls to the same tool trip the breaker
 
 # Tier 2 (escalation.py): a larger model that shares tier 1's GPU, when the profile has one. On a goal, once a
@@ -153,6 +154,8 @@ tools:
     private: true
 
   # Writing auditor.
+  - match: "writing__chain_similarity"   # the guard's own call for the circuit breaker, not a model's
+    deny: true
   - match: "writing__index_vault"
     mutating: true
     approval: never

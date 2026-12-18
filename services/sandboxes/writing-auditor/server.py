@@ -22,6 +22,8 @@ NLI = Path(os.environ.get("AEGIS_NLI", "/models/nli"))
 QDRANT_URL = os.environ.get("AEGIS_QDRANT_URL", "")
 QDRANT_KEY = os.environ.get("AEGIS_QDRANT_KEY", "")
 SYNC_ATTEMPTS = 60  # Qdrant may start after this worker: try for about five minutes
+CHAIN_TEXTS = 8  # chain_similarity compares at most this many texts
+CHAIN_CHARS = 4000  # and this much of each (the model reads 512 tokens)
 
 
 def open_index() -> VaultIndex:
@@ -62,6 +64,22 @@ mcp = MCPServer("writing-auditor")
 index = open_index()
 if index.by_meaning:
     sync_in_background(index)
+_embedder = None
+_embedder_lock = threading.Lock()
+
+
+def chain_embedder():
+    """The index's embedding model, or the same model loaded on first use when search by meaning is off
+    (no Qdrant): the guard's circuit breaker needs only the model. None when it isn't installed."""
+    global _embedder
+    if index.embedder is not None:
+        return index.embedder
+    with _embedder_lock:
+        if _embedder is None and (EMBEDDINGS / "model.json").is_file():
+            from embed import Embedder
+
+            _embedder = Embedder(EMBEDDINGS)
+    return _embedder
 
 
 @mcp.tool()
@@ -107,6 +125,20 @@ def audit_draft(draft: str) -> dict[str, object]:
     ("unsupported_citations"; rewrite the sentence or cite another chunk). Mark deliberate unsourced
     sentences with [unsourced]."""
     return index.audit_draft(draft)
+
+
+@mcp.tool()
+def chain_similarity(texts: list[str]) -> dict[str, object]:
+    """The guard's, for its circuit breaker; its policy hides this tool from models. The cosine similarity
+    of each text's embedding to the next one's."""
+    if not 2 <= len(texts) <= CHAIN_TEXTS:
+        raise ToolError(f"give 2 to {CHAIN_TEXTS} texts")
+    embedder = chain_embedder()
+    if embedder is None:
+        raise ToolError("no embedding model is installed")
+    vectors = embedder.embed([text[:CHAIN_CHARS] for text in texts])
+    scores = [round(float(vectors[i] @ vectors[i + 1]), 4) for i in range(len(texts) - 1)]
+    return {"model": embedder.id, "scores": scores}
 
 
 @mcp.custom_route("/healthz", methods=["GET"])

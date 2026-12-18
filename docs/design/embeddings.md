@@ -112,15 +112,21 @@ is added.
 
 ## The breaker
 
-The breaker already takes a pluggable `similarity` function; today it is difflib's ratio on
-the canonical arguments, with a near-miss threshold of 0.92. Embedding similarity would catch a
-loop that rewords its arguments each time.
+The near-miss rule judged similarity by difflib's ratio on the canonical arguments, with a
+threshold of 0.92. Embedding similarity catches a loop that rewords its arguments each time.
 
-**Decision: not yet.** The breaker is in the guard, and the guard should not load a model or
-depend on the writing sandbox for a safety check. L3 adds an embedding similarity function and
-tests it on reworded repeats; it stays off by default. Whether to turn it on is decided from
-the ledger: if trips show loops that difflib missed, the guard gets the function, called through
-the connection it already has to the auditor, with that tool hidden from the model's list.
+**Decision (G4): on, at 0.93, from the ledger.** The guard doesn't load a model. When a failing
+streak is there and difflib hasn't already decided it, the guard asks the auditor's
+`chain_similarity` tool over the connection it already has. The policy hides that tool from
+models. A pair counts as similar when difflib or embeddings say so. If the auditor can't answer,
+the rule is difflib's alone, so a safety check never waits on the writing sandbox. Without a
+policy setting the threshold is 0, which is off; the shipped policy sets 0.93.
+
+**Measured in G4** ([write-up](../validation/breaker-similarity-2026-12-17-windows11-rtx4070/README.md)):
+the replay found 44 points in the eval ledgers where the rule judged a chain with every argument
+known. difflib refused 3 of them; embeddings at 0.93 refused those 3 and 11 more. In all 14 the
+third call had failed. At L3's suggested 0.90, embeddings would also have refused one call that
+went on to work; its score was 0.927, which set the threshold.
 
 **Measured in L3** (bge-small-en-v1.5 on the canonical arguments of three-call chains,
 `tests/test_breaker.py`): reworded repeats of the same request score 0.92 to 0.98 by embeddings and

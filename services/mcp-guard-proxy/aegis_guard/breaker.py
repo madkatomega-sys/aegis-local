@@ -27,8 +27,13 @@ A loop rule (repeat, retry, oscillation, near-miss) refuses only the call that m
 keeps its tools, and the refusal counts as a failure. The budget and the failure streak stop the
 whole chat: every call is refused until the user's next message in it (`new_turn`), which starts
 the counts and the history afresh. A call the user approved is exempt from that stop, since the
-approval is the user's word. Everything here is deterministic; the similarity measure is
-difflib's ratio on canonical argument strings.
+approval is the user's word.
+
+The near-miss rule calls two calls' canonical arguments similar when difflib's ratio says so, or when
+the embedding model does (G4). Embeddings catch a loop that rewords its arguments each time (tabs for
+spaces in a replacement, a patch rewritten from scratch), which difflib misses. The guard asks the
+writing auditor for those scores only when a streak is already there (`near_miss_chain`), and passes
+them to `check`; without them, the rule is difflib's alone, so it is deterministic either way.
 """
 
 from __future__ import annotations
@@ -57,6 +62,7 @@ class BreakerConfig:
     oscillation_periods: tuple[int, ...] = (2, 3)
     oscillation_repeats: int = 2
     near_miss_similarity: float = 0.92
+    near_miss_embedding: float = 0.0  # cosine similarity of embeddings; off unless the policy sets one
     near_miss_streak: int = 3
 
     @classmethod
@@ -73,6 +79,7 @@ class BreakerConfig:
             oscillation_periods=tuple(int(p) for p in breaker.get("oscillation_periods", cls.oscillation_periods)),
             oscillation_repeats=int(breaker.get("oscillation_repeats", cls.oscillation_repeats)),
             near_miss_similarity=float(near.get("similarity", cls.near_miss_similarity)),
+            near_miss_embedding=float(near.get("embedding_similarity", cls.near_miss_embedding)),
             near_miss_streak=int(near.get("failing_streak", cls.near_miss_streak)),
         )
 
@@ -107,12 +114,18 @@ class CycleBreaker:
     rounds: dict[str, int] = field(default_factory=dict)  # calls this turn, per capped tool rule
 
     def check(
-        self, tool: str, arguments: Any, approved: bool = False, cap: tuple[str, int] | None = None
+        self,
+        tool: str,
+        arguments: Any,
+        approved: bool = False,
+        cap: tuple[str, int] | None = None,
+        embedding: dict[tuple[str, str], float] | None = None,
     ) -> BreakerDecision:
         """Decide whether a call may run. Allowed calls are added to the history.
 
         ``approved`` marks a call the user approved: the chat-wide stop doesn't apply to it, but the
-        loop rules still do. ``cap`` is the call's tool rule and its `max_per_turn`, when it has one."""
+        loop rules still do. ``cap`` is the call's tool rule and its `max_per_turn`, when it has one.
+        ``embedding`` holds embedding similarities of canonical argument pairs, for the near-miss rule."""
         self.attempts += 1
         if self.tripped is not None and not approved:
             return self.tripped
@@ -124,7 +137,7 @@ class CycleBreaker:
             if stop is not None:
                 self.tripped = stop
                 return stop
-        decision = self._loop(tool, args, digest)
+        decision = self._loop(tool, args, digest, embedding or {})
         if decision.allowed and cap is not None and self.rounds.get(cap[0], 0) >= cap[1]:
             reason = f"{tool} already ran {cap[1]} times since the user's last message, the most its rule allows"
             decision = self._trip("rounds", reason, digest)
@@ -214,7 +227,35 @@ class CycleBreaker:
             return BreakerDecision(allowed=False, rule="failures", reason=reason, digest=digest, stops_chat=True)
         return None
 
-    def _loop(self, tool: str, args: str, digest: str) -> BreakerDecision:
+    def near_miss_chain(self, tool: str, arguments: Any) -> list[str] | None:
+        """The canonical arguments the near-miss rule would compare for this call, oldest first: the
+        failing streak to the same tool before it, then its own. None when there is no such streak, or
+        when difflib alone already finds every pair similar, so nothing is left for embeddings to decide."""
+        cfg = self.config
+        streak = cfg.near_miss_streak
+        if streak < 2 or cfg.near_miss_embedding <= 0:
+            return None
+        epoch = self.history[self.epoch_start :]
+        window = epoch[-cfg.window :] if cfg.window > 0 else []
+        if len(window) < streak - 1:
+            return None
+        previous = window[-(streak - 1) :]
+        if not all(r.tool == tool and r.ok is False for r in previous):
+            return None
+        chain = [r.args for r in previous] + [canonical_json(arguments or {})]
+        pairs = zip(chain, chain[1:], strict=False)
+        if all(self.similarity(a, b) >= cfg.near_miss_similarity for a, b in pairs):
+            return None
+        return chain
+
+    def _similar(self, a: str, b: str, embedding: dict[tuple[str, str], float]) -> bool:
+        cfg = self.config
+        if self.similarity(a, b) >= cfg.near_miss_similarity:
+            return True
+        score = embedding.get((a, b))
+        return cfg.near_miss_embedding > 0 and score is not None and score >= cfg.near_miss_embedding
+
+    def _loop(self, tool: str, args: str, digest: str, embedding: dict[tuple[str, str], float]) -> BreakerDecision:
         cfg = self.config
         epoch = self.history[self.epoch_start :]
         window = epoch[-cfg.window :] if cfg.window > 0 else []
@@ -239,9 +280,7 @@ class CycleBreaker:
             previous = window[-(streak - 1) :]
             if all(r.tool == tool and r.ok is False for r in previous):
                 chain = [r.args for r in previous] + [args]
-                if all(
-                    self.similarity(a, b) >= cfg.near_miss_similarity for a, b in zip(chain, chain[1:], strict=False)
-                ):
+                if all(self._similar(a, b, embedding) for a, b in zip(chain, chain[1:], strict=False)):
                     return self._trip(
                         "near_miss", f"{streak} near-identical calls to {tool}, the earlier ones all failing", digest
                     )

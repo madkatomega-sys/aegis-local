@@ -8,6 +8,13 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- The circuit breaker's near-miss rule also judges similarity by meaning (G4). When three calls to one tool
+  fail in a row and difflib doesn't find their arguments similar, the guard asks the writing auditor's
+  embedding model, through a `chain_similarity` tool the policy hides from models. At 0.93
+  (`breaker.near_miss.embedding_similarity`; 0 turns it off), a replay of the eval ledgers refused 11
+  failing chains that difflib missed, among them a patch rewritten three times that never applied, and no
+  call that went on to work. L3's 0.90 would have refused one. Without the auditor or its model, the rule
+  is difflib's alone ([measured](docs/validation/breaker-similarity-2026-12-17-windows11-rtx4070/README.md)).
 - The guard's quarantine of untrusted tool output (`aegis-extractor`) runs on tier 1. In a new eval of
   tier 0's jobs (`evals/tier0.py`), tier 0 (Qwen3-4B) did what two of three prompt injections asked in
   every run: their words became its summary, and it listed nothing under `requested_actions`. Qwen 4

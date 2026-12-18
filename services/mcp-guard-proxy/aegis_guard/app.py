@@ -12,8 +12,10 @@ Sandbox containers can reach this service over their networks but hold neither t
 
 from __future__ import annotations
 
+import asyncio
 import dataclasses
 import hmac
+import json
 import logging
 import os
 import time
@@ -234,6 +236,30 @@ async def _quarantine(
     return {"content": shown, "isError": bool(result.get("isError"))}
 
 
+SIMILARITY = ("writing", "chain_similarity")  # the auditor's embedding model, hidden from models by the policy
+SIMILARITY_SECONDS = 10.0
+
+
+async def _embedding_scores(app: FastAPI, chain: list[str] | None) -> dict[tuple[str, str], float]:
+    """Embedding similarities of each pair in a near-miss chain, for the breaker (G4). Empty when there is
+    no chain to judge or the auditor can't answer: the near-miss rule then uses difflib alone."""
+    upstream = app.state.upstreams.get(SIMILARITY[0]) if chain else None
+    if upstream is None:
+        return {}
+    try:
+        result = await asyncio.wait_for(upstream.call_tool(SIMILARITY[1], {"texts": chain}), timeout=SIMILARITY_SECONDS)
+        if result.get("isError"):
+            raise ValueError(_tool_text(result))
+        found = result.get("structuredContent")
+        if not isinstance(found, dict):
+            found = json.loads(_tool_text(result))
+        scores = [float(x) for x in found["scores"]]
+    except (UpstreamError, httpx.HTTPError, TimeoutError, ValueError, KeyError, TypeError) as exc:
+        log.info("near-miss check uses difflib alone: %s", exc)
+        return {}
+    return dict(zip(zip(chain, chain[1:], strict=False), scores, strict=False))
+
+
 def _round_key(state: SessionState, session_id: str) -> str:
     """The chat a goal counts as a round: a subagent's whole tree is one."""
     return state.root or session_id.partition(":")[2] or session_id
@@ -352,7 +378,8 @@ async def _call_tool(
     # Past the hold check, a held call is one the user approved.
     rule = policy.rule_for(name)
     cap = (rule.match, rule.max_per_turn) if rule is not None and rule.max_per_turn else None
-    gate = state.breaker.check(name, arguments, approved=verdict.action is Action.HOLD, cap=cap)
+    embedding = await _embedding_scores(app, state.breaker.near_miss_chain(name, arguments))
+    gate = state.breaker.check(name, arguments, approved=verdict.action is Action.HOLD, cap=cap, embedding=embedding)
     if not gate.allowed and gate.stops_chat:
         record("trip", rule=gate.rule, reason=gate.reason)
         return _tool_error(

@@ -26,6 +26,8 @@ from aegis_guard import chat, escalation
 from aegis_guard.app import app
 from aegis_guard.breaker import CycleBreaker
 from aegis_guard.escalation import EscalationConfig
+from aegis_guard.policy import Trust
+from aegis_guard.upstream import ServerSpec, UpstreamClient
 
 CLIENT_TOKEN = "client-token-for-tests-0123456789"
 ADMIN_TOKEN = "admin-token-for-tests-0123456789"
@@ -50,6 +52,8 @@ class FakeUpstreams:
         self.patch_fails = False
         self.web_calls: list[dict[str, Any]] = []
         self.error: str | None = None  # a protocol error every github and web call answers with
+        self.similarity: list[float] | None = None  # the auditor's chain_similarity scores; None: no model
+        self.similarity_calls: list[dict[str, Any]] = []
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         if request.url.host == "router.test":
@@ -80,6 +84,12 @@ class FakeUpstreams:
         return [{"name": n, "description": n, **schemas} for n in names]
 
     def _call(self, host: str, params: dict[str, Any]) -> dict[str, Any]:
+        if host == "writing.test" and params["name"] == "chain_similarity":
+            self.similarity_calls.append(params["arguments"])
+            if self.similarity is None:
+                return {"content": [{"type": "text", "text": "no embedding model is installed"}], "isError": True}
+            found = {"model": "bge-small-en-v1.5", "scores": self.similarity}
+            return {"content": [{"type": "text", "text": json.dumps(found)}], "structuredContent": found}
         if host == "web.test":
             self.web_calls.append(params["arguments"])
             return {"content": [{"type": "text", "text": FIXTURE_ISSUE}, {"type": "text", "text": ORIGINS}]}
@@ -1756,3 +1766,77 @@ def test_solo_roles_must_be_a_list_of_names():
     assert not escalation.starts_on_tier2(config, "builder", "lead")
     off = EscalationConfig.from_policy({"escalation": {"solo": ["builder"]}}, enabled=False)
     assert not escalation.starts_on_tier2(off, "builder", "")
+
+
+# -- near misses by meaning (G4) ------------------------------------------------------------------------
+
+
+@pytest.fixture
+def auditor(guard):
+    """The guard with a writing auditor to ask for embedding scores."""
+    client, fakes = guard
+    spec = ServerSpec(name="writing", url="http://writing.test/mcp", trust=Trust.TRUSTED)
+    app.state.upstreams["writing"] = UpstreamClient(spec, app.state.http)
+    yield client, fakes
+    app.state.upstreams.pop("writing", None)
+
+
+REWORDED = [{"diff": "--- a/dates.py\n+++ b/dates.py\n@@ -1 +1 @@\n-x\n+y"},
+            {"diff": "+++ b/dates.py\n@@ -0,0 +1,3 @@\n+def parse(text):"},
+            {"diff": "--- /dev/null\n+++ dates.py\n+def parse_date(value):"}]  # fmt: skip
+
+
+def failing_patches(client: TestClient, fakes: FakeUpstreams) -> tuple[str, dict]:
+    fakes.patch_fails = True
+    session = open_session(client)
+    for diff in REWORDED[:2]:
+        assert "patch does not apply" in text_of(call(client, session, "code__apply_patch", diff))
+    return session, call(client, session, "code__apply_patch", REWORDED[2])
+
+
+def test_a_patch_rewritten_after_each_failure_is_a_near_miss_by_meaning(auditor):
+    client, fakes = auditor
+    fakes.similarity = [0.95, 0.96]
+    _, third = failing_patches(client, fakes)
+    assert "Refused (near_miss)" in text_of(third) and "other tools still work" in text_of(third)
+    assert len(fakes.patch_calls) == 2
+    assert len(fakes.similarity_calls) == 1 and len(fakes.similarity_calls[0]["texts"]) == 3
+
+
+def test_under_the_embedding_threshold_the_call_runs(auditor):
+    client, fakes = auditor
+    fakes.similarity = [0.95, 0.927]
+    _, third = failing_patches(client, fakes)
+    assert "patch does not apply" in text_of(third) and len(fakes.patch_calls) == 3
+
+
+def test_without_the_embedding_model_the_rule_is_difflibs_alone(auditor):
+    client, fakes = auditor
+    fakes.similarity = None
+    _, third = failing_patches(client, fakes)
+    assert "patch does not apply" in text_of(third) and len(fakes.similarity_calls) == 1
+
+
+def test_without_the_auditor_the_rule_is_difflibs_alone(guard):
+    client, fakes = guard
+    assert "writing" not in app.state.upstreams
+    _, third = failing_patches(client, fakes)
+    assert "patch does not apply" in text_of(third)
+
+
+def test_the_auditor_is_asked_only_on_a_failing_streak(auditor):
+    client, fakes = auditor
+    fakes.similarity = [0.99, 0.99]
+    session = open_session(client)
+    for n in range(4):
+        assert not call(client, session, "code__read_file", {"path": f"file{n}.py"}).get("isError")
+    assert fakes.similarity_calls == []
+
+
+def test_models_never_see_or_call_the_similarity_tool(auditor):
+    client, _ = auditor
+    policy = app.state.policy
+    assert not policy.is_visible("writing__chain_similarity") and policy.is_visible("writing__search")
+    session = open_session(client)
+    refused = call(client, session, "writing__chain_similarity", {"texts": ["a", "b"]})
+    assert refused["isError"]
