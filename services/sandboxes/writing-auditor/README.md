@@ -14,6 +14,7 @@ changes.
 | `get_chunk` | Full chunk text, URI, and hash |
 | `verify_quote` | Exact quote check after whitespace and quote-mark normalization |
 | `audit_draft` | Sentences with no `[@chunk_id]` citation, citations to chunks that don't exist, and, with the NLI model, citations whose chunk doesn't support the sentence |
+| `chain_similarity` | The guard's, never a model's (the policy hides it): how similar each of a few texts is to the next by embeddings, for the circuit breaker's near-miss rule. Needs only the embedding model, not Qdrant |
 
 Quotes and citations to missing chunks are checked exactly, with no model. Two optional models
 help: one finds chunks by meaning, the other scores whether a cited chunk supports its sentence.
