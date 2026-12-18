@@ -10,6 +10,10 @@ are the same server, so the check starts a private one with the same environment
 (`OPENCODE_CONFIG`, `OPENCODE_CONFIG_DIR`, `AEGIS_CLIENT_TOKEN`). Making the window work is the
 environment step the guide gives; this check verifies that step and the client/server path.
 
+The status display is the Aegis status plugin's desktop part, a pill above each chat's message box.
+The check asks the server for it as a window does, runs it as the window host runs it
+(desktop_gui_check.js, under the CLI's own Bun), and compares what it shows with the guard's ledger.
+
 Run from the repository root with the stack up (`python aegis.py up`):
 
     python docs/validation/desktop_check.py --sample-repo <small git repo with a failing test> \
@@ -21,6 +25,7 @@ Standard library only.
 from __future__ import annotations
 
 import argparse
+import base64
 import contextlib
 import json
 import os
@@ -31,6 +36,9 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
+import urllib.parse
+import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -55,6 +63,8 @@ else:
     rows = db.execute(query, (int(sys.argv[1]),))
     print(json.dumps([dict(zip(('id', 'session', 'tool', 'decision', 'ok'), r)) for r in rows]))
 """
+STATUS_PLUGIN = ROOT / ".opencode" / "plugins" / "aegis-status"
+GUI_CHECK = Path(__file__).with_name("desktop_gui_check.js")
 CODE_MODE_TOOLS = (
     "opencode_worktree_create",
     "opencode_worktree_remove",
@@ -149,6 +159,38 @@ def parse_events(stdout: str) -> list[dict]:
             with contextlib.suppress(ValueError):
                 events.append(json.loads(line))
     return events
+
+
+def api(url: str, password: str, path: str, body: dict | None = None, directory: str = "") -> dict:
+    """One call to the private server's HTTP API, signed in as the CLI is."""
+    if directory:
+        path += ("&" if "?" in path else "?") + urllib.parse.urlencode({"location[directory]": directory})
+    data = json.dumps(body).encode() if body is not None else None
+    request = urllib.request.Request(url + path, data=data, method="POST" if data else "GET")
+    request.add_header("Authorization", "Basic " + base64.b64encode(f"opencode:{password}".encode()).decode())
+    if data:
+        request.add_header("Content-Type", "application/json")
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:  # noqa: S310 (loopback only)
+            return json.loads(response.read())
+    except urllib.error.HTTPError as error:
+        return {"error": error.code, "body": error.read().decode("utf-8", "replace")[:300]}
+
+
+def gui_check(cli: Path, url: str, password: str, directory: Path, chats: list[str]) -> dict:
+    """Runs the status plugin's desktop app part under the CLI's own Bun (desktop_gui_check.js)."""
+    result = subprocess.run(
+        [str(cli), str(GUI_CHECK), url, password, str(directory), *chats],
+        env={**os.environ, "BUN_BE_BUN": "1"},
+        capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120, check=False,
+    )  # fmt: skip
+    lines = result.stdout.strip().splitlines()
+    for line in lines[:-1]:
+        log("    " + line)
+    try:
+        return json.loads(lines[-1]) if lines else {"error": result.stderr[-300:]}
+    except ValueError:
+        return {"error": (result.stdout + result.stderr)[-300:]}
 
 
 def run_chat(cli: Path, url: str, password: str, project: Path, env: dict[str, str], text: str, timeout: float):
@@ -308,18 +350,91 @@ def main() -> int:
                 "chat 2's test run passed", bool(rerun_checks) and rerun_checks[-1]["ok"] == 1, str(rerun_checks)
             )
 
-            log("\n## Plugins and the status display")
+            log("\n## Plugins")
             log_path = home / "data" / "opencode" / "log" / "opencode.log"
             plugin_text = log_path.read_text(encoding="utf-8", errors="replace") if log_path.exists() else ""
-            for plugin in ("aegis-chat.ts", "aegis-hud.ts"):
-                loaded = "loading plugin" in plugin_text and plugin in plugin_text
-                failed = "Plugin must export" in plugin_text or "failed to load" in plugin_text
-                smoke.check(f"the {plugin} plugin loads under 2.x", loaded and not failed)
-            for line in plugin_text.splitlines():
-                if "loading plugin" in line:
-                    log("  " + line)
-            log("  status display: 2.x gives toasts to GUI and TUI plugins, not to the server; aegis-hud's")
-            log("  2.x setup does nothing, so there is no toast to see here. The app's window is the only place.")
+            failed = "Plugin must export" in plugin_text or "Plugin failed to load" in plugin_text
+            smoke.check("no plugin failed to load", not failed)
+            entrypoints = [line for line in plugin_text.splitlines() if "loading plugin" in line]
+            for plugin in ("aegis-chat.ts", "aegis-mcp.ts", "aegis-status/server.ts"):
+                smoke.check(f"the {plugin} plugin loads under 2.x", any(plugin in line for line in entrypoints))
+            for line in entrypoints:
+                log("  " + line.split("entrypoint=", 1)[-1].split(" ", 1)[0])
+
+            log("\n## The status display in the app")
+            listed = api(url, password, "/api/plugin").get("data", [])
+            status = next((p for p in listed if p.get("id") == "aegis-status"), {})
+            log(f"  aegis-status: features {status.get('features')}, state {status.get('state')}")
+            smoke.check(
+                "the server offers aegis-status to the app's windows (a gui part)",
+                bool(status.get("features", {}).get("gui")),
+                str(status),
+            )
+            served = api(url, password, "/api/plugin/gui?id=aegis-status").get("data", {})
+            on_disk = (STATUS_PLUGIN / "gui-experimental.js").read_text(encoding="utf-8")
+            smoke.check("the bundle it serves is gui-experimental.js", served.get("code") == on_disk)
+            answers = {}
+            for chat in sorted(fix_ids | rerun_ids):
+                reply = api(url, password, "/api/rpc/aegis-status/status", {"input": {"sessionID": chat}}, str(sample))
+                answers[chat] = reply.get("output", reply)
+                log(f"  status of {chat}: {json.dumps(answers[chat])}")
+            smoke.check(
+                "the status RPC finds each chat's guard session",
+                bool(answers) and all(a.get("chat") == c and a.get("budget", -1) >= 0 for c, a in answers.items()),
+                str(answers),
+            )
+            smoke.check(
+                "it reports what the ledger shows: nothing untrusted, nothing paused or held",
+                all(not a.get("untrusted") and not a.get("paused") and not a.get("pending") for a in answers.values()),
+            )
+            log("  the bundle, run as the app's window host runs it:")
+            ran = gui_check(cli, url, password, sample, sorted(answers))
+            views = ran.get("views", {})
+            smoke.check(
+                "it needs only modules the app shares",
+                set(ran.get("requires", [])) <= {"@opencode/plugin/gui", "solid-js"} and bool(ran.get("requires")),
+                str(ran),
+            )
+            smoke.check(
+                "its default export is a window setup the host accepts",
+                set(ran.get("keys", [])) <= {"os", "stores", "icons", "i18n", "setup", "main"},
+                str(ran.get("keys")),
+            )
+            smoke.check(
+                "it adds one pill above the message box",
+                ran.get("contributed") == ["composer-pill/aegis-status"],
+                str(ran.get("contributed")),
+            )
+            smoke.check(
+                "the pill shows each chat as clean, with its calls left",
+                bool(views)
+                and all(
+                    v
+                    and v.get("label") == "Aegis: clean"
+                    and v.get("tone") == "success"
+                    and any(r.get("id") == "budget" for r in v.get("rows", []))
+                    for v in views.values()
+                ),
+                str(views),
+            )
+            smoke.check(
+                "it asks again while a chat is open, and stops when none is",
+                ran.get("repeats") is True and ran.get("stops") is True and ran.get("callsBeforeAChat") == 0,
+                str(ran),
+            )
+            cases = ran.get("cases", {})
+            want = {
+                "clean": ("Aegis: clean", "success"),
+                "low budget": ("Aegis: 12 calls left", "warning"),
+                "untrusted": ("Aegis: untrusted content", "warning"),
+                "held": ("Aegis: 2 awaiting approval", "warning"),
+                "paused": ("Aegis: paused", "danger"),
+                "guard down": ("Aegis: no status", "warning"),
+            }
+            got = {name: (cases.get(name, {}).get("label"), cases.get(name, {}).get("tone")) for name in want}
+            smoke.check("the pill marks untrusted content, held calls, a pause, a silent guard", got == want, str(got))
+            log("  The window isn't drawn here: the pill is the app's to show, from what this returns.")
+            log("  The browser page loads no plugin's window part, so it shows none of this.")
     finally:
         if aegis.os_key() == "windows":
             subprocess.run(["taskkill", "/F", "/T", "/PID", str(server.pid)], capture_output=True, check=False)
