@@ -126,6 +126,7 @@ The sources found for them are at the end.
 | D4 | Goals 3 and 4 in PLAN §2 | Keep "coding, math, physics, writing" / widen to modules | Widen: the kernel's guarantees, plus each module's verifiers |
 | D5 | Real accounts in module B | Never before 1.0 / one opt-in destination with drafts only / full autonomy | One opt-in destination, every post held as a draft |
 | D6 | Module A's predictor | LeWorldModel-style JEPA / a plain baseline / both | Both, as A5m's arms, plus a JEPA with a training-only inverse-dynamics head. A JEPA is adopted only if it beats the baseline on fixed missions |
+| D7 | Module A's game suite | One game (A4m) only / the full six-genre suite in 0.9 / A4m's game in 0.9, the suite growing as a study | A4m's game for 0.9. The suite (A6m, A7m) grows one genre at a time; only cycles 0 and 1 count towards 1.0 |
 
 ## 4. The shape at 1.0
 
@@ -225,6 +226,8 @@ Finish A5 and A6, the G items, and R5 if G5 is settled. Three of these matter fo
 | A3m | **PX4 SITL and Gazebo in containers.** Scripted missions with wind and obstacles, run headless. | Five fixture missions run from `aegis.py module load sensorimotor` with no manual step; their logs go to the trace | M–L |
 | A4m | **One offline game in a VM.** A single-player open-source game. Screen capture at 5–10 Hz goes into the module's ring buffer. | A fixture save with a "dark" scene (static frames) trips K5's watchdog within its time to live and forces a re-plan | M |
 | A5m | **The latent predictor, as a study.** A LeWorldModel-sized JEPA trained on SITL rollouts, used for short-horizon MPC, compared with a baseline (straight-line planning with the envelope). Three arms, collapse checks on every run, and latent surprise logged; see the notes below. | A written result: planning latency, mission success and envelope trips for each arm, over at least five seeds, with each run's collapse check. A JEPA arm is kept only if it beats the baseline (D6) | L |
+| A6m | **A game suite, one genre at a time (D7).** Six genres, two candidate games each, all open source, offline and single-player, in A4m's VM with networking off. Each game's licence is confirmed from its own files before it joins; nothing is redistributed, and only telemetry hooks are added. The list is below. | The first game of each genre runs headless from one command, and its seeds replay exactly. The random and scripted arms are scored on five seeds each | L |
+| A7m | **Testing cycles and reports.** Every approach runs as an arm on the same games, seeds, time budget and envelope, against hypotheses H0 to H4 below. Each cycle's plan (suite, seeds, arms) is committed before it runs, and each ends at a gate. | Cycles 0 and 1 have run on every game in the suite, with a report in `docs/results/`: the scorecard, raw per-episode CSV, replays of the best and worst episodes, and a verdict on H0, H2 and H4. Null and negative results are published the same way | M |
 
 Notes on A5m, from the 2026 JEPA work (sources at the end):
 
@@ -250,6 +253,62 @@ Notes on A5m, from the 2026 JEPA work (sources at the end):
 - **Code taken from outside.** Only from the authors' own repositories, pinned to a commit, never
   from mirrors. A pin of SADL must come after its December 2026 fix for batch-norm leakage in the
   projector.
+
+Notes on A6m and A7m:
+
+- **The suite.** Candidates, each to be confirmed before it joins:
+
+  | Genre | Candidates | How the agent connects | Decision tempo |
+  |---|---|---|---|
+  | Reflex | Neverball; Chromium B.S.U. | Screen capture and keys | 10s of ms |
+  | Driving | SuperTuxKart (via pystk2-gymnasium); Speed Dreams or TORCS | Python API or robot driver API, stepped on command | ~100 ms |
+  | Flight | FlightGear with JSBSim (via GymFG); PX4 SITL from A3m stays the anchor | Gym interface; MAVLink | 100 ms to 1 s |
+  | Walking | Luanti; small Godot scenes of our own, with known ground truth | Lua mods or built-in telemetry | ~1 s |
+  | Puzzle | Pingus; Enigma | Screen capture and mouse | 1 to 10 s |
+  | Branching dialogue | inkle's *The Intercept* (ink); Ren'Py sample games | Text and choices from the story runtime | Turn-based |
+
+  Games that step on command let a run slow time to half or quarter speed, which is how H4 is
+  tested.
+- **Hypotheses.** Each is written so a result can refute it.
+  - H0: scripted controllers match every learned approach. If it holds, the scripted controller
+    ships.
+  - H1: in reflex, driving and flight games, a JEPA predictor in the fast loop beats the LLM alone.
+  - H2: in puzzle and dialogue games, the LLM alone matches or beats any world-model arm.
+  - H3: LLM intents over JEPA reflexes beat either alone on long walking, flight and driving
+    missions.
+  - H4: latency, not judgment, limits the LLM; its scores rise steeply when the game is slowed.
+- **Arms.** Random (R), scripted per game (S), the LLM alone on state as text and on screenshots
+  (if the local tier takes images), the LLM setting goals for S, the three JEPA arms of A5m
+  (J, J with the inverse-dynamics head, and J with an INTACT-style planner), the LLM setting goals
+  for the best J arm, and a person playing the same seeds as a reference. J arms train only on
+  recorded play within D1. An arm that loses to S on every game of a genre for two cycles is
+  dropped from that genre, and the report says so.
+- **Cycles and their gates.**
+  0. The harness: games, telemetry, replays, scoring, envelopes; R and S only. Gate: one command
+     per game, exact replay of seeds.
+  1. Baselines and the LLM alone, with the tempo sweep. Gate: the first report; verdicts on H0, H2
+     and H4.
+  2. World models: reproduce LeWorldModel on its own published task first, then train J arms on the
+     reflex, driving, flight and walking games. Gate: reproduction in range, collapse checks pass.
+  3. Faster planning, hybrids and ablations. Gate: verdicts on H1 and H3.
+  4. The drone, which is A5m. Gate: D6 decided.
+  5. The open cycle, every release: new ideas enter as arms, and new local model tiers rerun 1 to 4
+     on the frozen suite.
+- **The scorecard,** the same for every arm and game: success rate with a 95% interval over at
+  least five seeds; score normalised between random and human; decision latency (median and 95th
+  percentile); late actions counted apart from wrong ones; envelope trips; GPU memory, wall time,
+  training hours and LLM tokens per decision; and, for J arms, A5m's collapse and surprise
+  measures.
+- **New ideas.** Each failed episode is tagged with its first cause: perception, prediction,
+  planning, latency, goal or envelope. The counts per genre choose which idea to try next. Each idea
+  gets a one-page card first: its hypothesis, the arm it adds, its cost, and the result that would
+  retire it. Candidates so far:
+  - the LLM writes a controller program per game, tested in simulation, that runs at full speed;
+  - the world model's surprise wakes the LLM to re-plan;
+  - the world model checks a few LLM-proposed plans before one runs;
+  - recorded LLM decisions are distilled into a small fast policy;
+  - the controller acts on the predicted next frame to hide latency;
+  - per-game playbooks from failed runs (A6, tier 2).
 
 Real hardware is not in 1.0. It needs its own safety case: tethered tests, a hardware kill switch,
 and the user's local rules for flying.
@@ -281,6 +340,8 @@ and the user's local rules for flying.
 | The operator's injection surface is far larger than GitHub issues | B5 (planner programs) before real accounts. Drafts only. An allowlist per goal |
 | A local 9B executive is too weak for long-horizon game or flight missions | A is experimental. Lumine 2 reports a 10B agent built on Qwen3.5-9B, the reference tier-1 model, but it was trained for play. Aegis's executive isn't, so A5m and A4m measure what an untrained executive can do |
 | Scope: three modules on a one-maintainer project | One module a release. A can slip past 1.0 without blocking it (D3) |
+| Scope: eleven games on top of the drone | One game per genre first, the second only once the first gives clean results. Only cycles 0 and 1 count towards 1.0 (D7) |
+| The local LLM is too slow for anything but turn-based games | That is H4's question, and a slow result is still published. It points at distillation and generated controllers |
 
 ## Sources
 
@@ -302,6 +363,14 @@ and the user's local rules for flying.
   [arXiv 2611.21596](https://arxiv.org/abs/2611.21596), [code](https://github.com/zju3dv/SADL).
   Their numbers differ between the papers, the READMEs and press coverage, and were not checked
   here.
+- The game suite's interfaces (A6m):
+  [pystk2-gymnasium](https://github.com/bpiwowar/pystk2-gymnasium) for SuperTuxKart,
+  [GymFG](https://arxiv.org/abs/2004.12481) for FlightGear, [Luanti's licensing](https://docs.luanti.org/for-creators/licensing/),
+  [ink](https://github.com/inkle/ink) and [The Intercept](https://github.com/inkle/the-intercept).
+  Licences for the other candidates come from community lists and are unchecked.
+- Real-time game benchmarks behind H4: [Orak](https://arxiv.org/abs/2506.03610),
+  [GameDojo](https://arxiv.org/abs/2611.30771) and [LiveWorldBench](https://arxiv.org/abs/2612.08593),
+  read at abstract level.
 - The December 2026 "solved JEPA" claim and its status: a community tracker,
   [hhxpoint/solved-jepa](https://github.com/hhxpoint/solved-jepa).
 - MAST, the failure taxonomy behind A4: [arXiv 2503.13657](https://arxiv.org/abs/2503.13657).
