@@ -226,7 +226,7 @@ Finish A5 and A6, the G items, and R5 if G5 is settled. Three of these matter fo
 | A3m | **PX4 SITL and Gazebo in containers.** Scripted missions with wind and obstacles, run headless. | Five fixture missions run from `aegis.py module load sensorimotor` with no manual step; their logs go to the trace | M–L |
 | A4m | **One offline game in a VM.** A single-player open-source game. Screen capture at 5–10 Hz goes into the module's ring buffer. | A fixture save with a "dark" scene (static frames) trips K5's watchdog within its time to live and forces a re-plan | M |
 | A5m | **The latent predictor, as a study.** A LeWorldModel-sized JEPA trained on SITL rollouts, used for short-horizon MPC, compared with a baseline (straight-line planning with the envelope). Three arms, collapse checks on every run, and latent surprise logged; see the notes below. | A written result: planning latency, mission success and envelope trips for each arm, over at least five seeds, with each run's collapse check. A JEPA arm is kept only if it beats the baseline (D6) | L |
-| A6m | **A game suite, one genre at a time (D7).** Six genres, two candidate games each, all open source, offline and single-player, in A4m's VM with networking off. Licences were checked on 18 December 2026 and fit Apache-2.0 under the rules below: games run as separate programs, nothing is redistributed, and code written against a GPL game keeps that game's licence. The list is below. | The first game of each genre runs headless from one command, and its seeds replay exactly. The random and scripted arms are scored on five seeds each | L |
+| A6m | **A game suite, one genre at a time (D7).** Six genres, two candidate games each, all open source, offline and single-player, in A4m's VM with networking off. Games are official downloads, used unchanged and never redistributed; Aegis uses only the interfaces each one ships. Each game is its own challenge, with a card in [design/game-suite.md](design/game-suite.md). The list is below. | The first game of each genre runs from one command in the VM. Its seeds replay exactly, or, for a game without replay, the spread over 20 runs is measured. The random and scripted arms are scored on five seeds each | L |
 | A7m | **Testing cycles and reports.** Every approach runs as an arm on the same games, seeds, time budget and envelope, against hypotheses H0 to H4 below. Each cycle's plan (suite, seeds, arms) is committed before it runs, and each ends at a gate. | Cycles 0 and 1 have run on every game in the suite, with a report in `docs/results/`: the scorecard, raw per-episode CSV, replays of the best and worst episodes, and a verdict on H0, H2 and H4. Null and negative results are published the same way | M |
 
 Notes on A5m, from the 2026 JEPA work (sources at the end):
@@ -256,56 +256,25 @@ Notes on A5m, from the 2026 JEPA work (sources at the end):
 
 Notes on A6m and A7m:
 
-- **The suite.** Candidates, checked against each project's own licence files and Debian's file-by-file audits:
+- **The suite.** Checked on 18 December 2026; one card per game in [design/game-suite.md](design/game-suite.md):
 
   | Genre | Candidates | How the agent connects | Decision tempo |
   |---|---|---|---|
-  | Reflex | Neverball; Chromium B.S.U. | Screen capture and keys | 10s of ms |
-  | Driving | SuperTuxKart (via pystk2-gymnasium); TORCS | Python API in its own process; TORCS's robot interface. Both step on command | ~100 ms |
+  | Reflex | Neverball; Chromium B.S.U. (statistical only: no seed or replay) | Screen capture and keys | 10s of ms |
+  | Driving | SuperTuxKart (via pystk2-gymnasium); TORCS; Speed Dreams in reserve | pystk2-gymnasium's state API; a TORCS robot plugin and results-only races | ~100 ms |
   | Flight | JSBSim alone, stepped from Python; FlightGear on JSBSim for the screenshot arms; PX4 SITL from A3m stays the anchor | JSBSim's Python module; FlightGear's property interface; MAVLink | 100 ms to 1 s |
   | Walking | Luanti; small Godot scenes of our own, with known ground truth | Lua mods or built-in telemetry | ~1 s |
-  | Puzzle | Pingus; Enigma | Screen capture and mouse | 1 to 10 s |
-  | Branching dialogue | inkle's *The Intercept*, its ink script only; short ink stories of our own, with every ending known | Text and choices from the ink runtime | Turn-based |
+  | Puzzle | Pingus; Enigma (continuous marble physics, faster than the others) | Screen capture and mouse | 1 to 10 s |
+  | Branching dialogue | inkle's *The Intercept*, its ink script only; short ink stories of our own, with every ending known; Ren'Py's *The Question* as a smoke test | Text and choices from the ink runtime; screen text for Ren'Py | Turn-based |
 
   Games that step on command let a run slow time to half or quarter speed, which is how H4 is
   tested.
-- **Licences.** Aegis-Local is Apache-2.0. What was found:
-
-  | Game | Code | Content | Fits |
-  |---|---|---|---|
-  | Neverball | GPL-2.0+ | GPL-2.0+; DejaVu font; WenQuanYi font Apache-2.0 or GPL-3.0; the Octocat ball by GitHub's permission, not a licence | Yes; leave the Octocat ball out of runs |
-  | Chromium B.S.U. | Clarified Artistic | Same; sounds Expat | Yes |
-  | SuperTuxKart | GPL-3.0+; pystk2 and pystk2-gymnasium GPL-3.0 | Mostly CC BY-SA 3.0 and 4.0, some CC BY, CC0 and GPL. Debian's audit leaves a few sounds unresolved and drops two karts | Yes, in its own process, with Debian's exclusions |
-  | TORCS | GPL-2.0; some files "or later" | Car models and track art under the Free Art License | Yes |
-  | JSBSim | LGPL-2.1 | Aircraft and engine data in the same repository | Yes; its Python module may be imported |
-  | FlightGear | GPL-2.0+ | FGData GPL-2.0+ | Yes |
-  | PX4 | BSD-3-Clause | None | Yes |
-  | Luanti and Minetest Game | LGPL-2.1+ | CC BY-SA 3.0 and 4.0 | Yes; our Lua mods stay Apache-2.0 |
-  | Godot | MIT | Our own scenes, Apache-2.0 | Yes |
-  | Pingus | GPL-3.0+ | Same; fonts OFL 1.1 | Yes |
-  | Enigma | GPL-2.0+ | Some sounds of unconfirmed origin, as its README says | Yes; runs record no audio |
-  | *The Intercept* | MIT, stated in its README; the repository has no licence file | Same | Yes, as the ink script on the MIT ink runtime; Unity is not needed |
-
-  Dropped: Speed Dreams (no licence stated for its cars and tracks, and not in Debian), GymFG (no
-  code found), and the Ren'Py sample games (the demo art is "under the same terms", which are not
-  stated).
-
-  The rules that keep the suite inside Apache-2.0:
-  - Each game is a separate program in the VM. Aegis reaches it through screen capture, input
-    events, a socket or MAVLink, and links none of its code. GPL Python packages (pystk2,
-    pystk2-gymnasium) are never imported into an Aegis process; a small adapter runs them on
-    their own.
-  - Code written against a GPL game (adapters, robot drivers, telemetry patches) takes that game's
-    licence. It lives in `games/<name>/` with its own LICENSE file and is listed in NOTICE.
-    Everything else stays Apache-2.0.
-  - Nothing is redistributed. The VM image is built on the user's machine from upstream releases or
-    Debian packages, as model weights are today (NOTICE). Assets are fetched while the image builds
-    (pystk2 otherwise downloads SuperTuxKart's on first run), and then networking goes off.
-  - Published screenshots and replays in `docs/results/` carry the game's content licence (mostly
-    CC BY-SA or the Free Art License), credited per image. Weights trained on game frames stay
-    local and are not published.
-  - A new game or version joins only after the same check. Games in Debian main come first, since
-    Debian has audited them file by file.
+- **Ground rules.** Each game is the official release or a distribution package, installed when the
+  VM image builds, used unchanged and never redistributed. Aegis reads the screen, sends input, or
+  uses an API, plugin or mod interface the game documents (TORCS robots, Luanti mods); patches,
+  such as TORCS's SCR server, are out. Every game is free to download for this use; licences are
+  listed on each card. Levels are split into a tuning set and a held-out set before cycle 1, and
+  only the held-out set is scored. Games without exact replay are scored over at least 20 runs.
 - **Hypotheses.** Each is written so a result can refute it.
   - H0: scripted controllers match every learned approach. If it holds, the scripted controller
     ships.
