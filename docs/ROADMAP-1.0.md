@@ -105,7 +105,14 @@ Some claims in the notes are unmeasured here, and a few are unverified anywhere.
 below only as something to measure, not something to rely on:
 - "a harness raises completion by about 20 points";
 - Lumine 2's results;
-- the speed of LeWorldModel's planning.
+- the speed of LeWorldModel's planning;
+- INTACT's and SADL's results (search-free control, collapse prevention), as their papers and
+  repositories report them;
+- the gains reported for training-only auxiliary heads on JEPA world models (inverse dynamics,
+  depth, a Fourier head), read here from abstracts only.
+
+A December 2026 post claiming JEPA is "completely solved" had no paper, code or weights behind it
+when this was written. Nothing here depends on it.
 
 The sources found for them are at the end.
 
@@ -118,7 +125,7 @@ The sources found for them are at the end.
 | D3 | Module A's scope for 1.0 | Ship it / ship it as experimental, simulation only / leave it out of 1.0 | Experimental and simulation only; real flight after 1.0 |
 | D4 | Goals 3 and 4 in PLAN §2 | Keep "coding, math, physics, writing" / widen to modules | Widen: the kernel's guarantees, plus each module's verifiers |
 | D5 | Real accounts in module B | Never before 1.0 / one opt-in destination with drafts only / full autonomy | One opt-in destination, every post held as a draft |
-| D6 | Module A's predictor | LeWorldModel-style JEPA / a plain baseline / both | Both. The JEPA is adopted only if it beats the baseline on fixed missions |
+| D6 | Module A's predictor | LeWorldModel-style JEPA / a plain baseline / both | Both, as A5m's arms, plus a JEPA with a training-only inverse-dynamics head. A JEPA is adopted only if it beats the baseline on fixed missions |
 
 ## 4. The shape at 1.0
 
@@ -217,7 +224,32 @@ Finish A5 and A6, the G items, and R5 if G5 is settled. Three of these matter fo
 | A2m | **A deterministic envelope.** For the drone: geofence, altitude, speed, and return on low battery, checked by the module before each setpoint, with PX4's own failsafe parameters set to the same or tighter values. For games: allowed keys, window focus checked, and a kill switch. | Tests drive setpoints outside the envelope and none reach PX4. A test turns the module's check off, and PX4's failsafe still holds the vehicle | M |
 | A3m | **PX4 SITL and Gazebo in containers.** Scripted missions with wind and obstacles, run headless. | Five fixture missions run from `aegis.py module load sensorimotor` with no manual step; their logs go to the trace | M–L |
 | A4m | **One offline game in a VM.** A single-player open-source game. Screen capture at 5–10 Hz goes into the module's ring buffer. | A fixture save with a "dark" scene (static frames) trips K5's watchdog within its time to live and forces a re-plan | M |
-| A5m | **The latent predictor, as a study.** A LeWorldModel-sized JEPA trained on SITL rollouts, used for short-horizon MPC, compared with a baseline (straight-line planning with the envelope). | A written result: planning latency, mission success and envelope trips for both. The JEPA is kept only if it beats the baseline (D6) | L |
+| A5m | **The latent predictor, as a study.** A LeWorldModel-sized JEPA trained on SITL rollouts, used for short-horizon MPC, compared with a baseline (straight-line planning with the envelope). Three arms, collapse checks on every run, and latent surprise logged; see the notes below. | A written result: planning latency, mission success and envelope trips for each arm, over at least five seeds, with each run's collapse check. A JEPA arm is kept only if it beats the baseline (D6) | L |
+
+Notes on A5m, from the 2026 JEPA work (sources at the end):
+
+- **Arms.** (1) The baseline. (2) LeWorldModel as published, with SIGReg as its only
+  anti-collapse term. (3) The same model plus a training-only inverse-dynamics head that must pick
+  each transition's action out of the batch (Action-NCE). SITL logs every action, so it needs no
+  extra labels, and the head is dropped at inference, so planning cost is unchanged. SIGReg stops
+  collapse but is reported to leave latents that miss physical properties in fast dynamics, and
+  its fixed Gaussian geometry to hold back a multi-object task; arm 3 tests whether that matters
+  for a drone in wind. A depth or Fourier auxiliary head is a later arm, only if arm 3 helps.
+- **Collapse checks.** Collapse leaves the loss near zero, and effective rank alone can look high
+  when every scene maps to the same vector plus noise. Each run logs effective rank *and* the mean
+  pairwise distance between embeddings of different scenes, and a run whose distances fall
+  toward zero is marked collapsed rather than averaged in. SADL reports baseline collapse in half
+  of ten seeds, so one seed proves nothing.
+- **Planner cost.** The first planner is the usual sampling search (CEM). If its latency breaks
+  the control loop's budget, an INTACT-style learned goal-to-action operator with a small
+  verification set is the candidate to try next. Its proposals still pass A2m's envelope like any
+  other setpoint, and it is judged against the same baseline.
+- **Latent surprise.** Log the distance between predicted and observed embeddings at each step. It
+  is not wired to anything in 1.0; the result says whether it separates normal flight from
+  injected faults well enough to become a second signal for K5's watchdog after 1.0.
+- **Code taken from outside.** Only from the authors' own repositories, pinned to a commit, never
+  from mirrors. A pin of SADL must come after its December 2026 fix for batch-norm leakage in the
+  projector.
 
 Real hardware is not in 1.0. It needs its own safety case: tethered tests, a hardware kill switch,
 and the user's local rules for flying.
@@ -255,8 +287,23 @@ and the user's local rules for flying.
 - Lumine 2: [README](https://raw.githubusercontent.com/LumineResearch/Lumine2/main/README.md);
   the original Lumine is [arXiv 2511.08892](https://arxiv.org/abs/2511.08892). Reported results
   differ between secondary sources and were not checked here.
-- LeWorldModel and SIGReg: [arXiv 2603.19312](https://arxiv.org/abs/2603.19312), and a critique
-  of what SIGReg alone guarantees, [arXiv 2609.04264](https://arxiv.org/pdf/2609.04264).
+- LeJEPA and SIGReg: [arXiv 2511.08544](https://arxiv.org/abs/2511.08544). LeWorldModel:
+  [arXiv 2603.19312](https://arxiv.org/abs/2603.19312).
+- What SIGReg leaves out, behind A5m's arm 3 (abstracts only):
+  - "physical representation laziness" in LeWorldModel, with a Fourier auxiliary head,
+    [arXiv 2609.04264](https://arxiv.org/abs/2609.04264);
+  - a contrastive inverse-dynamics head that matches SIGReg on average and reports 80% vs 58% on a
+    multi-object scene task, [arXiv 2608.17542](https://arxiv.org/abs/2608.17542),
+    [code](https://github.com/jackboyla/action-contrastive-jepa);
+  - depth supervision on an 18M-parameter model trained on real outdoor robot video,
+    [arXiv 2607.16314](https://arxiv.org/abs/2607.16314).
+- INTACT, search-free goal-conditioned control: [arXiv 2607.26056](https://arxiv.org/abs/2607.26056),
+  [code](https://github.com/zju3dv/INTACT-JEPA). SADL, the collapse diagnosis and fix:
+  [arXiv 2611.21596](https://arxiv.org/abs/2611.21596), [code](https://github.com/zju3dv/SADL).
+  Their numbers differ between the papers, the READMEs and press coverage, and were not checked
+  here.
+- The December 2026 "solved JEPA" claim and its status: a community tracker,
+  [hhxpoint/solved-jepa](https://github.com/hhxpoint/solved-jepa).
 - MAST, the failure taxonomy behind A4: [arXiv 2503.13657](https://arxiv.org/abs/2503.13657).
 - CaMeL, behind G7 and B5: [arXiv 2503.18813](https://arxiv.org/abs/2503.18813).
 - The "about 20 points from a harness" figure: no source found; to be measured on Aegis's own
