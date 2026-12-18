@@ -27,6 +27,12 @@ const AegisStatus = {
           line: { type: "string" },
           signature: { type: "string" },
           alarming: { type: "boolean" },
+          // The same facts, one by one, for a part that lays them out itself (gui-experimental.js).
+          // A chat the guard hasn't seen has a budget of -1.
+          budget: { type: "number" },
+          untrusted: { type: "array", items: { type: "string" } },
+          paused: { type: "string" },
+          pending: { type: "number" },
         },
         required: ["chat", "line", "signature", "alarming"],
         additionalProperties: false,

@@ -221,21 +221,33 @@ def test_acp_refuses_anything_but_2x_on_stderr(fake_opencode, capsys, version):
     assert calls == [] and out.out == "" and "releases/tag/v2.4.4" in out.err
 
 
-def test_the_2x_status_plugin_has_a_server_part_and_a_terminal_part_that_agree(repo_root):
-    """OpenCode 2.x loads a folder in .opencode/plugins by its file names: `server` and `tui`."""
+def test_the_2x_status_plugin_has_server_terminal_and_desktop_parts_that_agree(repo_root):
+    """OpenCode 2.x loads a folder in .opencode/plugins by its file names: `server`, `tui`, and
+    `gui-experimental.js`, a CommonJS bundle the desktop app's windows run."""
     folder = repo_root / ".opencode" / "plugins" / "aegis-status"
-    assert sorted(p.name for p in folder.iterdir()) == ["server.ts", "tui.ts"]
+    assert sorted(p.name for p in folder.iterdir()) == ["gui-experimental.js", "server.ts", "tui.ts"]
 
     def definition(name: str) -> str:
         source = (folder / name).read_text(encoding="utf-8")
-        assert [line for line in source.splitlines() if line.startswith("export ")] == ["export default {"]
-        return source[source.index("const AegisStatus = {") : source.index("} as const")]
+        end = "} as const" if name.endswith(".ts") else "}\n\nconst EVERY_MS"
+        return source[source.index("const AegisStatus = {") : source.index(end)]
 
-    assert definition("server.ts") == definition("tui.ts")  # the RPC both parts use, copied in each
+    for name in ("server.ts", "tui.ts"):
+        source = (folder / name).read_text(encoding="utf-8")
+        assert [line for line in source.splitlines() if line.startswith("export ")] == ["export default {"]
+    # The RPC all three parts use, copied in each.
+    assert definition("server.ts") == definition("tui.ts") == definition("gui-experimental.js")
     server = (folder / "server.ts").read_text(encoding="utf-8")
     assert "ctx.rpc.register(AegisStatus" in server and "AEGIS_CLIENT_TOKEN" in server
     tui = (folder / "tui.ts").read_text(encoding="utf-8")
     assert "context.client.rpc(AegisStatus)" in tui and "AEGIS_CLIENT_TOKEN" not in tui  # the token stays in the server
+    gui = (folder / "gui-experimental.js").read_text(encoding="utf-8")
+    assert "ctx.client\n            .rpc(AegisStatus)" in gui and "AEGIS_CLIENT_TOKEN" not in gui
+    # Only the modules the desktop app shares with a plugin's window part, and no import syntax:
+    # the app runs the file as a CommonJS function.
+    assert re.findall(r'require\("([^"]+)"\)', gui) == ["@opencode/plugin/gui", "solid-js"]
+    assert not re.search(r"^\s*(import|export) ", gui, re.MULTILINE)
+    assert gui.rstrip().endswith("module.exports = { default: { icons: { shield: SHIELD }, setup }, view }")
 
 
 def test_the_chat_plugin_signs_what_the_guard_verifies(repo_root):

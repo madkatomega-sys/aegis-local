@@ -151,8 +151,9 @@ then on**. There are two ways to handle that:
   version does this.
 - **Show untrusted values beside the chat, not in it.** If a program's output went to a view the person
   reads and the model doesn't, a planner that only ever got handles back would stay clean for the whole
-  chat. No such view exists yet. The guard has only an admin status endpoint, and the browser page shows
-  no status under OpenCode 2.x (G6). A display for program output is a later step.
+  chat. No such view exists yet. The browser page can't have one under OpenCode 2.x, but since G6 the
+  desktop app runs a window part of the Aegis status plugin, and OpenCode's window API also has panels
+  beside the chat. A display for program output there is a later step.
 
 ### In a hierarchy
 
