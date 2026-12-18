@@ -8,6 +8,14 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- The OpenCode desktop app is supported, and shows each chat's Aegis status (G6). A pill above the
+  message box says "Aegis: clean", or that the chat has read untrusted content, has calls waiting for
+  approval, is paused, or is low on calls; its menu lists each. It is the status plugin's window part,
+  `.opencode/plugins/aegis-status/gui-experimental.js`, which the app loads from `OPENCODE_CONFIG_DIR`
+  with the other plugins. OpenCode marks that API experimental. `docs/validation/desktop_check.py`
+  passed on 2.4.4, and now also runs the pill's code as the app's windows do and checks it against the
+  guard's ledger ([evidence](docs/validation/desktop-status-2026-12-18-windows11-rtx4070/README.md)).
+  The browser page still shows no status: it loads no plugin's window part, and the guide says why.
 - A design for planner programs, per-value taint's second step (G7, [design](docs/design/planner-programs.md)).
   A planner chat would write one program from the user's request, before reading anything untrusted. The
   guard would run it, follow every value back to its sources, and hold a change only when it depends on
@@ -150,6 +158,8 @@ All notable changes to this project are recorded here. The format follows
 
 ### Fixed
 
+- `desktop_check.py` looked for `aegis-hud.ts`, removed with OpenCode 1.x, so it would have failed on
+  2.4.4. It checks the 2.x plugins now.
 - A goal's task is marked done when its own test passes, not only when an agent asks `goal__check`. On A5's
   `invoice` four tasks of five were finished, but the agents ran the tests with `code__run_check` and
   left `goal__check` for when all of them passed, so the goal said 0 of 5. Now the guard records a

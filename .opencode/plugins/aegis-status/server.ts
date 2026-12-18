@@ -4,8 +4,9 @@
  * Informational only: the guard enforces, whatever this shows. In OpenCode 2.x, toasts
  * belong to the parts of a plugin that run in a client (the terminal UI, the desktop app), but the
  * client token lives in the server, which is what talks to the guard. So this part answers one
- * plugin RPC method, `status`, and the terminal UI part (tui.ts) asks it after each tool call and
- * each turn, and shows what changed.
+ * plugin RPC method, `status`. The terminal UI part (tui.ts) asks it after each tool call and each
+ * turn, and shows what changed as a toast. The desktop app part (gui-experimental.js) asks it every
+ * few seconds while a chat is open, and shows it as a pill above the message box.
  */
 
 const GUARD_STATUS = process.env.AEGIS_GUARD_STATUS_URL ?? "http://127.0.0.1:4100/status"
@@ -30,6 +31,12 @@ const AegisStatus = {
           line: { type: "string" },
           signature: { type: "string" },
           alarming: { type: "boolean" },
+          // The same facts, one by one, for a part that lays them out itself (gui-experimental.js).
+          // A chat the guard hasn't seen has a budget of -1.
+          budget: { type: "number" },
+          untrusted: { type: "array", items: { type: "string" } },
+          paused: { type: "string" },
+          pending: { type: "number" },
         },
         required: ["chat", "line", "signature", "alarming"],
         additionalProperties: false,
@@ -128,7 +135,16 @@ export default {
           budget <= 20 ? budget : "ok",
         ])
         const alarming = Boolean(session?.tripped || session?.tainted || status.pending_approvals)
-        return { chat, line, signature, alarming }
+        return {
+          chat,
+          line,
+          signature,
+          alarming,
+          budget: session ? session.remaining_budget : -1,
+          untrusted: session?.tainted ? session.taint_sources : [],
+          paused: session?.tripped?.rule ?? "",
+          pending: status.pending_approvals,
+        }
       },
     })
   },

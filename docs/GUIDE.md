@@ -366,9 +366,14 @@ browser could send there. Always use the address the launcher prints, not OpenCo
 The **+** button starts a chat in the folder you gave the launcher. The page's **Automations** list
 stays empty: the Aegis config turns automations off, and the server refuses to create one.
 
-**Aegis status in the browser.** The browser interface has no status display: OpenCode shows
-toasts only from the parts of a plugin that run in a client, and its page signs in its own requests.
-Use the terminal interface, which has one, or the commands:
+**Aegis status in the browser.** The browser interface has no status display. In OpenCode 2.4.4 a
+plugin shows things only through a part that runs in a client: a terminal part, or a window part
+for the desktop app. The browser page carries the code that runs window parts, but it gets them
+from the desktop app, so in a browser it never loads one
+([evidence](validation/desktop-status-2026-12-18-windows11-rtx4070/README.md)). Under OpenCode 1.x,
+the launcher's proxy added a script of its own to the page. A 2.x page signs its own requests in,
+so such a script could only ask for status with the password the page keeps, and Aegis doesn't
+read it. Use the desktop app or the terminal interface, which both show status, or the commands:
 `python aegis.py status` shows a chat's budget, untrusted-content flag and breaker, and
 `python aegis.py pending` the calls waiting for approval.
 
@@ -603,11 +608,17 @@ without the Aegis token, such as the desktop app's. It shows the Aegis status me
 
 ## 8. The OpenCode desktop app and other clients
 
-**The OpenCode desktop app is experimental with Aegis.** The browser interface above is the
-supported way. The app can work once it's started with the right environment (below), but it has
-no status display, and it hasn't been through the release checks. It stays experimental because a
-status display in it would be a GUI plugin, which the app loads only from your global
-`opencode.json`, as a prebuilt bundle; Aegis doesn't change your global OpenCode config.
+**The OpenCode desktop app works with Aegis once it's started with the right environment
+(below).** A pill above each chat's message box shows that chat's Aegis status: "Aegis: clean", or
+that it has read untrusted content, has calls waiting for approval, is paused, or is running low on
+calls. Its menu lists each, with the calls left before your next message. It reads the guard every
+4 seconds while a chat is open.
+
+The pill is the status plugin's window part, `.opencode/plugins/aegis-status/gui-experimental.js`.
+The app loads it from `OPENCODE_CONFIG_DIR` with the other Aegis plugins, so your own OpenCode config
+stays as it is. OpenCode marks this kind of plugin part experimental, and a later version may change
+it. `docs/validation/desktop_check.py` checks it on the version Aegis is checked with
+([evidence](validation/desktop-status-2026-12-18-windows11-rtx4070/README.md)).
 
 In 0.3 every request through the app seemed to hang. The
 [cause](validation/opencode2-service-2026-11-27-windows11/README.md) is that the app starts
@@ -634,16 +645,13 @@ What you get in the app ([evidence](validation/opencode2-plugins-2026-11-27-wind
 - **The Aegis lockdown, including code mode.** The code-mode tool `execute` runs the agents'
   JavaScript. Inside it, `fetch` is refused, because the config denies `webfetch`. OpenCode's own
   code-mode tools, such as creating Git worktrees, are turned off by name, and so are automations.
-- **A status display in the terminal interface, not in the app.** OpenCode shows toasts only from
-  the parts of a plugin that run in a client. The Aegis status plugin's terminal part
-  (`.opencode/plugins/aegis-status`) shows them, and at start says whether calls are waiting for
-  approval. The app has none; use `python aegis.py status` and
-  `python aegis.py pending`.
+- **The status pill**, above. The terminal interface shows the same status as toasts, from the
+  plugin's terminal part, and at start says whether calls are waiting for approval.
 
-A separate check drives the app's bundled CLI the way its background service does:
-`docs/validation/desktop_check.py`. It isn't part of the release run. The
-[evidence](validation/desktop-client-2026-12-03-windows11/README.md) records a passing run on
-Windows 11.
+A separate check drives the app's bundled CLI the way its background service does, and runs the
+status pill's code the way the app's windows do: `docs/validation/desktop_check.py`. It isn't part of
+the release run, because it needs the app installed. The [evidence](validation/desktop-status-2026-12-18-windows11-rtx4070/README.md) records a passing run on
+OpenCode 2.4.4.
 
 The token in a user environment variable can be read by any program you run, as
 `.aegis/tokens.env` can.
