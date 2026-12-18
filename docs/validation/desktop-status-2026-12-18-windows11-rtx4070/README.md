@@ -1,8 +1,9 @@
 # The desktop app's status display, and the browser page's (G6)
 
 **Result:** the OpenCode desktop app can show Aegis status, and now does. A pill sits above each
-chat's message box. `desktop_check.py` passed on OpenCode 2.4.4, 35 of 35 checks, including the
-pill's own code, run as the app's windows run it. The browser page can't show status under 2.x.
+chat's message box, and a person saw it there. `desktop_check.py` passed on OpenCode 2.4.4, 35 of
+35 checks, including the pill's own code, run as the app's windows run it. The browser page can't
+show status under 2.x.
 
 | | |
 |---|---|
@@ -78,10 +79,19 @@ server, as before; then:
 The script runs under the CLI's own Bun (`BUN_BE_BUN=1 opencode-cli`), so the check needs nothing
 the app doesn't bring.
 
+## In the app's window
+
+After the check, the maintainer restarted the desktop app on this branch and asked a Builder chat to
+list the sandbox workspace. One `execute` call ran, and a pill reading "Aegis: clean", with a green
+shield, appeared above the message box. Its menu, headed "Aegis status for this chat", showed "No
+untrusted content read" and "79 calls left", "until your next message". That matches the guard:
+a fresh budget of 80, less the one call. Reported by the maintainer, with a screenshot that isn't
+kept here because it shows their own chats.
+
 ## What it doesn't cover
 
 - **The window itself.** Stand-ins replace the host's `createKeyed`, signals and registry; the pill
-  is the app's to draw from what the setup gives it. A person hasn't yet looked at the pill in the app's window.
+  is the app's to draw from what the setup gives it. A person checked that part (above).
 - **The release run.** `release_check.py` doesn't run this check, since it needs the app installed.
 
 ## The browser page
