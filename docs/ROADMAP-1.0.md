@@ -40,7 +40,7 @@ Most of the kernel the notes describe is what 0.1 to 0.6 built. Their names map 
 | Human-in-the-loop approval queues | Approvals in the ledger, `aegis.py approve` | No rate limits per destination. No draft-before-publish flow for outbound text |
 | Credential isolation | Tokens in `.aegis/tokens.env`; workers have no network; the GitHub token lives in the guard only | No vault for many secrets, and no way to use a secret without the model seeing it |
 | Hierarchical subgoals, Proposer/Critic/Synthesizer | Goals (A1), the tree in the guard (A3), hierarchies with briefs (A2), failure checks (A4) | Roles are coding roles. Dialectical roles would be new prompts on the same machinery |
-| Tier 2 procedural playbooks | A6 (planned): playbook lessons from failed runs, merged by a person | No store an agent reads at run time, and no provenance or taint on lessons |
+| Tier 2 procedural playbooks | A6: playbook lessons from failed runs, merged by a person | No store an agent reads at run time, and no provenance or taint on lessons |
 | Tier 3 knowledge graph | The writing auditor: FTS5 plus Qdrant hybrid search (L3), NLI citation checks (L4), quote verification | Chunks, not entities and claims; no graph, no versions of an argument |
 | Glass-box telemetry | The ledger (every call, decision, rule, taint and role), goal logs, release-check transcripts | No single trace that joins ledger, breaker, taint and goal events for one run |
 | Swappable modules | Profiles (`AEGIS_PROFILE`), `aegis lean enable`, the web reader behind `AEGIS_WEB_ENABLED` | Enabling is a config edit and a restart. Nothing loads or unloads on demand, and nothing budgets VRAM |

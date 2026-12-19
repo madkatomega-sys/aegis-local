@@ -182,6 +182,44 @@ than one agent on the same fixtures and runs. Otherwise they stay opt-in, with t
 down. `tests/test_goals_eval.py` checks that every task fails as given and passes with the fixture's
 `solution.patch`, that editing a test doesn't count, the proof rules, and the report.
 
+## Prompt proposals from failed runs
+
+`improve.py` (A6) turns failed runs into proposed changes to a role's prompt. A person decides whether one
+goes in. It works on results folders of `goals.py` and `run.py`:
+
+```bash
+python evals/improve.py passages --role planner      # which passages of the prompt may change
+python evals/improve.py propose --from evals/results/<run> --role planner --fixtures shop --out evals/results/planner
+python evals/improve.py score evals/results/planner --fixtures rev --runs 3
+```
+
+`propose` takes the runs that failed, with each one's score, its transcript and its calls from the guard's
+ledger, and asks the local model what cost the most. `--kind lesson` (the default) asks for one line for
+the prompt's "Lessons from past runs", a list that only grows. `--kind prompt` asks for new wording for up
+to three passages. `--fixtures` limits what it learns from, which leaves the other fixtures to score on.
+
+`score` runs each proposal and the prompt as it is, in turns, on fixtures the proposals weren't made from;
+naming one they were made from is an error. It can be stopped and run again: it skips the runs it has.
+Pick fixtures the current prompt sometimes fails: where it always finishes, no proposal can show a gain.
+A planner or a verifier is scored with the `hierarchy` arm of `goals.py`, a builder with `one`, or with
+`run.py`'s fixtures if you name them.
+
+Each proposal ends up in `proposals/<id>/change.diff`, with the reason for it and its scores on top.
+`git apply` skips those lines. Nothing is written to `config/`. To take a proposal, apply its diff on a
+branch, read it, and open a pull request. If it changes `builder.md`, the neutral prompt in `arms/` has to
+change with it.
+
+The code limits what a proposal may say; it doesn't rely on asking the model:
+
+- Passages about the guard, permissions, budgets, what a role can't do, or how a call is written are never
+  offered for change.
+- New text is refused if it brings up those subjects, names a tool the prompt doesn't, or contains an
+  address, an absolute path, an ID, or a name from a fixture.
+- A refused reply goes back to the model with the reason, for three tries at most. `refused.jsonl` keeps them.
+
+These checks look at words. They can't tell whether advice is good, or whether it contradicts a passage it
+leaves alone. That is for the person reading the diff.
+
 ## What a results folder holds
 
 `evals/results/` is ignored by Git. Copy a run you want to keep into `docs/validation/`.
