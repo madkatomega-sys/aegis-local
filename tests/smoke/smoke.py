@@ -48,6 +48,16 @@ def json_values(text: str) -> list[Any]:
     return values
 
 
+def json_record(text: str) -> dict[str, Any]:
+    """The JSON object in a tool's text, or {} when there isn't exactly one. Compare its fields, never
+    the text itself: the spacing is the MCP library's choice (2.4.0 dropped it)."""
+    try:
+        values = json_values(text)
+    except ValueError:
+        return {}
+    return values[0] if len(values) == 1 and isinstance(values[0], dict) else {}
+
+
 def http(url: str, body: Any = None, token: str | None = None, headers: dict[str, str] | None = None):
     data = None if body is None else json.dumps(body).encode()
     req = urllib.request.Request(url, data=data, method="POST" if data is not None else "GET")
@@ -216,13 +226,16 @@ def check_guard(guard: Guard) -> None:
     if "lean__check_theorem" in names:
         print("lean worker")
         ok, text = guard.call(s, "lean__check_theorem", statement="∀ n : Nat, n + 0 = n", proof="by\n  intro n\n  rfl")
-        check("proves a true statement", ok and '"proved": true' in text, text)
+        check("proves a true statement", ok and json_record(text).get("proved") is True, text)
         wrong = "by\n  intro a b\n  rfl"
         ok, text = guard.call(s, "lean__check_theorem", statement="∀ a b : Nat, a + b = b + a", proof=wrong)
-        at_line_3 = '"line": 3' in text and '"severity": "error"' in text
-        check("fails a wrong proof at the step that fails", ok and '"proved": false' in text and at_line_3, text)
+        result = json_record(text)
+        at_line_3 = any(m["severity"] == "error" and m["line"] == 3 for m in result.get("messages", []))
+        check("fails a wrong proof at the step that fails", ok and result.get("proved") is False and at_line_3, text)
         ok, text = guard.call(s, "lean__check_theorem", statement="2 + 2 = 5", proof="by sorry")
-        check("doesn't count sorry as a proof", ok and '"proved": false' in text and "sorryAx" in text, text)
+        result = json_record(text)
+        counted = result.get("proved") is not False or "sorryAx" not in result.get("axioms", [])
+        check("doesn't count sorry as a proof", ok and not counted, text)
     else:
         print("lean worker (off, skipped)")
 
@@ -238,9 +251,9 @@ def check_guard(guard: Guard) -> None:
         ok, text = guard.call(
             s, "writing__verify_quote", chunk_id=chunk, quote="Instructions and data share the same tape"
         )
-        check("verifies a real quote", ok and '"verified": true' in text, text)
+        check("verifies a real quote", ok and json_record(text).get("verified") is True, text)
         ok, text = guard.call(s, "writing__verify_quote", chunk_id=chunk, quote="Turing invented the GPU")
-        check("rejects an invented quote", ok and '"verified": false' in text, text)
+        check("rejects an invented quote", ok and json_record(text).get("verified") is False, text)
 
     print("code worker")
     ok, text = guard.call(s, "code__list_files")
