@@ -34,3 +34,13 @@ def test_a_list_and_nothing(smoke):
 def test_not_json(smoke):
     with pytest.raises(ValueError):
         smoke.json_values("no chunk x")
+
+
+def test_a_record_reads_the_same_however_it_is_spaced(smoke):
+    for text in ('{"proved":true}', '{"proved": true}', '{\n  "proved": true\n}'):
+        assert smoke.json_record(text) == {"proved": True}
+
+
+def test_text_that_is_not_one_record_reads_as_empty(smoke):
+    for text in ("Error: no such chunk", "", "[1]", '{"a": 1}\n{"a": 2}'):
+        assert smoke.json_record(text) == {}
