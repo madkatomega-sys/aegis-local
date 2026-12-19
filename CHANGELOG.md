@@ -8,6 +8,14 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- `evals/improve.py` turns failed eval runs into proposed prompt changes, for a person to merge (A6). It
+  reads each failed run's score, transcript and ledger rows, asks the local model for one lesson or a few
+  reworded passages, and scores the result against the prompt as it is, on fixtures it wasn't made from.
+  Each proposal is a diff with its scores on top; nothing is written to `config/`. Passages about the
+  guard, permissions and budgets are never offered for change, and new text about them is refused. The
+  first two planner lessons showed no gain, so no prompt changed
+  ([evidence](docs/validation/improve-2026-12-18-windows11-rtx4070/README.md)). `evals/goals.py` now
+  records each attempt's range of ledger events.
 - The OpenCode desktop app is supported, and shows each chat's Aegis status (G6). A pill above the
   message box says "Aegis: clean", or that the chat has read untrusted content, has calls waiting for
   approval, is paused, or is low on calls; its menu lists each. It is the status plugin's window part,

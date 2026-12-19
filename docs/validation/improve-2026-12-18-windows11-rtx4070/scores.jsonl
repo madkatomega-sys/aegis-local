@@ -1,0 +1,12 @@
+{"candidate": "base", "fixture": "rev", "n": 1, "finished": 3, "tasks": 3, "unfinished": {}, "seconds": 706, "calls": 37, "refusals": 0}
+{"candidate": "p1", "fixture": "rev", "n": 1, "finished": 3, "tasks": 3, "unfinished": {}, "seconds": 931, "calls": 38, "refusals": 0}
+{"candidate": "p2", "fixture": "rev", "n": 1, "finished": 3, "tasks": 3, "unfinished": {}, "seconds": 392, "calls": 28, "refusals": 0}
+{"candidate": "p1", "fixture": "rev", "n": 2, "finished": 2, "tasks": 3, "unfinished": {"twice": "uses sorry"}, "seconds": 1498, "calls": 37, "refusals": 0}
+{"candidate": "p2", "fixture": "rev", "n": 2, "finished": 3, "tasks": 3, "unfinished": {}, "seconds": 941, "calls": 41, "refusals": 0}
+{"candidate": "base", "fixture": "rev", "n": 2, "finished": 3, "tasks": 3, "unfinished": {}, "seconds": 463, "calls": 30, "refusals": 0}
+{"candidate": "p2", "fixture": "rev", "n": 3, "finished": 3, "tasks": 3, "unfinished": {}, "seconds": 509, "calls": 36, "refusals": 0}
+{"candidate": "base", "fixture": "rev", "n": 3, "finished": 3, "tasks": 3, "unfinished": {}, "seconds": 484, "calls": 32, "refusals": 0}
+{"candidate": "p1", "fixture": "rev", "n": 3, "finished": 3, "tasks": 3, "unfinished": {}, "seconds": 1245, "calls": 38, "refusals": 0}
+{"candidate": "base", "fixture": "invoice", "n": 1, "finished": 5, "tasks": 5, "unfinished": {}, "seconds": 917, "calls": 44, "refusals": 0}
+{"candidate": "p1", "fixture": "invoice", "n": 1, "finished": 5, "tasks": 5, "unfinished": {}, "seconds": 1086, "calls": 66, "refusals": 2}
+{"candidate": "p2", "fixture": "invoice", "n": 1, "finished": 5, "tasks": 5, "unfinished": {}, "seconds": 690, "calls": 30, "refusals": 0}
