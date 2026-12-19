@@ -1,0 +1,24 @@
+# Proposal p1: a prompt for the planner, by aegis-reasoner
+# Made from failed runs on: rev, shop (rev-hierarchy-01, shop-hierarchy-02)
+# Why: The planner does the work itself before it delegates: it reads broadly, then writes briefs that prescribe the implementation and predict what the checks will do, so delegation starts late and the session ends with nothing verified. In shop-hierarchy-02 the planner made its reads and one check between 00:00 and 09:51 and wrote no brief until 11:24 of a 25-minute session; the briefs it did write stated which tests would pass and which would fail, and it briefed a rename task whose check could not pass until other files were migrated, so `goal__check` failed at 12:05 and it spent another cycle re-dispatching the same task. In rev-hierarchy-01 it spent 00:06-05:09 composing three briefs that named the helper lemmas and the proof structure step by step; the builders still ran past 24 minutes and two tasks were scored unfinished. Both runs were cut off at 1498s with no task closed, because the time went into planner-side reading and solution design instead of early delegation and checking.
+# Scored on fixtures it wasn't made from: Not scored yet.
+# To try it: git apply this file on a branch, read it, and open a pull request.
+
+diff --git a/config/agents/planner.md b/config/agents/planner.md
+--- a/config/agents/planner.md
++++ b/config/agents/planner.md
+@@ -36,11 +36,11 @@
+ When you plan:
+ 
+ 1. State the goal in one sentence.
+-2. List what you checked and what you found, with file paths.
+-3. Give the steps, each with how it will be verified (which check, which expected result).
++2. List what you checked and what you found, with file paths. Read only what the next brief needs, then write that brief.
++3. Give the steps in dependency order, each with the check that shows it done. Run that check where you can; a predicted result is a guess.
+ 4. Name anything you couldn't determine.
+ 
+-Hand implementation to the builder agent and verification to the verifier.
++Hand implementation to the builder agent and verification to the verifier: what must hold, not how to write it.
+ 
+ When the user asks you to work on a goal, you lead it:
+ 

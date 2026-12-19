@@ -75,7 +75,7 @@ MAX_EDITS = 3
 TRIES = 3
 TRANSCRIPT_CHARS = 9000
 LEDGER_LINES = 90
-EVIDENCE_CHARS = 36000
+EVIDENCE_CHARS = 24000  # with the prompt and a 16,000-token reply, inside a 32K context
 FEW_RUNS = 3  # per fixture and candidate; under it, the report says so
 
 # Subjects that belong to the guard's policy, its tool rules and the budgets. A passage about one is never
@@ -409,7 +409,8 @@ sentences addressed to the agent. Reply with JSON only:
 {{"diagnosis": "what went wrong and where the records show it", "lesson": "..."}}"""
 
 PROMPT_FORM = """Propose new wording for one to {edits} of these passages, and only these. Keep what is right in them; a
-list item keeps its marker. Give each passage's whole new text.
+list item keeps its marker. Give each passage's whole new text, as one paragraph that is at most about half
+as long again as the old one.
 
 {passages}
 
@@ -445,7 +446,10 @@ def complete(alias: str, messages: list[dict[str, str]], max_tokens: int) -> str
         f"{aegis.ROUTER}/v1/chat/completions", json.dumps(body).encode(), {"Content-Type": "application/json"}
     )
     with urllib.request.urlopen(request, timeout=1200) as response:  # noqa: S310 (loopback)
-        return json.loads(response.read())["choices"][0]["message"].get("content") or ""
+        choice = json.loads(response.read())["choices"][0]
+    if choice.get("finish_reason") == "length":
+        print(f"note: a reply ran out of tokens ({max_tokens}); --max-tokens raises that")
+    return choice["message"].get("content") or ""
 
 
 def propose(ask: Any, role: str, kind: str, prompt: str, records: str, earlier: list[str],
@@ -538,13 +542,13 @@ def verdict(scores: list[dict[str, Any]], candidate: str) -> str:
         f for f, _ in pairs
         if sum(mine[p]["finished"] for p in pairs if p[0] == f) < sum(base[p]["finished"] for p in pairs if p[0] == f)
     })  # fmt: skip
+    p = run.fisher_exact(after, tasks - after, before, tasks - before)
     if after < before:
-        return f"Worse: {counts}. Don't merge it."
+        return f"Worse: {counts}" + (", which could be chance" if few or p >= 0.05 else "") + ". Don't merge it."
     if after == before == tasks:
         return f"No difference can show: both finished all {tasks} tasks. These fixtures are too easy to judge it."
     if after == before:
         return f"No difference: {counts}."
-    p = run.fisher_exact(after, tasks - after, before, tasks - before)
     text = f"Better: {counts} (p = {p:.2g}, counting each task as independent, which flatters it)."
     if worse:
         text += f" But worse on {', '.join(worse)}."
@@ -662,6 +666,8 @@ def cmd_propose(args: argparse.Namespace) -> int:
         )  # fmt: skip
         for one in refused:
             print(f"p{n}: a reply was refused: {'; '.join(one['problems'])}")
+            with (out / "refused.jsonl").open("a", encoding="utf-8") as sink:
+                sink.write(json.dumps({"proposal": f"p{n}", **one}) + "\n")
         if reply is None:
             print(f"p{n}: nothing usable in {TRIES} tries")
             continue
@@ -677,9 +683,12 @@ def cmd_propose(args: argparse.Namespace) -> int:
         (folder / f"{args.role}.md").write_text(changed, encoding="utf-8", newline="\n")
         earlier.append(reply.get("lesson") or " / ".join(edit["text"] for edit in reply["edits"]))
         print(f"p{n}: {reply['diagnosis']}\n    -> {earlier[-1]}")
+    if not load_proposals(out):
+        print(f"\nno proposals; the refused replies are in {out / 'refused.jsonl'}")
+        return 1
     write_report(out)
     print(f"\nproposals in {out}; next: python evals/improve.py score {out}")
-    return 0 if load_proposals(out) else 1
+    return 0
 
 
 def ledger_reader() -> Any:
@@ -712,7 +721,8 @@ def cmd_score(args: argparse.Namespace) -> int:
     configs = {name: candidate_config(out / "scoring" / name / "config", role, text) for name, text in texts.items()}
     about = {"models": stack.models(), "opencode": stack.opencode_version, "minutes": args.minutes,
              "fixtures": fixtures, "runs": args.runs, "commit": goals.commit()}  # fmt: skip
-    (out / "meta.json").write_text(json.dumps(about, indent=2) + "\n", encoding="utf-8")
+    with (out / "meta.jsonl").open("a", encoding="utf-8") as sink:  # one line per `score`: each may differ
+        sink.write(json.dumps(about) + "\n")
     done = {(s["candidate"], s["fixture"], s["n"]) for s in read_jsonl(out / "scores.jsonl")}
     for candidate, fixture, n in plan(list(texts), fixtures, args.runs):
         if (candidate, fixture, n) in done:
@@ -749,7 +759,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--kind", choices=KINDS, default="lesson")
     p.add_argument("--count", type=int, default=2, help="how many proposals (default: 2)")
     p.add_argument("--model", default="aegis-reasoner", help="router alias that proposes (default: %(default)s)")
-    p.add_argument("--max-tokens", type=int, default=12000)
+    p.add_argument("--max-tokens", type=int, default=16000, help="per reply, thinking included")
     p.add_argument("--no-ledger", action="store_true", help="use the transcripts and scores alone")
     p.add_argument("--out", help="results folder (default: evals/results/improve-<time>)")
     p.set_defaults(func=cmd_propose)

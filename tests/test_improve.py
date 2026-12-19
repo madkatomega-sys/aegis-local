@@ -283,7 +283,8 @@ def scores(**finished):
 @pytest.mark.parametrize(
     "base, mine, starts, also",
     [
-        ([1, 1, 1], [0, 1, 1], "Worse", "Don't merge"),
+        ([1, 1, 1], [0, 1, 1], "Worse", "could be chance. Don't merge"),
+        ([3, 3, 3], [0, 0, 0], "Worse", "as it is. Don't merge"),
         ([3, 3, 3], [3, 3, 3], "No difference can show", "too easy"),
         ([1, 2, 1], [2, 1, 1], "No difference: 4 of 9", ""),
         ([1, 1, 1], [1, 2, 1], "Better", "could be chance"),
