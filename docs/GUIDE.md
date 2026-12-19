@@ -606,6 +606,24 @@ The terminal interface works the same way: `python aegis.py opencode ../my-proje
 gives it a server of its own (`--standalone`), so it doesn't attach to a background service started
 without the Aegis token, such as the desktop app's. It shows the Aegis status messages.
 
+### GitHub (optional)
+
+Agents can read a repository's issues, pull requests and files through the guard, from GitHub's hosted
+MCP server. Your own account is enough. Give the guard its own token, not the one your `gh` or OpenCode
+uses:
+
+1. On GitHub, create a [fine-grained token](https://github.com/settings/personal-access-tokens/new) with
+   an expiry date. Under **Only select repositories**, pick only those the agents should see.
+2. Set **Contents**, **Issues** and **Pull requests** to read-only.
+3. In `.env`, set `AEGIS_GITHUB_ENABLED=true` and `GITHUB_PAT` to the token. Then run
+   `python aegis.py up --no-build`.
+
+Other people write issues and pull requests, so the agent sees only a quarantined extraction of each, and
+the chat counts as having read untrusted content: its next change waits for you. Every write to GitHub
+waits for approval in any chat, and deleting a file or forking isn't offered at all. With a read-only
+token, GitHub refuses a write even if you approve it. The extraction is a summary by the local model, so
+open the issue yourself when its exact words matter.
+
 ## 8. The OpenCode desktop app and other clients
 
 **The OpenCode desktop app works with Aegis once it's started with the right environment
@@ -721,6 +739,3 @@ for more.
 | On Linux, containers can't reach the models | See the Linux notes in [PLATFORMS.md](PLATFORMS.md#linux-notes) |
 | Anything else | `python aegis.py status`, then the guard's view: every call is in its audit ledger |
 
-Not verified yet: the GitHub upstream with a real token. It should work as described, but nobody
-has checked it; see
-[PLAN.md](PLAN.md#9-milestones-and-acceptance-criteria).

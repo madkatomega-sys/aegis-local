@@ -1,3 +1,4 @@
+import fnmatch
 import json
 
 import pytest
@@ -51,6 +52,77 @@ def test_mutating_tool_held_only_after_taint(policy):
 def test_always_approval_holds_in_clean_session(policy):
     assert policy.decide("github__create_pull_request", SessionTaint()).action is Action.HOLD
     assert policy.decide("code__reset_workspace", SessionTaint()).action is Action.HOLD
+
+
+# What GitHub's hosted MCP server offered on 2026-12-19 for the toolsets in config/mcp-servers.yaml, split by
+# its own readOnlyHint.
+GITHUB_READS = [
+    "get_commit",
+    "get_file_contents",
+    "get_label",
+    "get_latest_release",
+    "get_release_by_tag",
+    "get_tag",
+    "issue_read",
+    "list_branches",
+    "list_commits",
+    "list_issue_fields",
+    "list_issue_types",
+    "list_issues",
+    "list_pull_requests",
+    "list_releases",
+    "list_repository_collaborators",
+    "list_tags",
+    "pull_request_read",
+    "search_code",
+    "search_commits",
+    "search_issues",
+    "search_pull_requests",
+    "search_repositories",
+]
+GITHUB_WRITES = [
+    "add_comment_to_pending_review",
+    "add_issue_comment",
+    "add_reply_to_pull_request_comment",
+    "create_branch",
+    "create_or_update_file",
+    "create_pull_request",
+    "create_repository",
+    "delete_file",
+    "fork_repository",
+    "issue_write",
+    "merge_pull_request",
+    "pull_request_review_write",
+    "push_files",
+    "sub_issue_write",
+    "update_issue_comment",
+    "update_issue_status",
+    "update_pull_request",
+    "update_pull_request_branch",
+]
+
+
+@pytest.mark.parametrize("tool", GITHUB_READS)
+def test_every_github_read_runs_in_a_clean_chat(policy, tool):
+    assert policy.is_visible(f"github__{tool}")
+    assert policy.decide(f"github__{tool}", SessionTaint()).action is Action.ALLOW
+
+
+@pytest.mark.parametrize("tool", GITHUB_WRITES)
+def test_no_github_write_runs_without_approval(policy, tool):
+    refused = tool in ("delete_file", "fork_repository")
+    assert policy.is_visible(f"github__{tool}") is not refused
+    wanted = Action.DENY if refused else Action.HOLD
+    assert policy.decide(f"github__{tool}", SessionTaint()).action is wanted
+
+
+def test_the_planner_is_offered_no_github_write(repo_root):
+    config = json.loads((repo_root / "config" / "opencode.json").read_text(encoding="utf-8"))
+    off = [name for name, on in config["agent"]["planner"]["tools"].items() if not on]
+    hidden = ("delete_file", "fork_repository")  # the guard offers these to nobody
+    for tool in set(GITHUB_WRITES) - set(hidden):
+        assert any(fnmatch.fnmatchcase(f"aegis_github__{tool}", pattern) for pattern in off), tool
+    assert not any(fnmatch.fnmatchcase(f"aegis_github__{tool}", p) for tool in GITHUB_READS for p in off)
 
 
 # review_checks changes no file: it marks new files in Git's index (intent-to-add) so the diff shows them.
