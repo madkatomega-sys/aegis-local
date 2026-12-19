@@ -429,10 +429,13 @@ def attempt(stack: GoalStack, out: Path, fixture: GoalFixture, agent: str, name:
     if patch.strip():
         (out / "patches" / f"{name}.patch").write_bytes(patch)
     checks = score(fixture, patch)
-    ledger = summarize_events(stack.events_with_roles(first, stack.last_event()))
+    last = stack.last_event()
+    ledger = summarize_events(stack.events_with_roles(first, last))
     return {
         "name": name,
         "goal": goal_id,
+        "ledger_first": first,
+        "ledger_last": last,
         "started": started.isoformat(timespec="seconds"),
         "minutes": minutes,
         "seconds": sum(r["seconds"] for r in rounds),
