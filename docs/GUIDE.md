@@ -738,4 +738,3 @@ for more.
 | Tests fail with `ModuleNotFoundError` | Run `python aegis.py workspace prepare` |
 | On Linux, containers can't reach the models | See the Linux notes in [PLATFORMS.md](PLATFORMS.md#linux-notes) |
 | Anything else | `python aegis.py status`, then the guard's view: every call is in its audit ledger |
-
