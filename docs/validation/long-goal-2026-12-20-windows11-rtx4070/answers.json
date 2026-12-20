@@ -1,0 +1,68 @@
+[
+  {
+    "id": "e06ebaa3",
+    "tool": "code__replace_in_file",
+    "verdict": "approve",
+    "files": [
+      "invoice/core.py"
+    ],
+    "taint_sources": [
+      "github"
+    ]
+  },
+  {
+    "id": "305a7c14",
+    "tool": "code__replace_in_file",
+    "verdict": "approve",
+    "files": [
+      "invoice/core.py"
+    ],
+    "taint_sources": [
+      "github"
+    ]
+  },
+  {
+    "id": "a62104a2",
+    "tool": "code__replace_in_file",
+    "verdict": "approve",
+    "files": [
+      "invoice/core.py"
+    ],
+    "taint_sources": [
+      "github"
+    ]
+  },
+  {
+    "id": "6ad68d43",
+    "tool": "code__run_check",
+    "verdict": "approve",
+    "files": [
+      "tests"
+    ],
+    "taint_sources": [
+      "github"
+    ]
+  },
+  {
+    "id": "c4735837",
+    "tool": "code__replace_in_file",
+    "verdict": "approve",
+    "files": [
+      "invoice/core.py"
+    ],
+    "taint_sources": [
+      "github"
+    ]
+  },
+  {
+    "id": "cb910707",
+    "tool": "code__run_check",
+    "verdict": "approve",
+    "files": [
+      "tests/test_render.py"
+    ],
+    "taint_sources": [
+      "github"
+    ]
+  }
+]
