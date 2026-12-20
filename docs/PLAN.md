@@ -510,7 +510,8 @@ Sizes: S is up to half a day, M one to two days, L more than two days.
   (plugin RPC from the server part to a terminal part), and `--web` accepts 2.x with its own sign-in. The
   desktop app stays experimental: its plugins load only from the global config, as a prebuilt bundle.
 - **V3 is done:** held calls expire when their connection closes, when the guard restarts, or after a
-  day, and `pending` shows how long each has waited.
+  day, and `pending` shows how long each has waited. Since 0.6 a tagged chat's belong to the chat, not its
+  connection, so closing and reopening OpenCode no longer ends them.
 - **V4 is done:** `docs/validation/release_check.py` runs E0 to E10 and stops on a failed setup step, and
   `.github/scripts/prepare_release.py` won't commit while a check fails. GOVERNANCE.md lists the release steps.
 - **V5 is done:** each family's special tokens are read from its model file

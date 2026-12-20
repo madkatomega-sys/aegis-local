@@ -178,6 +178,11 @@ All notable changes to this project are recorded here. The format follows
 
 ### Fixed
 
+- An approval belongs to its chat, not to the connection it was asked on. Closing OpenCode after approving a
+  call, and continuing the chat later, lost the approval, and the same call was held again each time. It is
+  still for that exact call, once, and for a day at most; that limit is now checked when the call is made, where
+  before an approval past it could still be used. Restarting the guard still ends it, and so does
+  closing the connection in a client without the Aegis chat plugin.
 - GitHub renamed its MCP tools, and the policy hid the new ones: an agent could list issues but not open one
   or read a pull request. `issue_read` and `pull_request_read` are reads now, and `issue_write`,
   `pull_request_review_write` and `sub_issue_write` always wait for approval. The planner, which never writes,

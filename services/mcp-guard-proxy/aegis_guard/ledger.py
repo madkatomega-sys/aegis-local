@@ -5,10 +5,11 @@ held for approval wait here until the user approves or denies them out of band
 (`python aegis.py approve <id>`). An approval is good for exactly one execution of exactly the
 call that was held.
 
-A held call that can no longer be used expires: when its chat's connection closes, when the guard
-restarts (an approval matches only the connection that asked, and connections don't survive a
-restart), and, if a maximum age is set, when nobody has decided on it in time. An approval that was
-given but not used expires the same way. Expired calls stay in the table, with a note saying why.
+A held call, and the approval of it, belong to whoever asked (`owner`): the chat, when the call has a
+signed chat tag, and otherwise the connection. A chat can be continued on another connection, so its
+held calls outlive the one it asked on; an untagged connection's expire when it closes. Both expire
+when the guard restarts, which may bring another policy, and, if a maximum age is set, that long after
+the call was held, approved or not. Expired calls stay in the table, with a note saying why.
 """
 
 from __future__ import annotations
@@ -56,10 +57,16 @@ CREATE INDEX IF NOT EXISTS approvals_lookup ON approvals (session, digest, statu
 """
 
 
+def owner(connection: str, chat_id: str = "") -> str:
+    """Whose approvals a call can use. `chat_id` must come from a verified tag; the prefix keeps a chat's ID
+    from ever matching a connection's."""
+    return f"chat:{chat_id}" if chat_id else connection
+
+
 @dataclass(frozen=True)
 class PendingApproval:
     id: str
-    session: str
+    session: str  # its owner (see `owner`)
     tool: str
     arguments: dict[str, Any]
     reason: str
@@ -188,6 +195,7 @@ class Ledger:
 
     def consume_approval(self, session: str, digest: str) -> bool:
         """If this exact call was approved, mark the approval used and return True."""
+        self.expire_stale()  # an approval past its age isn't good, whether or not anyone has listed them since
         with self._lock:
             row = self._db.execute(
                 "SELECT id FROM approvals WHERE session = ? AND digest = ? AND status = 'approved' "

@@ -27,7 +27,8 @@ chat's connection: when that closes, the approval expires. The check now keeps o
 as a person's OpenCode does.
 
 The same happens to a person who closes OpenCode after approving a call and before the agent repeats it, though
-the chat itself can be continued. The guide says so now. The guard is unchanged.
+the chat itself can be continued. The guard was unchanged for
+the run above. Since then an approval belongs to its chat and is still good after a reconnect.
 
 ## Limits
 

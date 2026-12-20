@@ -1404,7 +1404,9 @@ def cmd_pending(args: argparse.Namespace) -> int:
         print("nothing is waiting for approval")
     for item in pending:
         waiting = waited(item["waiting_seconds"])
-        print(f"[{item['id']}] {item['tool']}  (session {item['session'][:8]}, waiting {waiting})")
+        chat = item["session"].removeprefix("chat:")
+        who = f"session {chat[:8]}" if chat == item["session"] else f"chat {chat[:12]}"
+        print(f"[{item['id']}] {item['tool']}  ({who}, waiting {waiting})")
         print(f"    why held: {item['reason']}")
         if item["taint_sources"]:
             print(f"    session read untrusted content from: {', '.join(item['taint_sources'])}")
