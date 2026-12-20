@@ -1612,9 +1612,33 @@ def confirm_in_sandbox(
     return json.loads(result.stdout)
 
 
+def review_open(args: argparse.Namespace) -> int:
+    """Open pull requests that collide: overlaps, what needs what, and an order. Only reads GitHub."""
+    import aegis_open as ao
+
+    if args.repo or args.task:
+        die("--open compares a repository's pull requests; it takes no --repo or --task")
+    try:
+        result, merged, notes = ao.run(args.open, settings().get("GITHUB_PAT", ""), args.merged)
+    except (ValueError, ao.GitHubError) as exc:
+        die(str(exc))
+    if args.json:
+        print(json.dumps(ao.as_json(result, notes), indent=2))
+        return 0
+    print(ao.report(result))
+    if merged is not None:
+        print(ao.notes_report(merged, notes))
+    return 0
+
+
 def cmd_review(args: argparse.Namespace) -> int:
     """Review before a pull request: the deterministic checks, then the reviewer model, and with --task
     the change against its task. On a local repository's changes with --repo, otherwise on the sandbox's."""
+    if args.open:
+        return review_open(args)
+    if args.merged is not None:
+        die("--merged goes with --open OWNER/NAME")
+
     import aegis_intent as ai
     import aegis_reviewer as rv
 
@@ -1934,6 +1958,14 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--new-loop", action="store_true", help="start this change's count of review rounds afresh")
     p.add_argument(
         "--max-rounds", type=int, help="reviews of one change before it goes to a person (config/review.toml: 3)"
+    )
+    p.add_argument(
+        "--open",
+        metavar="OWNER/NAME",
+        help="compare a GitHub repository's open pull requests instead: overlaps and a merge order (only reads)",
+    )
+    p.add_argument(
+        "--merged", type=int, metavar="N", help="with --open: what to tell the other pull requests once N merges"
     )
     p.set_defaults(func=cmd_review)
 

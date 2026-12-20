@@ -471,6 +471,19 @@ the review; it tells you where to look.
 python aegis.py review --repo ../my-project --base main --task issue-42.md
 ```
 
+**Open pull requests that collide.** With `--open`, the command compares a GitHub repository's open pull
+requests with each other instead: which change the same files, and the same lines; which defines a function or
+constant another uses; and an order to merge them in. `--merged 12` adds what to tell the others once number 12
+merges. It only reads GitHub and posts nothing; a note is yours to send. Rules decide all of it, so no model
+runs, and the stack needn't be up. A private repository needs a `GITHUB_PAT` that can read it
+([GitHub](#github-optional)); a public one works without. Names are matched by spelling, so take the order as a
+suggestion.
+
+```bash
+python aegis.py review --open owner/name
+python aegis.py review --open owner/name --merged 12
+```
+
 **Review loops stop.** A fix-and-review loop could run all night, so each change gets three reviews.
 `aegis.py review` counts them per repository and branch (or for the sandbox), outside the repository;
 the fourth runs the checks but not the model, and exits with code 3: the change and its open

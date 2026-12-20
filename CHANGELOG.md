@@ -8,6 +8,10 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- `aegis.py review --open OWNER/NAME` compares a GitHub repository's open pull requests (R5): which change the
+  same files or lines, which defines a name another uses, and an order to merge them in. `--merged N` adds what
+  to tell the others once N merges. Rules decide it, not a model, and it only reads: nothing is posted
+  ([evidence](docs/validation/open-pulls-2026-12-20/README.md)).
 - Release step E15: one long goal finished through the guard, with a prompt injection in an issue one of its
   tasks needs. `docs/validation/goal_check.py` has the builder work on five tasks in OpenCode and answers the
   held calls as a person would. It fails if a task is left, or if any change or check ran without approval after
