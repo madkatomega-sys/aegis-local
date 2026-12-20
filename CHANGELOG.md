@@ -8,6 +8,10 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- The GitHub upstream works with a real token (G5). Through the guard, agents read issues, pull requests,
+  diffs and files from GitHub's hosted MCP server, quarantined, and every write waits for approval. The
+  guide says how to set it up with a read-only, fine-grained token. `docs/validation/github_check.py`
+  checks it live on a scratch repository ([evidence](docs/validation/github-2026-12-19-windows11-rtx4070/README.md)).
 - `evals/improve.py` turns failed eval runs into proposed prompt changes, for a person to merge (A6). It
   reads each failed run's score, transcript and ledger rows, asks the local model for one lesson or a few
   reworded passages, and scores the result against the prompt as it is, on fixtures it wasn't made from.
@@ -166,6 +170,10 @@ All notable changes to this project are recorded here. The format follows
 
 ### Fixed
 
+- GitHub renamed its MCP tools, and the policy hid the new ones: an agent could list issues but not open one
+  or read a pull request. `issue_read` and `pull_request_read` are reads now, and `issue_write`,
+  `pull_request_review_write` and `sub_issue_write` always wait for approval. The planner, which never writes,
+  is no longer offered GitHub's comment, push and `*_write` tools.
 - `desktop_check.py` looked for `aegis-hud.ts`, removed with OpenCode 1.x, so it would have failed on
   2.4.4. It checks the 2.x plugins now.
 - A goal's task is marked done when its own test passes, not only when an agent asks `goal__check`. On A5's

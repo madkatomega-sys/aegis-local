@@ -82,6 +82,9 @@
         "aegis_github__create_*": false,
         "aegis_github__update_*": false,
         "aegis_github__merge_*": false,
+        "aegis_github__add_*": false,
+        "aegis_github__push_*": false,
+        "aegis_github__*_write": false,
         "aegis_web__*": false
       }
     },
