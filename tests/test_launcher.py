@@ -667,6 +667,17 @@ def test_pending_says_how_long_a_call_has_waited(seconds, words):
     assert aegis.waited(seconds) == words
 
 
+@pytest.mark.parametrize(
+    ("owner", "shown"), [("0123456789abcdef", "session 01234567,"), ("chat:ses_d6e31123affe", "chat ses_d6e31123,")]
+)
+def test_pending_names_the_chat_or_the_connection(monkeypatch, capsys, owner, shown):
+    item = {"id": "a1", "tool": "code__apply_patch", "session": owner, "waiting_seconds": 5, "reason": "r",
+            "taint_sources": [], "arguments": {}}  # fmt: skip
+    monkeypatch.setattr(aegis, "_admin", lambda path: {"pending": [item]})
+    aegis.main(["pending"])
+    assert f"({shown} waiting under a minute)" in capsys.readouterr().out
+
+
 def test_deciding_on_an_expired_call_says_why(monkeypatch, capsys):
     import io
     import urllib.error

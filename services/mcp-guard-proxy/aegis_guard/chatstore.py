@@ -16,7 +16,7 @@ A record that can't be read fails closed: the chat comes back marked as having r
 and your own data, with incomplete fingerprints, so everything that waits on those waits. Records not
 changed for `sessions.keep_days` days are deleted when the guard starts.
 
-Held calls aren't kept: a held call belongs to its connection, and still expires when the guard restarts.
+Held calls aren't kept here: they are in the ledger, belong to the chat, and expire when the guard restarts.
 """
 
 from __future__ import annotations

@@ -587,11 +587,11 @@ python aegis.py approve <id>
 python aegis.py deny <id>
 ```
 
-`pending` shows how long each call has waited. A held call expires once no chat can use it: when
-its chat's connection closes, when the guard restarts, or after a day with no decision
-(`approvals.expire_after_minutes` in `config/policy.yaml`; 0 means never). Approving an expired call
-says why it expired; the agent can ask again. So keep OpenCode open between approving a call and telling
-the agent to repeat it: closing it ends the connection, and the approval with it.
+`pending` shows how long each call has waited. An approval is for that exact call, once, in that chat. It
+belongs to the chat, so you can close OpenCode, open it again and continue. It expires a day after the call
+was held, used or not (`approvals.expire_after_minutes` in `config/policy.yaml`; 0 means never), and when
+the guard restarts, as `python aegis.py up` can do. In a client without the Aegis chat plugin it also ends
+when the connection closes. Approving an expired call says why it expired; the agent can ask again.
 
 `pending` also says which of a held call's arguments carry text from untrusted content, and from
 where. If the agent copied a page into a change, you'll see it there. A tool rule can use
