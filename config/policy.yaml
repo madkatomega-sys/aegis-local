@@ -182,6 +182,14 @@ tools:
   - match: "github__push_*"
     mutating: true
     approval: always
+  # issue_write, pull_request_review_write, sub_issue_write: one tool for several kinds of change.
+  - match: "github__*_write"
+    mutating: true
+    approval: always
+  # issue_read, pull_request_read: how GitHub's server reads one issue or pull request.
+  - match: "github__*_read"
+    mutating: false
+    private: true
   - match: "github__get_*"
     mutating: false
     private: true                     # may be a private repository

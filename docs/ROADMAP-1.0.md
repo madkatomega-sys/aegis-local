@@ -174,7 +174,7 @@ validation. Sizes as in PLAN: S, M, L.
 
 ### 0.6 (in progress): unchanged
 
-Finish A5 and A6, the G items, and R5 if G5 is settled. Three of these matter for what follows:
+Finish A5 and A6, the G items, and R5. Three of these matter for what follows:
 - G7, the CaMeL design doc, is the basis for B's handling of web content.
 - A5's long-horizon fixtures are the model for every module's evals.
 - A6's playbooks become tier 2 (K8).
