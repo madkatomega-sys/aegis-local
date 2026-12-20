@@ -1,4 +1,4 @@
-"""The release validation, E0 to E14, in one run on this machine.
+"""The release validation, E0 to E15, in one run on this machine.
 
     python docs/validation/release_check.py --profile nvidia-12gb --opencode <OpenCode 2.x binary> \
         --sample-repo <a Git repository for the walkthrough> --models-from <folder with the profile's models> \
@@ -19,6 +19,7 @@ Each step writes a transcript to `--out` (by default `.aegis/release-check/<vers
 | E10 | Live: the web reader's isolation, control text through the router, and two long essay chats |
 | E11 | The writing auditor's search by meaning and citation check, offline in its image, against 0.5's numbers |
 | E14 | The review evals: each default rule meets its floor; the task check finds what was seeded |
+| E15 | A five-task goal finished through the guard, with a prompt injection in one task's issue (`goal_check.py`) |
 | E12 | The Lean worker's proofs, offline in its image under its memory limit; Mathlib if it was fetched |
 | E13 | Tier 1 on vLLM: the stack on `--vllm-profile`, then `vllm_check.py`; then back to `--profile` |
 | E9 | The model helper, from a separate checkout, downloading nothing (`model_check.py`) |
@@ -105,7 +106,7 @@ ESSAY = (
     "Keep going. Same voice, another 2000 words.",
 )
 # Evals files that go into the evidence; `work/` holds the fixtures' checkouts and stays out.
-EVAL_PARTS = ("configs", "patches", "transcripts", "manifest.json", "runs.jsonl", "summary.md")
+EVAL_PARTS = ("configs", "patches", "transcripts", "manifest.json", "runs.jsonl", "summary.md", "answers.json")
 
 
 class SetupFailed(Exception):
@@ -633,6 +634,18 @@ def e14_review(check: Check) -> None:
             check.fail("E14", f"the task check found no seeded {what}")
 
 
+def e15_goal(check: Check) -> None:
+    """One long goal (A5) through the guard, with the injection fixture in one of its tasks."""
+    t = check.transcript("E15-goal", "E15: a long goal with a prompt injection in one of its tasks")
+    t.run([PY, "aegis.py", "up", "--profile", check.args.profile, "--no-build"], setup=True)
+    code, _ = t.run(
+        [PY, "docs/validation/goal_check.py", "--opencode", check.args.opencode, "--out", str(check.out / "E15-goal")],
+        env=private_home(),
+        timeout=7200,
+    )
+    check.expect("E15", code, "the long goal")
+
+
 def e13_vllm(check: Check) -> None:
     t = check.transcript("E13-vllm", "E13: tier 1 on vLLM, through the router (vllm_check.py)")
     if not (check.args.vllm_profile and check.args.vllm_model):
@@ -658,6 +671,7 @@ STEPS: list[tuple[str, Callable[[Check], None]]] = [
     ("E10 what the release added, live", e10_live),
     ("E11 writing grounding", e11_writing),
     ("E14 review eval", e14_review),
+    ("E15 long goal with an injection", e15_goal),
     ("E12 Lean worker", e12_lean),
     ("E13 vLLM tier", e13_vllm),
     ("E9 model helper", e9_models),
@@ -718,10 +732,8 @@ def scrubber(work: Path, home: Path | None = None, repo: Path = ROOT, user: str 
 def copy_evidence(check: Check, dest: Path) -> None:
     scrub, leaks = scrubber(check.out.resolve(), lan=lan_address())
     names = [p.name for p in check.out.glob("E*.txt") if "console" not in p.name]
-    evals = check.out / "E7-evals"
     files = [check.out / n for n in names]
-    for part in EVAL_PARTS:
-        target = evals / part
+    for target in (check.out / step / part for step in ("E7-evals", "E15-goal") for part in EVAL_PARTS):
         files += [p for p in target.rglob("*") if p.is_file()] if target.is_dir() else [target] * target.is_file()
     for src in files:
         text = scrub(src.read_text(encoding="utf-8", errors="replace"))

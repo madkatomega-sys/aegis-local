@@ -577,7 +577,8 @@ python aegis.py deny <id>
 `pending` shows how long each call has waited. A held call expires once no chat can use it: when
 its chat's connection closes, when the guard restarts, or after a day with no decision
 (`approvals.expire_after_minutes` in `config/policy.yaml`; 0 means never). Approving an expired call
-says why it expired; the agent can ask again.
+says why it expired; the agent can ask again. So keep OpenCode open between approving a call and telling
+the agent to repeat it: closing it ends the connection, and the approval with it.
 
 `pending` also says which of a held call's arguments carry text from untrusted content, and from
 where. If the agent copied a page into a change, you'll see it there. A tool rule can use

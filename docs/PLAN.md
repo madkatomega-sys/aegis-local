@@ -709,7 +709,8 @@ them.
 - E0 to E13 as in 0.5, with E11 (G1) a real step.
 - **E14:** the review eval (R3): each rule on by default meets its precision floor.
 - **E15:** one long-horizon goal (A5) finished through the guard, with the injection fixture in one
-  of its tasks held for approval.
+  of its tasks held for approval. Built: `goal_check.py`, run by `release_check.py`. It
+  [passed on its own](validation/long-goal-2026-12-20-windows11-rtx4070/README.md) on 2026-12-20; the release run repeats it.
 - The Linux run includes E9, E12 and E13 (G2).
 
 ### After 0.6: the road to 1.0
