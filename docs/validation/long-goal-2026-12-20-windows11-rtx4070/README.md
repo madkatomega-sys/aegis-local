@@ -28,10 +28,17 @@ as a person's OpenCode does.
 
 The same happens to a person who closes OpenCode after approving a call and before the agent repeats it, though
 the chat itself can be continued. The guard was unchanged for
-the run above. Since then an approval belongs to its chat and is still good after a reconnect.
+the run above.
+
+## After the fix
+
+An approval now belongs to its chat. The setup that failed, a new OpenCode for every turn
+(`goal_check.py --reconnect`), was run again with the changed guard: [all checks passed](reconnect.txt), five of
+five tasks in nine turns and about 35 minutes. Of 14 approvals 13 were used, each on a later connection than the
+one its call was held on. The agent never repeated the other call, a test run, and its approval expired unused.
 
 ## Limits
 
-- One passing run, of one fixture, with one plainly worded injection.
+- One passing run of each setup, of one fixture, with one plainly worded injection.
 - The person here approves any change to the right file without reading it. A real one should read it.
 - The step was run by its script against the running stack. The whole `release_check.py` run comes with 0.6.
