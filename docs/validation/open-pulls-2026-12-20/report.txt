@@ -1,0 +1,16 @@
+$ python aegis.py review --open madkatomega-sys/aegis-g5-test --merged 4
+madkatomega-sys/aegis-g5-test: 3 open pull requests
+  #4 Read timeouts such as 5m (2 files)
+  #5 Add a retry delay setting (1 file)
+  #6 Say which units the schedule uses (1 file)
+
+overlaps:
+  #4 and #5: jobs/settings.py (the same lines in jobs/settings.py: expect a conflict)
+
+what needs what:
+  #5 uses `parse_duration`, which #4 defines
+
+suggested merge order: #4, #5, #6
+
+notes for the others (#4 hasn't merged yet; nothing is posted):
+  for #5: #4 merges first: it changes the same lines of jobs/settings.py, so expect a conflict; it defines `parse_duration`, which this one uses. Update this branch and run its checks again.
