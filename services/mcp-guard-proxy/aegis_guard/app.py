@@ -47,7 +47,7 @@ from aegis_guard.goals import (
     written_paths,
 )
 from aegis_guard.goals import SOURCE as GOAL_NOTES
-from aegis_guard.ledger import Ledger
+from aegis_guard.ledger import Ledger, owner
 from aegis_guard.policy import Action, Policy, SessionTaint, Trust
 from aegis_guard.quarantine import (
     build_extraction_request,
@@ -107,8 +107,8 @@ async def lifespan(app: FastAPI):
     app.state.router_token = os.environ.get("AEGIS_ROUTER_TOKEN", "")
     app.state.router_url = os.environ.get("AEGIS_ROUTER_URL", "http://model-router:8000/v1").rstrip("/")
     app.state.ledger = Ledger(os.environ.get("AEGIS_LEDGER", "/data/ledger.sqlite"), max_age=_max_age(raw_policy))
-    # Held calls belong to connections, which don't outlive the guard: none from before this start can be made.
-    app.state.ledger.expire(note="the guard restarted, and the chat that asked is gone", before=time.time())
+    # A restart can bring another policy, so what was held or approved under the last one is asked again.
+    app.state.ledger.expire(note="the guard restarted", before=time.time())
     app.state.http = httpx.AsyncClient(timeout=httpx.Timeout(connect=5.0, read=300.0, write=30.0, pool=5.0))
     app.state.upstreams = {spec.name: UpstreamClient(spec, app.state.http) for spec in ServerSpec.load_all(raw_servers)}
     app.state.goals = GoalStore(os.environ.get("AEGIS_GOALS", "/data/goals.sqlite"))
@@ -340,10 +340,11 @@ async def _call_tool(
         state.breaker.note_attempt()
         record("deny", rule=verdict.rule, reason=verdict.reason)
         return _tool_error(f"[AEGIS] Denied: {verdict.reason}.")
-    if verdict.action is Action.HOLD and not ledger.consume_approval(session_id, digest):
+    asker = owner(session_id, state.chat_id)  # the chat, so an approval is still good after OpenCode reconnects
+    if verdict.action is Action.HOLD and not ledger.consume_approval(asker, digest):
         state.breaker.note_attempt()
         approval_id = ledger.request_approval(
-            session=session_id,
+            session=asker,
             tool=name,
             digest=digest,
             arguments=arguments,
@@ -699,7 +700,11 @@ async def mcp_delete(request: Request) -> Response:
         ended = [k for k in sessions if k == connection or k.startswith(f"{connection}:")]
         for key in ended:
             del sessions[key]  # the connection and every chat in it
-        request.app.state.ledger.expire(note="the chat's connection closed", sessions=ended)
+        # A tagged chat's held calls stay, as its saved state does: it can go on over another connection.
+        gone = {connection}
+        if request.app.state.chats is None:  # nothing is saved, so no chat outlives its connection
+            gone |= {owner(*key.split(":", 1)) for key in ended if ":" in key}
+        request.app.state.ledger.expire(note="the chat's connection closed", sessions=sorted(gone))
     return Response(status_code=204)
 
 

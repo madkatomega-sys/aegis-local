@@ -82,8 +82,9 @@ approvals:
   # when_private : hold once the session has read your own data (the default for them)
   # when_exposed : hold once it has read both your own data and untrusted content
   default_for_mutating: when_tainted
-  # A held call that nobody approves or denies expires after this many minutes (0: never). It also
-  # expires when its chat's connection closes or the guard restarts, since no chat can use it then.
+  # A held call expires this many minutes after it was held, approved or not, unless it has been made
+  # (0: never). It belongs to its chat, so closing and reopening OpenCode doesn't end it. A restart of the
+  # guard does, and so does a closed connection for a client without the Aegis chat plugin.
   expire_after_minutes: 1440
 
 sessions:

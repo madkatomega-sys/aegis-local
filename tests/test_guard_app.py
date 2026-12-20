@@ -711,6 +711,88 @@ def test_a_restart_expires_held_calls_from_before_it(guard):
         assert body["status"] == "expired" and "restarted" in body["note"]
 
 
+def close(client: TestClient, connection: str) -> None:
+    client.delete("/mcp", headers={"Authorization": f"Bearer {CLIENT_TOKEN}", "Mcp-Session-Id": connection})
+
+
+def hold_in_chat(client: TestClient, connection: str, chat_id: str = "chat-a") -> None:
+    call(client, connection, "github__get_issue", tagged(chat_id, {"number": 7}))
+    held = call(client, connection, "code__apply_patch", tagged(chat_id, {"diff": "x"}))
+    assert "Held for approval" in text_of(held)
+
+
+@pytest.mark.parametrize("approved_first", [True, False])
+def test_an_approval_is_still_good_after_its_chat_reconnects(guard, approved_first):
+    """E15's first run: closing OpenCode between the approval and the repeat lost the approval, every time."""
+    client, fakes = guard
+    connection = open_session(client)
+    hold_in_chat(client, connection)
+    if approved_first:
+        approve_all(client)
+    close(client, connection)
+    if not approved_first:
+        assert [p["session"] for p in approve_all(client)] == ["chat:chat-a"]
+    again = open_session(client)
+    call(client, again, "code__apply_patch", tagged("chat-a", {"diff": "x"}))
+    assert fakes.patch_calls == [{"diff": "x"}]
+    # Still once, on any connection.
+    for connection in (again, open_session(client)):
+        assert "Held for approval" in text_of(
+            call(client, connection, "code__apply_patch", tagged("chat-a", {"diff": "x"}))
+        )
+    assert len(fakes.patch_calls) == 1
+
+
+def test_a_chats_approval_is_no_other_callers(guard):
+    client, fakes = guard
+    connection = open_session(client)
+    hold_in_chat(client, connection)
+    approve_all(client)
+    hold_in_chat(client, connection, "chat-b")  # another chat, the same call, the same connection
+    call(client, connection, "github__get_issue", {"number": 7})
+    assert "Held for approval" in text_of(call(client, connection, "code__apply_patch", {"diff": "x"}))  # no tag
+    other = call(client, open_session(client), "code__apply_patch", tagged("chat-a", {"diff": "y"}))
+    assert "Held for approval" in text_of(other)  # the chat, another call
+    forged = {"diff": "x", chat.TAG_ARG: chat.sign("chat-a", "not-the-token")}
+    assert "Denied" in text_of(call(client, open_session(client), "code__apply_patch", forged))
+    assert fakes.patch_calls == []
+
+
+def test_an_approved_call_expires_by_age_after_a_reconnect(guard):
+    client, fakes = guard
+    connection = open_session(client)
+    hold_in_chat(client, connection)
+    approve_all(client)
+    close(client, connection)
+    app.state.ledger._db.execute("update approvals set created = created - 86500")
+    again = open_session(client)
+    assert "Held for approval" in text_of(call(client, again, "code__apply_patch", tagged("chat-a", {"diff": "x"})))
+    assert fakes.patch_calls == []
+
+
+def test_a_restart_expires_a_chats_approval_too(guard):
+    """It can bring another policy, so the call is asked about again."""
+    client, fakes = guard
+    hold_in_chat(client, open_session(client))
+    approve_all(client)
+    with restarted(fakes) as after:
+        held = call(after, open_session(after), "code__apply_patch", tagged("chat-a", {"diff": "x"}))
+        assert "Held for approval" in text_of(held) and fakes.patch_calls == []
+
+
+def test_with_no_saved_chats_a_closed_connection_ends_its_chats_approvals(guard):
+    """With keep_days 0 the chat comes back with nothing it had read on record, so its approvals end with it."""
+    client, _ = guard
+    connection = open_session(client)
+    hold_in_chat(client, connection)
+    kept, app.state.chats = app.state.chats, None
+    try:
+        close(client, connection)
+    finally:
+        app.state.chats = kept
+    assert approve_all(client) == []
+
+
 @pytest.mark.parametrize("value", [-1, "soon", True])
 def test_a_bad_expiry_setting_is_refused(value):
     from aegis_guard.app import _max_age
