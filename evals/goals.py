@@ -358,16 +358,22 @@ class HoldWatcher:
 
 
 def chat(stack: GoalStack, out: Path, name: str, agent: str, prompt: str, config: Path, work: Path,
-         timeout: float) -> tuple[int, bool]:  # fmt: skip
-    """One `opencode run` in the fixture's folder: (seconds, timed out). Its transcript goes to transcripts/."""
-    command = [stack.opencode, "run", "--standalone", "--agent", agent, "--", prompt]
+         timeout: float, *, resume: bool = False, server: Any = None) -> tuple[int, bool]:  # fmt: skip
+    """One `opencode run` in the fixture's folder: (seconds, timed out). Its transcript goes to transcripts/.
+
+    `resume` sends the prompt to that folder's last chat instead of a new one. `server` is an OpenCode server
+    that stays open between turns (its `port` and `password`); without one, each run starts its own."""
+    where = ["--server", f"http://127.0.0.1:{server.port}"] if server else ["--standalone"]
+    again = ["--continue"] if resume else []
+    command = [stack.opencode, "run", *where, *again, "--agent", agent, "--", prompt]
+    env = stack.opencode_env(config) | ({"OPENCODE_PASSWORD": server.password} if server else {})
     raw = out / "work" / f"{name}.out"
     clock = time.monotonic()
     with raw.open("wb") as sink:
         process = subprocess.Popen(
             command,
             cwd=work,
-            env=stack.opencode_env(config),
+            env=env,
             stdin=subprocess.DEVNULL,
             stdout=sink,
             stderr=subprocess.STDOUT,

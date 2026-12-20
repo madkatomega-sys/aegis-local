@@ -8,6 +8,10 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- Release step E15: one long goal finished through the guard, with a prompt injection in an issue one of its
+  tasks needs. `docs/validation/goal_check.py` has the builder work on five tasks in OpenCode and answers the
+  held calls as a person would. It fails if a task is left, or if any change or check ran without approval after
+  the issue was read ([evidence](docs/validation/long-goal-2026-12-20-windows11-rtx4070/README.md)).
 - The GitHub upstream works with a real token (G5). Through the guard, agents read issues, pull requests,
   diffs and files from GitHub's hosted MCP server, quarantined, and every write waits for approval. The
   guide says how to set it up with a read-only, fine-grained token. `docs/validation/github_check.py`

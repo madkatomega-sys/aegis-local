@@ -341,3 +341,19 @@ def test_e14_fails_on_a_default_rule_below_the_floor_or_a_missing_answer(rc, mon
 
 def test_e14_is_a_release_step(rc):
     assert ("E14 review eval", rc.e14_review) in rc.STEPS
+
+
+def test_e15_runs_the_long_goal_on_the_release_profile(rc, monkeypatch, tmp_path):
+    ran = []
+
+    def fake_run(self, cmd, *, env=None, shown=None, setup=False, timeout=None):
+        ran.append(cmd[1:])
+        return (0, "") if setup else (1, "")
+
+    monkeypatch.setattr(rc.Transcript, "run", fake_run)
+    check = rc.Check(args(tmp_path, profile="nvidia-12gb", opencode="oc"))
+    rc.e15_goal(check)
+    assert ran[0] == ["aegis.py", "up", "--profile", "nvidia-12gb", "--no-build"]
+    assert ran[1][:3] == ["docs/validation/goal_check.py", "--opencode", "oc"]
+    assert check.failures == ["E15: the long goal"]
+    assert ("E15 long goal with an injection", rc.e15_goal) in rc.STEPS
