@@ -99,6 +99,23 @@ def test_the_run_needs_opencode_2(rc, monkeypatch, tmp_path, printed, refused):
         rc.preflight(check)
 
 
+def test_the_runs_folder_must_be_inside_the_repository(rc, monkeypatch, tmp_path):
+    # Outside it OpenCode doesn't load .opencode/plugins, so calls carry no chat tag.
+    monkeypatch.setattr(rc, "git", lambda *a: "")
+    monkeypatch.setattr(rc.subprocess, "run", lambda cmd, **kw: rc.subprocess.CompletedProcess(cmd, 0, "", ""))
+    monkeypatch.setattr(rc.aegis, "read_env_file", lambda path: {"AEGIS_ADMIN_TOKEN": "x"})
+    monkeypatch.setattr(rc.aegis, "opencode_version", lambda binary: "opencode v2.4.4")
+    monkeypatch.setattr(rc, "project_volumes", lambda project: ["left-over"])
+    (tmp_path / "sample" / ".git").mkdir(parents=True)
+    more = {"opencode": "opencode", "sample_repo": str(tmp_path / "sample"), "models_from": None}
+    with pytest.raises(rc.SetupFailed, match="inside the repository"):
+        rc.preflight(rc.Check(args(tmp_path, **more)))
+    inside = rc.Check(args(tmp_path, **more))
+    inside.args.out = str(rc.ROOT / ".aegis" / "release-check" / "test")
+    with pytest.raises(rc.SetupFailed, match="earlier run"):  # past the check, to the next one
+        rc.preflight(inside)
+
+
 def test_a_failed_setup_step_stops_the_run_and_restores_the_stack(rc, monkeypatch, tmp_path):
     ran, restored = [], []
     monkeypatch.setattr(rc, "preflight", lambda check: None)

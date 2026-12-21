@@ -221,6 +221,11 @@ def preflight(check: Check) -> None:
         raise SetupFailed(f"--sample-repo isn't a Git repository: {check.args.sample_repo}")
     if check.args.models_from and not Path(check.args.models_from).is_dir():
         raise SetupFailed(f"--models-from isn't a folder: {check.args.models_from}")
+    if not Path(check.args.out).resolve().is_relative_to(ROOT.resolve()):
+        # OpenCode finds the repository's .opencode folder, and so the Aegis plugins that sign each call
+        # with its chat, only from a folder inside the repository. Outside it, every chat on one OpenCode
+        # shares its connection's budget, and E15's later chats are refused from their first call.
+        raise SetupFailed(f"--out must be inside the repository, so OpenCode loads .opencode/plugins: {check.args.out}")
     leftover = project_volumes(PROJECT)
     if leftover:
         raise SetupFailed(f"volumes from an earlier run are still there: {' '.join(leftover)}")
@@ -802,7 +807,11 @@ def parse(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--max-gb", type=float, default=0, help="what E9 may download (default: nothing)")
     parser.add_argument("--runs", type=int, default=2, help="runs of each eval fixture")
     parser.add_argument("--schema-runs", type=int, default=25, help="schema requests per tier in the walkthrough")
-    parser.add_argument("--out", default=str(aegis.STATE / "release-check" / aegis.VERSION))
+    parser.add_argument(
+        "--out",
+        default=str(aegis.STATE / "release-check" / aegis.VERSION),
+        help="inside the repository (OpenCode plugins)",
+    )
     parser.add_argument("--evidence", help="copy the transcripts here, without local paths")
     parser.add_argument("--skip", nargs="*", default=[], help="steps to leave out, such as E9")
     return parser.parse_args(argv)
