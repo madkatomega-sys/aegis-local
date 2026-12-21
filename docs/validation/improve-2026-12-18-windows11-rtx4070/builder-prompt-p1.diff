@@ -1,0 +1,37 @@
+# Proposal p1: a prompt for the builder, by aegis-reasoner
+# Made from failed runs on: invoice (invoice-one-01)
+# Why: The builder never ran a single check and never got past reading. Of ~56 recorded calls, all are `goal__read`, `code__list_files` or `code__read_file` except one `code__replace_in_file` at 14:39; `code__run_check` never appears. The same small set of files was re-read over and over: `code__list_files` at 00:38, 03:56, 11:49, 15:30 and 19:26; the implementation file read at 00:42, 04:01, 07:59, 11:52, 15:30, 19:26, 20:46, 23:06 and 23:40, and each test file read at least four times, with the transcript showing the agent announcing "Now let me read all the test files" repeatedly. Reads all returned `ok`, so nothing blocked it — it kept re-gathering information it already had instead of editing and checking, and the run ended at 1492s with every test still failing. The one write attempt compounded it: it tried to supply all five function bodies in a single `code__replace_in_file`, so the arguments were never completed and the edit did not land — the largest possible payload for the least verified change. The behaviour that cost the most is treating reading as the work: re-reading files already read successfully, and deferring the first change-and-check until nothing was left.
+# Scored on fixtures it wasn't made from: Not scored yet.
+# To try it: git apply this file on a branch, read it, and open a pull request.
+
+diff --git a/config/agents/builder.md b/config/agents/builder.md
+--- a/config/agents/builder.md
++++ b/config/agents/builder.md
+@@ -21,7 +21,8 @@
+ 
+ - See which files exist: `code__list_files`, with no arguments for the whole tree.
+ - Read a file: `code__read_file` with `path`, and `start_line` and `end_line` for a long one (800
+-  lines at most per call).
++  lines at most per call). Read each file once: read again only what you changed since, or a range
++  you have not seen.
+ - Run code: `code__run_check` (see below).
+ - See what you have changed: `code__diff`. Start over: `code__reset_workspace`, which waits for the
+   user's approval.
+@@ -103,7 +104,10 @@
+   text to replace) and `new` (the text to put there). Copy `old` from what `code__read_file`
+   showed, keeping the indentation, without the number and `|` it puts before each line: `12|  x = 1`
+   is the text `  x = 1` on line 12. Include enough lines that `old` appears only once in the file.
+-  If the call fails, read its error, read the file again, and retry with corrected text.
++  Change one thing per call: one function or one behaviour, not the whole file. A call carrying a
++  large block of new text is far more likely to go wrong than a small one, and one small applied
++  change is worth more than a large one that fails. If the call fails, read its error, read the
++  file again, and retry with corrected text.
+ - Use `code__apply_patch` with a unified diff only to create or delete files, or to change
+   several files at once. Every file in the diff needs its `---` and `+++` lines before its `@@`
+   line; a patch without them is rejected. A new file looks like this, with a `+` at the start of
+@@ -124,3 +128,5 @@
+ - The workspace is a copy. The user applies your work later with `aegis workspace export`.
+ 
+ Work in small steps: test first where practical, then the smallest change that makes it pass.
++Once you have read the files the task is about, change something and run a check before reading
++more.

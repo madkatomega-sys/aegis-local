@@ -22,7 +22,7 @@ import signal
 import subprocess
 import tempfile
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 LEAN = [os.environ.get("AEGIS_LEAN", "lean")]  # the command; tests put a stand-in here
@@ -32,6 +32,7 @@ MAX_MESSAGES = 50
 MAX_MESSAGE = 2_000  # characters of one message
 STANDARD_AXIOMS = frozenset({"propext", "Classical.choice", "Quot.sound"})
 GOAL = "aegis_goal"
+NUMBERED = re.compile(r" *(\d+)\|(.*)", re.DOTALL)
 NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_'.]*$")
 
 
@@ -131,6 +132,31 @@ def run_lean(source: str, timeout: float) -> Run:
 
 
 SORRY = re.compile(r"declaration uses ['`]sorry['`]")
+NO_GOALS = re.compile(r"no goals\b", re.IGNORECASE)  # "No goals to be solved"
+NO_GOALS_HINT = (
+    "this is an error, not a success: the goal was already solved before this step. "
+    "Delete the step at this line, then check again"
+)
+COMMENT = re.compile(r"/-.*?-/|--[^\n]*", re.DOTALL)
+DECLARATION = re.compile(
+    r"\s*(?:@\[[^\]]*\]\s*)*(?:(?:private|protected|noncomputable|unsafe|partial|nonrec)\s+)*"
+    r"(theorem|lemma|def|abbrev|instance|example|structure|inductive|class|opaque|axiom)\b\s*([^\s:({\[]*)"
+)
+COMMAND = re.compile(r"(?:#|@\[|(?:namespace|section|end|open|variable|universe|import|set_option|attribute|mutual)\b)")
+
+
+def declared_at(source: str) -> list[str | None]:
+    """For each line of `source`, the declaration it is in: its name as written, its keyword if it has none
+    (`example`), or None outside one. It goes by how the line starts, which is enough to say where to look."""
+    plain = COMMENT.sub(lambda m: re.sub(r"[^\n]", " ", m.group()), source)
+    names, current = [], None
+    for line in plain.split("\n"):
+        if found := DECLARATION.match(line):
+            current = found.group(2) or found.group(1)
+        elif COMMAND.match(line):
+            current = None
+        names.append(current)
+    return names
 
 
 def summarize(run: Run, line_offset: int = 0, imports: int = 0) -> dict[str, object]:
@@ -149,6 +175,8 @@ def summarize(run: Run, line_offset: int = 0, imports: int = 0) -> dict[str, obj
             for key in ("line", "end_line"):
                 if isinstance(m.get(key), int):
                     m[key] = m[key] - line_offset  # type: ignore[operator]
+        if m["severity"] == "error" and NO_GOALS.match(str(m["message"])):
+            m["hint"] = NO_GOALS_HINT  # models read Lean's words as saying the proof is done
         messages.append(m)
     errors = [m for m in messages if m["severity"] == "error"]
     sorry = any(SORRY.search(str(m["message"])) for m in messages)
@@ -171,8 +199,37 @@ def summarize(run: Run, line_offset: int = 0, imports: int = 0) -> dict[str, obj
 
 
 def check_file(source: str, timeout: float) -> dict[str, object]:
-    """Check a whole Lean file. ok means no errors; a `sorry` is a warning, reported in uses_sorry."""
-    return summarize(run_lean(source, timeout))
+    """Check a whole Lean file. ok means no errors; a `sorry` is a warning, reported in uses_sorry.
+
+    Each message says which theorem or definition it is in: given only a line, models fix the wrong one."""
+    plain = without_numbers(source)
+    run = run_lean(source if plain is None else plain, timeout)
+    names = declared_at(source if plain is None else plain)
+    messages = []
+    for m in run.messages:
+        line = m.get("line")
+        name = names[line - 1] if isinstance(line, int) and 0 < line <= len(names) else None
+        messages.append({"severity": m["severity"], "in": name, **m} if name else m)
+    result = summarize(replace(run, messages=messages))
+    if plain is not None:
+        result["note"] = (
+            "source had read_file's line numbers; they were taken out, and message lines count from its first line"
+        )
+    return result
+
+
+def without_numbers(source: str) -> str | None:
+    """`source` without the code worker's line numbers ("12|text"), or None if it has none.
+
+    Models often send what read_file showed. Every line must have its number, counting up by one; no
+    Lean file looks like that, so nothing a model meant to write is changed."""
+    lines = [NUMBERED.fullmatch(line) for line in source.removesuffix("\n").split("\n")]
+    if not all(lines):
+        return None
+    numbers = [int(line.group(1)) for line in lines if line]
+    if numbers != list(range(numbers[0], numbers[0] + len(numbers))):
+        return None
+    return "\n".join(line.group(2) for line in lines if line) + "\n"
 
 
 def axioms_of(messages: list[dict[str, object]], name: str, line: int) -> list[str] | None:

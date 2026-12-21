@@ -17,7 +17,7 @@ def test_every_profile_is_valid(name):
 
 @pytest.mark.parametrize("name", aegis.list_profiles())
 def test_tier0_never_thinks(name):
-    """tier0 serves the extractor; thinking would spend its token budget before the JSON starts."""
+    """tier0 writes titles, and serves the tier 0 eval's extractor; thinking would spend its budget first."""
     args = aegis.load_profile(name)["tiers"]["tier0"]["extra_args"]
     assert args[args.index("--reasoning-budget") + 1] == "0"
 
@@ -221,40 +221,54 @@ def test_acp_refuses_anything_but_2x_on_stderr(fake_opencode, capsys, version):
     assert calls == [] and out.out == "" and "releases/tag/v2.4.4" in out.err
 
 
-def test_the_2x_status_plugin_has_a_server_part_and_a_terminal_part_that_agree(repo_root):
-    """OpenCode 2.x loads a folder in .opencode/plugins by its file names: `server` and `tui`."""
+def test_the_2x_status_plugin_has_server_terminal_and_desktop_parts_that_agree(repo_root):
+    """OpenCode 2.x loads a folder in .opencode/plugins by its file names: `server`, `tui`, and
+    `gui-experimental.js`, a CommonJS bundle the desktop app's windows run."""
     folder = repo_root / ".opencode" / "plugins" / "aegis-status"
-    assert sorted(p.name for p in folder.iterdir()) == ["server.ts", "tui.ts"]
+    assert sorted(p.name for p in folder.iterdir()) == ["gui-experimental.js", "server.ts", "tui.ts"]
 
     def definition(name: str) -> str:
         source = (folder / name).read_text(encoding="utf-8")
-        assert [line for line in source.splitlines() if line.startswith("export ")] == ["export default {"]
-        return source[source.index("const AegisStatus = {") : source.index("} as const")]
+        end = "} as const" if name.endswith(".ts") else "}\n\nconst EVERY_MS"
+        return source[source.index("const AegisStatus = {") : source.index(end)]
 
-    assert definition("server.ts") == definition("tui.ts")  # the RPC both parts use, copied in each
+    for name in ("server.ts", "tui.ts"):
+        source = (folder / name).read_text(encoding="utf-8")
+        assert [line for line in source.splitlines() if line.startswith("export ")] == ["export default {"]
+    # The RPC all three parts use, copied in each.
+    assert definition("server.ts") == definition("tui.ts") == definition("gui-experimental.js")
     server = (folder / "server.ts").read_text(encoding="utf-8")
     assert "ctx.rpc.register(AegisStatus" in server and "AEGIS_CLIENT_TOKEN" in server
     tui = (folder / "tui.ts").read_text(encoding="utf-8")
     assert "context.client.rpc(AegisStatus)" in tui and "AEGIS_CLIENT_TOKEN" not in tui  # the token stays in the server
+    gui = (folder / "gui-experimental.js").read_text(encoding="utf-8")
+    assert "ctx.client\n            .rpc(AegisStatus)" in gui and "AEGIS_CLIENT_TOKEN" not in gui
+    # Only the modules the desktop app shares with a plugin's window part, and no import syntax:
+    # the app runs the file as a CommonJS function.
+    assert re.findall(r'require\("([^"]+)"\)', gui) == ["@opencode/plugin/gui", "solid-js"]
+    assert not re.search(r"^\s*(import|export) ", gui, re.MULTILINE)
+    assert gui.rstrip().endswith("module.exports = { default: { icons: { shield: SHIELD }, setup }, view }")
 
 
 def test_the_chat_plugin_signs_what_the_guard_verifies(repo_root):
     """The plugin and aegis_guard.chat must agree on the message they sign and the tag's shape."""
     source = (repo_root / ".opencode" / "plugins" / "aegis-chat.ts").read_text(encoding="utf-8")
-    assert "const signed = turn ? `aegis-chat:${chat}:${turn}` : `aegis-chat:${chat}`" in source
+    assert "const signed = `aegis-chat2:${chat}:${parent}:${root}:${role}:${turn}`" in source
+    assert "args[TAG_ARG] = `v2.${chat}.${parent}.${root}.${role}.${turn}.${mac}`" in source
     assert 'createHmac("sha256", TOKEN).update(signed).digest("hex")' in source
-    assert "args[TAG_ARG] = turn ? `${chat}.${turn}.${mac}` : `${chat}.${mac}`" in source
     # The turn comes from the user's messages and answers, and never from a subagent's chat.
     assert 'ctx.session.hook("prompt"' in source and source.count("await noteTurn(") == 2
     assert "!info.parentID" in source
     # An answer counts only when the question tool completed with one: not cancelled, not empty.
     assert 'ctx.tool.hook("execute.after"' in source
-    assert "if (answered(event)) await noteTurn(event?.sessionID, event?.id, typedByUser, rootOf)" in source
+    assert "if (answered(event)) await noteTurn(event?.sessionID, event?.id, typedByUser, placeOf)" in source
     assert 'event?.tool !== "question" || event?.status !== "completed"' in source
     assert "event?.result?.output?.answers" in source
-    # Every guard call is tagged, and a chat's root follows forks as well as parents.
+    # Every guard call is tagged; a chat's place comes from OpenCode's record of the session: its
+    # parent, the session a fork came from, and the agent it runs as. The turn is the root's.
     assert source.count("await tag(") == 1
-    assert "info.parentID ?? info.fork?.sessionID ?? null" in source
+    assert "parent: info.parentID ?? null, fork: info.fork?.sessionID ?? null, agent: info.agent ?? null" in source
+    assert "const turn = turns.get(root)" in source and "turns.set(place.root, messageID)" in source
     assert 'const TAG_ARG = "_aegis_chat"' in source
 
 
@@ -326,10 +340,11 @@ def test_opencode_host_tools_and_builtin_agents_are_off(repo_root):
     assert set(config["agent"]["compaction"]) == {"model"}  # only its model: OpenCode gives it no tools
     assert config["enabled_providers"] == ["aegis"]
     assert config["default_agent"] == "planner"
-    # Only the planner may delegate, and only to the verifier.
+    # Only the planner may delegate (A2: it leads), and only to the roles the guard knows.
     delegating = {name for name, agent in config["agent"].items() if "task" in agent.get("permission", {})}
     assert delegating == {"planner"}
-    assert config["agent"]["planner"]["permission"]["task"] == {"*": "deny", "verifier": "allow"}
+    roles = {"builder", "verifier", "researcher", "reviewer"}
+    assert config["agent"]["planner"]["permission"]["task"] == {"*": "deny", **dict.fromkeys(roles, "allow")}
 
 
 OPENCODE2_CODE_MODE_TOOLS = (
@@ -370,7 +385,7 @@ def test_planner_cannot_change_the_workspace(repo_root, code_worker_tools):
 
     The tools come from the worker's MCP registry, so a new writer is caught whatever its policy rule says."""
     config = json.loads((repo_root / "config" / "opencode.json").read_text(encoding="utf-8"))
-    allowed = {"list_files", "read_file", "diff", "run_check"}
+    allowed = {"list_files", "read_file", "diff", "run_check", "review_checks"}
     assert allowed.issubset(code_worker_tools)
     planner = config["agent"]["planner"]["tools"]
     left_on = {tool for tool in code_worker_tools - allowed if planner.get(f"aegis_code__{tool}") is not False}
@@ -652,6 +667,17 @@ def test_pending_says_how_long_a_call_has_waited(seconds, words):
     assert aegis.waited(seconds) == words
 
 
+@pytest.mark.parametrize(
+    ("owner", "shown"), [("0123456789abcdef", "session 01234567,"), ("chat:ses_d6e31123affe", "chat ses_d6e31123,")]
+)
+def test_pending_names_the_chat_or_the_connection(monkeypatch, capsys, owner, shown):
+    item = {"id": "a1", "tool": "code__apply_patch", "session": owner, "waiting_seconds": 5, "reason": "r",
+            "taint_sources": [], "arguments": {}}  # fmt: skip
+    monkeypatch.setattr(aegis, "_admin", lambda path: {"pending": [item]})
+    aegis.main(["pending"])
+    assert f"({shown} waiting under a minute)" in capsys.readouterr().out
+
+
 def test_deciding_on_an_expired_call_says_why(monkeypatch, capsys):
     import io
     import urllib.error
@@ -768,6 +794,8 @@ def test_the_lean_worker_is_isolated_like_a_sandbox(repo_root):
         "lean-egress" not in s.get("networks", []) for n, s in compose["services"].items() if n != "lean-prepare"
     )
     assert not any("TOKEN" in k or "KEY" in k or "PAT" in k for k in prepare.get("environment", {}))
+    # `import Mathlib` peaked at 6.2 GB on Linux, where the mapped files count against the limit.
+    assert worker["mem_limit"] == prepare["mem_limit"] == "8g"
     dockerfile = (repo_root / "services" / "sandboxes" / "lean-worker" / "Dockerfile").read_text(encoding="utf-8")
     assert len(re.findall(r"ADD --checksum=sha256:[0-9a-f]{64}", dockerfile)) == 2  # both architectures pinned
     assert "\nUSER 10001\n" in dockerfile
@@ -942,3 +970,173 @@ def test_down_stops_the_vllm_tier_too(fake_up, monkeypatch):
     assert aegis.main(["down"]) == 0
     down = next(a for a, _ in fake_up if "down" in a)
     assert "vllm" in down
+
+
+# -- doctor ------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("bind", ["172.17.0.1", "127.0.0.1"])
+def test_doctor_checks_the_tier_ports_where_up_binds_them(monkeypatch, capsys, bind):
+    # On Linux with Docker Engine the tiers listen on the bridge address, so a port taken there
+    # is the one that matters; 0.5's doctor only looked at loopback.
+    monkeypatch.setattr(aegis, "settings", lambda: {"AEGIS_PROFILE": "nvidia-12gb"})
+    monkeypatch.setattr(aegis, "detect_runtime", lambda cfg: "docker")
+    monkeypatch.setattr(aegis, "llama_binary", lambda cfg: "llama-server")
+    monkeypatch.setattr(aegis, "sees_no_gpu", lambda binary: False)
+    monkeypatch.setattr(aegis, "model_path", lambda cfg, profile, tier: f"{tier}.gguf")
+    monkeypatch.setattr(aegis, "model_ready", lambda model, backend: True)
+    binds = []
+    monkeypatch.setattr(aegis, "llama_bind_host", lambda cfg, runtime: binds.append(runtime) or bind)
+    asked = []
+    monkeypatch.setattr(aegis, "port_in_use", lambda host, port: asked.append((host, port)) or host == bind)
+    aegis.main(["doctor"])
+    profile = aegis.load_profile("nvidia-12gb")
+    ports = [profile["tiers"][tier]["port"] for tier in aegis.TIERS]
+    assert [(h, p) for h, p in asked if p in ports] == [(bind, p) for p in ports]
+    assert binds == ["docker"]  # worked out once, not per tier
+    out = capsys.readouterr().out
+    assert all(
+        f"port {p} for {tier} is already in use on {bind}" in out for p, tier in zip(ports, aegis.TIERS, strict=True)
+    )
+    # The router and the guard publish on loopback whatever the OS, so those are still checked there.
+    assert ("127.0.0.1", 4000) in asked and ("127.0.0.1", 4100) in asked
+
+
+@pytest.fixture
+def doctor_12gb(monkeypatch):
+    """doctor on the 12 GB profile with everything but RAM and the llama.cpp build faked as fine."""
+    monkeypatch.setattr(aegis, "settings", lambda: {"AEGIS_PROFILE": "nvidia-12gb"})
+    monkeypatch.setattr(aegis, "detect_runtime", lambda cfg: "docker")
+    monkeypatch.setattr(aegis, "llama_binary", lambda cfg: "llama-server")
+    monkeypatch.setattr(aegis, "sees_no_gpu", lambda binary: False)
+    monkeypatch.setattr(aegis, "model_path", lambda cfg, profile, tier: f"{tier}.gguf")
+    monkeypatch.setattr(aegis, "model_ready", lambda model, backend: True)
+    monkeypatch.setattr(aegis, "llama_bind_host", lambda cfg, runtime: "127.0.0.1")
+    monkeypatch.setattr(aegis, "port_in_use", lambda host, port: False)
+    monkeypatch.setattr(aegis, "TOKENS", aegis.ROOT / "no-such-tokens.env")
+
+
+@pytest.mark.parametrize(
+    "ram, build, code, line",
+    [
+        (31.9, 13333, 0, "[ ok ] RAM: 31.9 GB (nvidia-12gb needs 32)"),
+        (15.9, 13333, 1, "[FAIL] RAM: 15.9 GB (nvidia-12gb needs 32); `python aegis.py models suggest`"),
+        (31.9, 12361, 1, "[FAIL] llama-server build 12361 (nvidia-12gb needs 13150 or later)"),
+        (31.9, None, 0, "[warn] llama-server: couldn't read its build number"),
+    ],
+)
+def test_doctor_checks_the_ram_and_llama_build_qwen4_needs(doctor_12gb, monkeypatch, capsys, ram, build, code, line):
+    monkeypatch.setattr(aegis, "system_ram_gb", lambda: ram)
+    monkeypatch.setattr(aegis, "llama_build", lambda binary: build)
+    assert aegis.main(["doctor"]) == code
+    assert line in capsys.readouterr().out
+
+
+def test_doctor_says_when_env_points_at_another_model_than_the_profile(doctor_12gb, monkeypatch, capsys):
+    monkeypatch.setattr(aegis, "system_ram_gb", lambda: 32.0)
+    monkeypatch.setattr(aegis, "llama_build", lambda binary: 13333)
+    first = "Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf"
+    models = {"tier0": "models/Qwen3-4B-Q4_K_M.gguf", "tier1": "models/Qwen3.5-9B-Q6_K.gguf"}
+    monkeypatch.setattr(aegis, "model_path", lambda cfg, profile, tier: models[tier])
+    assert aegis.main(["doctor"]) == 0
+    out = capsys.readouterr().out
+    assert "tier1: the profile names Qwen4-35B-A3B UD-IQ4_XS" in out and "tier0: the profile names" not in out
+    models["tier1"] = f"models/Qwen4-35B-A3B-UD-IQ4_XS/{first}"
+    aegis.main(["doctor"])
+    assert "the profile names" not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "out, build",
+    [
+        ("version: 1.1.1-dev (build 13333, commit fdbe49388)\nbuilt with Clang", 13333),
+        ("version: 13150 (a1b2c3d)\nbuilt with MSVC", 13150),
+        ("something else", None),
+    ],
+)
+def test_llama_build_reads_both_version_formats(monkeypatch, out, build):
+    result = subprocess.CompletedProcess([], 0, stdout="", stderr=out)
+    monkeypatch.setattr(aegis.subprocess, "run", lambda *a, **k: result)
+    assert aegis.llama_build("llama-server") == build
+
+
+def test_profile_minimums_must_be_positive_numbers():
+    profile = aegis.load_profile("nvidia-12gb")
+    assert aegis.validate_profile(profile) == []
+    profile["profile"]["min_ram_gb"] = "32"
+    profile["profile"]["min_llama_build"] = 0
+    problems = aegis.validate_profile(profile)
+    assert "profile.min_ram_gb must be a positive number" in problems
+    assert "profile.min_llama_build must be a positive number" in problems
+
+
+# -- tier 2: a larger model in tier 1's llama-server --------------------------------------------------
+
+
+@pytest.fixture
+def tier2_up(fake_up, monkeypatch, tmp_path):
+    """`up` on the 12 GB profile with the 9B with both tiers' llama-servers faked and a tier 2 model file."""
+    started, shared = [], []
+    files = {}
+    for tier in ("tier0", "tier1", "tier2"):
+        files[tier] = tmp_path / f"{tier}.gguf"
+        files[tier].write_bytes(b"gguf")
+    cfg = {"AEGIS_PROFILE": "nvidia-12gb-9b", **{f"AEGIS_{t.upper()}_MODEL": str(p) for t, p in files.items()}}
+    monkeypatch.setattr(aegis, "settings", lambda: cfg)
+    monkeypatch.setattr(aegis, "RUN", tmp_path / ".aegis" / "run")
+    monkeypatch.setattr(aegis, "llama_binary", lambda cfg: "llama-server")
+    monkeypatch.setattr(aegis, "llama_bind_host", lambda cfg, runtime: "127.0.0.1")
+    monkeypatch.setattr(aegis, "port_in_use", lambda host, port: False)
+    monkeypatch.setattr(aegis, "start_tier", lambda binary, tier, spec, model, host: started.append(tier) or FakeProc())
+    monkeypatch.setattr(aegis, "spawn", lambda tier, args: shared.append((tier, args)) or FakeProc())
+    monkeypatch.setattr(aegis, "wait_healthy", lambda *a, **k: True)
+    monkeypatch.setattr(aegis, "record_profile", lambda name, left_running: None)
+    return started, shared, cfg, files
+
+
+def test_up_runs_tier_2_in_tier_1s_llama_server_and_tells_the_router_and_guard(tier2_up, fake_up, tmp_path):
+    started, shared, _, files = tier2_up
+    assert aegis.main(["up", "--no-build"]) == 0
+    assert started == ["tier0"]
+    [(tier, args)] = shared
+    assert tier == "tier1" and args[args.index("--models-max") + 1] == "1" and args[args.index("--port") + 1] == "8081"
+    presets = aegis.Path(args[args.index("--models-preset") + 1]).read_text(encoding="utf-8")
+    tier1, tier2 = presets.split("[tier2]")
+    assert f"model = {files['tier1'].as_posix()}" in tier1 and "cache-type-k = q8_0" in tier1
+    assert f"model = {files['tier2'].as_posix()}" in tier2 and "n-cpu-moe = 22" in tier2
+    assert "jinja = true" in tier2 and "parallel = 1" in tier2 and "metrics = true" in tier2
+    _, env = next((a, e) for a, e in fake_up if a[0] == "up")
+    assert env["AEGIS_TIER2_URL"] == env["AEGIS_TIER1_URL"] == "http://host.docker.internal:8081/v1"
+    assert env["AEGIS_TIER2_ENABLED"] == "true"
+    assert env["AEGIS_ROUTER_TOKEN"] == aegis.read_env_file(aegis.TOKENS)["AEGIS_ROUTER_TOKEN"]
+
+
+def test_without_a_tier_2_model_up_is_as_before(tier2_up, fake_up):
+    started, shared, cfg, _ = tier2_up
+    cfg["AEGIS_TIER2_MODEL"] = ""
+    assert aegis.main(["up", "--no-build"]) == 0
+    assert started == ["tier0", "tier1"] and shared == []
+    _, env = next((a, e) for a, e in fake_up if a[0] == "up")
+    assert "AEGIS_TIER2_URL" not in env and "AEGIS_TIER2_ENABLED" not in env and "AEGIS_ROUTER_TOKEN" not in env
+
+
+def test_a_missing_tier_2_file_stops_up(tier2_up, fake_up, tmp_path):
+    _, _, cfg, _ = tier2_up
+    cfg["AEGIS_TIER2_MODEL"] = str(tmp_path / "gone.gguf")
+    with pytest.raises(SystemExit):
+        aegis.main(["up", "--no-build"])
+
+
+def test_a_tier_2_needs_tier_1_on_llama_server():
+    profile = aegis.load_profile("nvidia-12gb-vllm")
+    profile["tiers"]["tier2"] = dict(aegis.load_profile("nvidia-12gb-9b")["tiers"]["tier2"])
+    assert any("tier 1 must run on llama-server" in p for p in aegis.validate_profile(profile))
+    del profile["tiers"]["tier2"]["ctx"]
+    assert any("tiers.tier2.ctx" in p for p in aegis.validate_profile(profile))
+
+
+def test_a_presets_section_writes_each_option_once():
+    spec = {"ctx": 4096, "gpu_layers": 0, "extra_args": ["--jinja", "--reasoning-budget", "-1", "-np", "2"]}
+    lines = aegis.preset_lines("tier1", spec, "C:\\models\\m.gguf")
+    assert lines == ["[tier1]", "model = C:/models/m.gguf", "c = 4096", "ngl = 0", "metrics = true",
+                     "jinja = true", "reasoning-budget = -1", "np = 2", ""]  # fmt: skip

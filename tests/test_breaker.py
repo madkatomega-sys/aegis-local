@@ -150,6 +150,8 @@ def test_config_from_policy_file(repo_root):
     config = BreakerConfig.from_policy(raw)
     assert config.max_tool_calls == raw["budgets"]["max_tool_calls_per_session"]
     assert config.near_miss_similarity == raw["breaker"]["near_miss"]["similarity"]
+    assert config.near_miss_embedding == raw["breaker"]["near_miss"]["embedding_similarity"] == 0.93
+    assert BreakerConfig.from_policy({}).near_miss_embedding == 0  # off unless a policy turns it on
 
 
 def test_progress_call_lets_a_failed_check_run_again():
@@ -202,10 +204,11 @@ def test_patches_between_failing_runs_do_not_break_the_failure_streak():
 
 
 # Similarities measured with the writing auditor's embedding model (bge-small-en-v1.5, ONNX) and with
-# difflib, between consecutive canonical argument strings of three-call chains. Embedding similarity is
-# built and tested (L3), but the guard still uses difflib; whether to switch is decided from the ledger.
-# Embeddings need their own threshold: one reworded step scored 0.919, under difflib's 0.92.
-EMBEDDING_THRESHOLD = 0.90
+# difflib, between consecutive canonical argument strings of three-call chains (L3). The guard asks the
+# auditor for embedding scores and passes them to `check` (G4); the threshold, 0.93, comes from replaying
+# the near-miss rule over the eval ledgers (docs/validation/breaker-similarity-2026-12-17-windows11-rtx4070).
+# Embeddings are off unless the policy sets a threshold; the shipped policy does.
+EMBEDDING = BreakerConfig(near_miss_embedding=0.93)
 CHAINS = {
     "path": (
         [{"path": "src/utils/parse_config.py"}, {"path": "src/utils/config_parser.py"},
@@ -222,32 +225,101 @@ CHAINS = {
          {"query": "who maintains the release notes"}],
         [(0.667, 0.500), (0.721, 0.447)],
     ),
+    # From the ledger: a new file's patch written three times, and none of them applied.
+    "patch": (
+        [{"diff": "--- /dev/null\n+++ b/shop/dates.py\n@@ -0,0 +1,36 @@"},
+         {"diff": "--- /dev/null\n+++ b/shop/dates.py\n@@ -0,0 +1,36 @@\n+def parse_date(text):"},
+         {"diff": "--- /dev/null\n+++ b/shop/dates.py\n@@ -0,0 +1,40 @@\n+def parse_date(text):"}],
+        [(0.989, 0.901), (0.999, 0.998)],
+    ),
+    # From the ledger: a replacement retried with spaces, then tabs, all failing to match, at 0.926 once:
+    # under the threshold, and so allowed.
+    "whitespace": (
+        [{"path": "invoice/core.py", "new": "else:\n\t\t\traise ValueError(code)"},
+         {"path": "invoice/core.py", "new": "else:\n            raise ValueError(code)"},
+         {"path": "invoice/core.py", "new": "else:\n\t\traise ValueError(code)"}],
+        [(0.975, 0.872), (0.926, 0.616)],
+    ),
+    # From the ledger: the third of three edits to one block, at a new line, succeeded. 0.927 is the
+    # highest score of any call there that went on to work, so the threshold sits above it.
+    "worked": (
+        [{"path": "invoice/render.py", "end_line": 86}, {"path": "invoice/render.py", "end_line": 87},
+         {"path": "invoice/render.py", "end_line": 101}],
+        [(0.989, 0.863), (0.927, 0.476)],
+    ),
 }  # fmt: skip
 
 
-def chain_breaker(name: str, which: int) -> CycleBreaker:
-    """A breaker whose similarity answers from CHAINS: `which` 0 for the embedding model, 1 for difflib."""
+def chain_scores(name: str, which: int) -> dict[tuple[str, str], float]:
+    """`which` 0: the embedding model's scores; 1: difflib's."""
     calls, scores = CHAINS[name]
-    table = {}
-    for (a, b), pair in zip(zip(calls, calls[1:], strict=False), scores, strict=True):
-        table[(canonical_json(a), canonical_json(b))] = pair[which]
-    config = BreakerConfig(near_miss_streak=3, near_miss_similarity=EMBEDDING_THRESHOLD)
-    return CycleBreaker(config, similarity=lambda a, b: table.get((a, b), 0.0))
+    texts = [canonical_json(c) for c in calls]
+    return {pair: score[which] for pair, score in zip(zip(texts, texts[1:], strict=False), scores, strict=True)}
 
 
-def run_chain(name: str, which: int):
-    breaker = chain_breaker(name, which)
-    tool = "code__read_file" if name == "path" else "writing__search"
-    decisions = [run(breaker, tool, args, ok=False) for args in CHAINS[name][0]]
-    return decisions[-1]
+def run_chain(name: str, with_embeddings: bool = True):
+    """Three failing calls; the last decision. difflib's ratios stand in for difflib, so the test doesn't
+    depend on how it scores these short strings."""
+    difflib = chain_scores(name, 1)
+    breaker = CycleBreaker(EMBEDDING, similarity=lambda a, b: difflib.get((a, b), 0.0))
+    tool = "writing__search" if name in ("query", "different") else "code__replace_in_file"
+    calls = CHAINS[name][0]
+    for args in calls[:-1]:
+        assert run(breaker, tool, args, ok=False).allowed
+    chain = breaker.near_miss_chain(tool, calls[-1])
+    assert chain == [canonical_json(c) for c in calls]
+    return breaker.check(tool, calls[-1], embedding=chain_scores(name, 0) if with_embeddings else None)
 
 
-@pytest.mark.parametrize("name", ["path", "query"])
+@pytest.mark.parametrize("name", ["path", "patch"])
 def test_embeddings_catch_a_reworded_loop_that_difflib_misses(name):
     """Three failing calls, each a rewording of the last: a near miss by meaning, not by characters."""
-    assert run_chain(name, 0).rule == "near_miss"
-    assert run_chain(name, 1).allowed
+    assert run_chain(name).rule == "near_miss"
+    assert run_chain(name, with_embeddings=False).allowed
 
 
-def test_embeddings_leave_different_requests_alone():
-    assert run_chain("different", 0).allowed
+@pytest.mark.parametrize("name", ["different", "worked", "whitespace", "query"])
+def test_embeddings_leave_alone_what_scores_under_the_threshold(name):
+    """Different requests, and the closest pair from the ledger whose third call worked. A loop that
+    scores just under it is left to the failure streak, as is the reworded cache query (0.919): the
+    ledger put the threshold at 0.93, not L3's 0.90."""
+    assert run_chain(name).allowed
+
+
+def test_the_guard_asks_for_embeddings_only_on_a_failing_streak_difflib_does_not_decide():
+    assert CycleBreaker().near_miss_chain("code__read_file", {"path": "x"}) is None  # off by default
+    breaker = CycleBreaker(EMBEDDING)
+    other = {"path": "docs/notes.md"}
+    assert breaker.near_miss_chain("code__read_file", other) is None  # no streak
+    assert run(breaker, "code__read_file", {"path": "src/app/settings_loader1.py"}, ok=False).allowed
+    assert breaker.near_miss_chain("code__read_file", other) is None  # one failure is not a streak
+    assert run(breaker, "code__read_file", {"path": "src/app/settings_loader2.py"}, ok=False).allowed
+    assert breaker.near_miss_chain("code__run_check", {"check": "x"}) is None  # another tool
+    assert breaker.near_miss_chain("code__read_file", other) is not None
+    near = {"path": "src/app/settings_loader3.py"}
+    assert breaker.near_miss_chain("code__read_file", near) is None  # difflib already finds it similar
+    off = CycleBreaker(BreakerConfig(near_miss_embedding=0), history=breaker.history)
+    assert off.near_miss_chain("code__read_file", other) is None
+
+
+def test_an_embedding_score_for_other_texts_is_not_used():
+    """Scores are matched to the pair they were asked for: a call that changed the chain meanwhile
+    falls back to difflib."""
+    breaker = CycleBreaker(EMBEDDING)
+    for path in ("alpha/one.py", "beta/two.txt"):
+        assert run(breaker, "code__read_file", {"path": path}, ok=False).allowed
+    stale = {(canonical_json({"path": "x"}), canonical_json({"path": "y"})): 1.0}
+    assert breaker.check("code__read_file", {"path": "gamma/three.md"}, embedding=stale).allowed
+
+
+def test_a_capped_tool_is_refused_past_its_rounds_whatever_its_arguments():
+    breaker = CycleBreaker(BreakerConfig())
+    cap = ("code__review_checks", 2)
+    for n in range(2):
+        assert breaker.check("code__review_checks", {"n": n}, cap=cap).allowed
+        breaker.record_result(call_digest("code__review_checks", {"n": n}), ok=True)
+    third = breaker.check("code__review_checks", {"n": 9}, cap=cap)
+    assert not third.allowed and third.rule == "rounds" and not third.stops_chat
+    assert breaker.check("code__read_file", {"path": "a"}).allowed  # only the capped tool is refused
+    breaker.new_turn()
+    assert breaker.check("code__review_checks", {"n": 9}, cap=cap).allowed

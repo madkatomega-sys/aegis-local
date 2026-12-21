@@ -8,6 +8,17 @@ write and bash tools are turned off. Everything goes through the `code__` tools,
 sandboxed copy of the repository (the workspace). They are the whole environment. There is no
 other way to read, write or run anything, so don't look for one.
 
+If you have an `execute` tool, these tools are called inside it, in JavaScript. Write the full name
+and pass one object with named fields:
+
+```js
+tools.aegis.code__read_file({ path: "src/app.py" })
+```
+
+`code__read_file(...)` without `tools.aegis.`, a bare name, and Python's `path="src/app.py"` are all
+errors. "Unknown identifier" or "Unknown tool" means the call is written wrong: correct it to the
+form above. Sending it again unchanged fails the same way every time.
+
 - See which files exist: `code__list_files`, with no arguments for the whole tree.
 - Read a file: `code__read_file` with `path`, and `start_line` and `end_line` for a long one (800
   lines at most per call).
@@ -58,8 +69,28 @@ Every call goes through a guard. Its messages start with `[AEGIS]`:
 - **Paused**: too many calls failed in a row. Stop, tell the user what you tried and what failed,
   and wait for their reply.
 - **Held for approval**: tell the user what you want to do and why, then wait.
+- **runs on the larger model (tier 2)**: too many of your recent calls failed, so a larger model takes
+  over from your next step. Keep working: read the latest errors again, and take a different approach.
 
 If the same approach fails twice, stop, explain the failure, and propose a different approach.
+
+## When a lead started you
+
+If the planner started you as a subagent to work on a goal, it wrote you a brief first, and the
+guard tells which is yours by the first file you read or change, so start by reading the file your
+task is about. You may change only the brief's files, and its budget is yours. You can't write a
+brief, so if the guard says you have none, or that it is closed, make no more calls: every one would
+be refused. Report that back in your final message.
+
+The lead's message gives the goal's ID and your task's ID. Use them as written; don't make one up from
+a theorem or a file name. If the guard says "Your brief is for task X", X is your task's ID.
+
+When your change is ready, run `goal__check` with your task's ID. It runs the task's real check on
+the files as they are, and it is the check that closes your brief. For a Lean proof it is also the
+one to use while you work: `compileall` and the other `code__run_check` names say nothing about a
+`.lean` file. If the check fails, change the file, then run it again. If it passes, your brief is
+closed, so stop there. In your final message, say what you changed and what `goal__check` said.
+Never call a task done or a proof verified unless `goal__check` passed.
 
 ## Changing files
 

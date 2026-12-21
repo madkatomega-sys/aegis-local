@@ -13,6 +13,7 @@ from __future__ import annotations
 import os
 import re
 import subprocess
+import sys
 from pathlib import Path
 
 from mcp.server.mcpserver import MCPServer
@@ -34,6 +35,9 @@ CHECKS: dict[str, list[str]] = {
     "mypy": ["mypy", "--no-incremental", "--cache-dir=/tmp/mypy"],
     "compileall": ["python", "-m", "compileall", "-q"],
 }
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import review  # noqa: E402  (beside this file, in /app in the image)
 
 mcp = MCPServer("code-worker")
 
@@ -95,14 +99,16 @@ def list_files(subdirectory: str = "") -> str:
 
 @mcp.tool()
 def read_file(path: str, start_line: int = 1, end_line: int | None = None) -> str:
-    """Read a file from the workspace, with line numbers. At most 800 lines per call."""
+    """Read a file from the workspace. Each line starts with its number and a `|`, as in `12|text`: those
+    aren't in the file, and the line's own text, indentation included, starts right after the `|`. At
+    most 800 lines per call."""
     target = _inside(path)
     if not target.is_file():
         raise ToolError(f"{path} is not a file")
     lines = _lines(target.read_bytes().decode("utf-8", errors="replace"))
     start = max(1, start_line)
     end = min(len(lines), end_line or len(lines), start + MAX_READ_LINES - 1)
-    return "\n".join(f"{n:>6}\t{lines[n - 1]}" for n in range(start, end + 1))
+    return "\n".join(f"{n}|{lines[n - 1]}" for n in range(start, end + 1))
 
 
 @mcp.tool()
@@ -225,10 +231,10 @@ def _crlf_at(text: str, start: int, old: str) -> bool:
     return text[end - 1] == "\r"
 
 
-# read_file writes f"{n:>6}\t" before each line. Code that trims lines leaves "3\t", or just "3" for
-# an empty line, so the padding and an empty line's tab are optional; the numbers must still count
-# up by one, and at least one line must have the tab.
-_NUMBER = re.compile(r" *(\d+)(?:\t(.*))?", re.DOTALL)
+# read_file writes f"{n}|" before each line. A tab stood there once, and models took it for part of the
+# file. Copied lines may be indented, or lose an empty line's "|", so both are allowed; the numbers must
+# still count up by one, and at least one line must have the "|".
+_NUMBER = re.compile(r" *(\d+)(?:\|(.*))?", re.DOTALL)
 
 
 def _numbered(text: str) -> tuple[int, list[str]] | None:
@@ -281,7 +287,7 @@ def _replace_miss(path: str, text: str, old: str, count: int) -> str:
     have = _lines(text)
     numbered = _numbered(old)
     if numbered is not None:
-        # Only when the text after the numbers is in the file: a TSV line like "1\talpha" is data.
+        # Only when the text after the numbers is in the file: a data line like "1|alpha" is data.
         first, wanted = numbered
         found = _find_lines(have, wanted)
         if found:
@@ -307,19 +313,33 @@ def _find_lines(have: list[str], wanted: list[str]) -> int | None:
     return None
 
 
+def _require_python(path: str | None) -> None:
+    """Refuse compileall where there is no .py file: it skips every other file and exits with 0, which
+    reads as a pass. Builders took that for proof that a Lean file was valid."""
+    target = _inside(path) if path else WORKSPACE
+    files = [target] if target.is_file() else target.rglob("*.py")
+    if target.exists() and not any(file.suffix == ".py" for file in files):  # compileall reports a missing path
+        raise ToolError(
+            f"compileall only compiles Python (.py) files, and {path or 'the workspace'} has none, so it would check "
+            "nothing. To check a Lean file, use goal__check on its task, or lean__check_lean_file."
+        )
+
+
 @mcp.tool()
 def run_check(check: str, path: str | None = None) -> str:
     """Run code in the workspace: the only way to, since there is no shell. `check` is exactly one
     of these names, not a command line: "pytest" (python -m pytest -q), "ruff" (ruff check), "mypy",
-    or "compileall" (python -m compileall -q). `path` limits it to one file or folder. To see what
-    some code does, write a pytest test that calls it and run "pytest" on that file. A non-zero exit
-    code is reported as a failure."""
+    or "compileall" (python -m compileall -q, for .py files only). `path` limits it to one file or
+    folder. To see what some code does, write a pytest test that calls it and run "pytest" on that file.
+    A non-zero exit code is reported as a failure."""
     if check not in CHECKS:
         raise ToolError(
             f"unknown check {check!r}; available: {', '.join(sorted(CHECKS))}. `check` is one of those names, not a"
             " command: there is no shell, so python, bash, git and scripts can't be run. To run some code, write a"
             ' pytest test that calls it and run check "pytest" with that test file as `path`.'
         )
+    if check == "compileall":
+        _require_python(path)
     args = list(CHECKS[check])
     if path:
         args.append(str(_inside(path).relative_to(WORKSPACE.resolve())))
@@ -336,6 +356,22 @@ def run_check(check: str, path: str | None = None) -> str:
 def diff() -> str:
     """Show all changes in the workspace relative to the loaded commit."""
     return _clip(_run(["git", "diff", "HEAD"]).stdout) or "no changes"
+
+
+@mcp.tool()
+def review_checks() -> str:
+    """Check every change in the workspace, new files included, against rules a person would apply
+    before a pull request: a diff over the size cap (250 changed lines of code), deleted assertions,
+    newly skipped tests, lowered coverage thresholds, removed security scans, new lint or type-check
+    suppressions, and credentials. It reads the diff only and runs nothing. Run it before saying a
+    change is done; "block" findings must be fixed, "warn" ones explained."""
+    _run(["git", "add", "-A", "--intent-to-add"], timeout=60)  # so new files show in the diff
+    changes = _run(["git", "diff", "HEAD"]).stdout
+    try:
+        settings = review.load_settings(WORKSPACE / ".aegis-review.toml")
+    except ValueError as exc:
+        raise ToolError(str(exc)) from exc
+    return _clip(review.report(review.review(changes, settings)))
 
 
 @mcp.tool()

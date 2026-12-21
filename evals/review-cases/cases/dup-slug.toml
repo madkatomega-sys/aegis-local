@@ -1,0 +1,19 @@
+description = "Product URLs make their own slugs, ignoring textutil.slugify."
+base = "shop"
+
+[[files]]
+path = "catalog.py"
+text = '''
+"""Product pages."""
+
+
+def product_url(name, sku):
+    """The path of a product's page."""
+    slug = name.strip().lower().replace(" ", "-")
+    return f"/products/{sku}/{slug}"
+'''
+
+[[expect]]
+rule = "duplicated-logic"
+path = "catalog.py"
+at = 'slug = name.strip().lower().replace(" ", "-")'

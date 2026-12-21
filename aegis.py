@@ -52,10 +52,12 @@ import webbrowser
 from pathlib import Path
 from typing import Any
 
-VERSION = "0.4.0"
+VERSION = "0.5.0"
 REGISTRY = "ghcr.io/madkatomega-sys/aegis-local"
 ROOT = Path(__file__).resolve().parent
 STATE = ROOT / ".aegis"
+REVIEW_LOOPS = STATE / "review" / "loops.json"  # each change's review rounds and follow-ups (R6)
+REVIEW_FOLLOWUPS = STATE / "review" / "followups.md"
 RUN = STATE / "run"
 RUN_PROFILE = RUN / "profile"  # the profile the tiers were started with
 LOGS = STATE / "logs"
@@ -160,8 +162,13 @@ def ensure_web_password() -> str:
     return password
 
 
-def http_json(url: str, *, method: str = "GET", token: str | None = None, timeout: float = 5.0) -> Any:
-    request = urllib.request.Request(url, method=method)
+def http_json(
+    url: str, *, method: str = "GET", token: str | None = None, timeout: float = 5.0, body: Any = None
+) -> Any:
+    data = None if body is None else json.dumps(body).encode("utf-8")
+    request = urllib.request.Request(url, data=data, method=method)
+    if data is not None:
+        request.add_header("Content-Type", "application/json")
     if token:
         request.add_header("Authorization", f"Bearer {token}")
     with urllib.request.urlopen(request, timeout=timeout) as resp:
@@ -201,6 +208,10 @@ def validate_profile(profile: dict[str, Any]) -> list[str]:
             problems.append(f"missing [{section}]")
     if problems:
         return problems
+    for key, kind in (("min_ram_gb", (int, float)), ("min_llama_build", int)):
+        value = profile["profile"].get(key)
+        if value is not None and (not isinstance(value, kind) or isinstance(value, bool) or value <= 0):
+            problems.append(f"profile.{key} must be a positive number")
     for key in ("windows", "linux"):
         backend = profile["backend"].get(key)
         if backend not in BACKENDS:
@@ -236,7 +247,21 @@ def validate_profile(profile: dict[str, Any]) -> list[str]:
         ports.add(port)
         if port in (4000, 4100):
             problems.append(f"tiers.{tier}.port {port} collides with the router or guard")
+    spec = profile["tiers"].get("tier2")
+    if spec is not None:
+        for field, kind in (("ctx", int), ("model", str), ("gpu_layers", int), ("extra_args", list)):
+            if not isinstance(spec.get(field), kind):
+                problems.append(f"tiers.tier2.{field} must be {kind.__name__}")
+        if tier_backend(profile["tiers"].get("tier1", {})) != "llama":
+            problems.append("tiers.tier2: a tier 2 shares tier 1's llama-server, so tier 1 must run on llama-server")
     return problems
+
+
+def tier2_model(cfg: dict[str, str], profile: dict[str, Any]) -> str:
+    """Tier 2's model file, or "" when the profile has no tier 2 or none is set: then nothing moves up."""
+    if "tier2" not in profile["tiers"]:
+        return ""
+    return cfg.get("AEGIS_TIER2_MODEL") or profile["tiers"]["tier2"].get("model", "")
 
 
 def model_path(cfg: dict[str, str], profile: dict[str, Any], tier: str) -> str:
@@ -260,10 +285,36 @@ def model_ready(model: str, backend: str) -> bool:
 
 
 def entry_files(entry: dict[str, Any]) -> list[dict[str, Any]]:
-    """A catalog entry's files: one GGUF, or a folder of files (safetensors, config, tokenizer) for vLLM."""
+    """A catalog entry's files: one GGUF, a GGUF split into parts, or a folder of files (safetensors, config,
+    tokenizer) for vLLM."""
     if "files" in entry:
         return [{**f, "repo": entry["repo"], "revision": entry["revision"]} for f in entry["files"]]
+    if "parts" in entry:
+        return [{**f, "repo": entry["repo"], "revision": entry["revision"]} for f in entry["parts"]]
     return [entry]
+
+
+SPLIT_PART = re.compile(r"-\d{5}-of-\d{5}\.gguf$")  # llama.cpp's names for the parts of a split GGUF
+
+
+def entry_target(entry: dict[str, Any], model_id: str, dest_dir: Path) -> Path:
+    """What `models get` points .env at: a GGUF file; the first part of a split GGUF, in a folder named
+    after the model (llama-server finds the other parts beside it); or a vLLM model's folder."""
+    if "files" in entry:
+        return dest_dir / model_id
+    if "parts" in entry:
+        first = Path(entry["parts"][0]["path"]).name
+        return dest_dir / SPLIT_PART.sub("", first) / first
+    return dest_dir / entry["path"]
+
+
+def file_dest(entry: dict[str, Any], target: Path, file: dict[str, Any]) -> Path:
+    """Where one of an entry's files goes, given its target."""
+    if "files" in entry:
+        return target / file["path"]
+    if "parts" in entry:
+        return target.parent / Path(file["path"]).name
+    return target
 
 
 def entry_size(entry: dict[str, Any]) -> int:
@@ -392,8 +443,14 @@ def system_ram_gb() -> float:
     return 0.0
 
 
-def suggest_profile(gpus: list[dict[str, Any]]) -> tuple[str, str]:
-    """The profile for the strongest supported GPU, and why. Memory thresholds sit between profile sizes."""
+def enough_ram(ram_gb: float, needed_gb: float) -> bool:
+    """Whether a machine has the RAM a profile asks for. A 32 GB machine reports a little less than 32."""
+    return ram_gb + 1 >= needed_gb
+
+
+def suggest_profile(gpus: list[dict[str, Any]], ram_gb: float | None = None) -> tuple[str, str]:
+    """The profile for the strongest supported GPU, and why. Memory thresholds sit between profile sizes.
+    With `ram_gb`, a 12 GB NVIDIA card gets the 9B profile when there isn't the RAM for Qwen 4's experts."""
     ranked = sorted(gpus, key=lambda g: g["memory_gb"] or 0, reverse=True)
     for gpu in ranked:
         memory, vendor, name = gpu["memory_gb"], gpu["vendor"], gpu["name"]
@@ -404,6 +461,9 @@ def suggest_profile(gpus: list[dict[str, Any]]) -> tuple[str, str]:
                 if memory < limit:
                     if profile is None:
                         return "cpu-only", f"{name} has {memory} GB, less than the smallest GPU profile"
+                    needed = load_profile(profile)["profile"].get("min_ram_gb") if ram_gb is not None else None
+                    if profile == "nvidia-12gb" and needed and not enough_ram(ram_gb or 0.0, needed):
+                        return "nvidia-12gb-9b", f"{name}, {memory} GB, with {ram_gb} GB of RAM (Qwen 4 needs {needed})"
                     return profile, f"{name}, {memory} GB"
             return "nvidia-24gb-plus", f"{name}, {memory} GB"
         if vendor == "amd":
@@ -558,9 +618,13 @@ def cmd_models(args: argparse.Namespace) -> int:
         print(f"{'id':26} {'size':>9}  {'license':11} measured  repository / file")
         for model_id, entry in catalog.items():
             mark = "yes" if entry.get("measured") else "-"
-            where = f"{entry['repo']} ({len(entry['files'])} files, vLLM)" if "files" in entry else entry["path"]
-            print(f"{model_id:26} {entry_size(entry) / 1e9:6.2f} GB  {entry['license']:11} {mark:9} "
-                  f"{where if 'files' in entry else entry['repo'] + '/' + where}")  # fmt: skip
+            if "files" in entry:
+                where = f"{entry['repo']} ({len(entry['files'])} files, vLLM)"
+            elif "parts" in entry:
+                where = f"{entry['repo']}/{entry['parts'][0]['path']} ({len(entry['parts'])} parts)"
+            else:
+                where = f"{entry['repo']}/{entry['path']}"
+            print(f"{model_id:26} {entry_size(entry) / 1e9:6.2f} GB  {entry['license']:11} {mark:9} {where}")
         return 0
 
     if args.action == "auditor":
@@ -568,8 +632,9 @@ def cmd_models(args: argparse.Namespace) -> int:
 
     cfg = settings()
     if args.action == "verify":
-        # A GGUF is known by its file name; a vLLM model by its folder, which `models get` names after its id.
-        by_file = {entry.get("path", model_id): (model_id, entry) for model_id, entry in catalog.items()}
+        # A GGUF is known by its file name (a split one by its first part's); a vLLM model by its folder,
+        # which `models get` names after its id.
+        by_file = {entry_target(entry, model_id, Path()).name: (model_id, entry) for model_id, entry in catalog.items()}
         bad = 0
         for tier in TIERS:
             configured = cfg.get(f"AEGIS_{tier.upper()}_MODEL", "")
@@ -582,7 +647,7 @@ def cmd_models(args: argparse.Namespace) -> int:
             if known is None:
                 print(f"{tier}: {path.name} isn't in config/models.toml, so there is no hash to check it against")
                 continue
-            files = [(path / f["path"] if path.is_dir() else path, f) for f in entry_files(known[1])]
+            files = [(file_dest(known[1], path, f), f) for f in entry_files(known[1])]
             ok = all(
                 where.is_file() and where.stat().st_size == f["size"] and sha256_of(where) == f["sha256"]
                 for where, f in files
@@ -606,7 +671,7 @@ def cmd_models(args: argparse.Namespace) -> int:
         return 1 if bad else 0
 
     gpus, ram = detect_gpus(), system_ram_gb()
-    suggested, reason = suggest_profile(gpus)
+    suggested, reason = suggest_profile(gpus, ram)
     if args.action == "suggest":
         for gpu in gpus or [{"name": "none found", "memory_gb": None}]:
             memory = f"{gpu['memory_gb']} GB" if gpu.get("memory_gb") is not None else "memory unknown"
@@ -636,11 +701,10 @@ def cmd_models(args: argparse.Namespace) -> int:
     print(f"profile {name}; files go to {dest_dir}")
     for tier, model_id in plan.items():
         entry = catalog[model_id]
-        # A GGUF is one file; a vLLM model is a folder named after its id.
-        target = dest_dir / model_id if "files" in entry else dest_dir / entry["path"]
+        target = entry_target(entry, model_id, dest_dir)
         files = []
         for f in entry_files(entry):
-            where = target / f["path"] if "files" in entry else target
+            where = file_dest(entry, target, f)
             files.append((f, where, where.is_file() and where.stat().st_size == f["size"]))
         missing = sum(f["size"] for f, _, present in files if not present)
         note = f"{missing / 1e9:.2f} GB to download" if missing else "already there (will be checked)"
@@ -790,6 +854,17 @@ def llama_binary(cfg: dict[str, str]) -> str | None:
     return shutil.which("llama-server")
 
 
+def llama_build(binary: str) -> int | None:
+    """The build number `llama-server --version` prints: "version: 13150 (abc)", or "(build 13333, ...)"."""
+    try:
+        out = subprocess.run([binary, "--version"], capture_output=True, text=True, timeout=60, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    text = out.stdout + out.stderr
+    found = re.search(r"\(build (\d+)", text) or re.search(r"version:\s*(\d+)\b", text)
+    return int(found.group(1)) if found else None
+
+
 def sees_no_gpu(binary: str) -> bool:
     """Whether llama-server itself lists no GPU, as a CUDA build does when it can't load its runtime."""
     try:
@@ -821,8 +896,6 @@ def slot_args(spec: dict[str, Any]) -> list[str]:
 
 
 def start_tier(binary: str, tier: str, spec: dict[str, Any], model: str, host: str) -> subprocess.Popen[bytes]:
-    RUN.mkdir(parents=True, exist_ok=True)
-    LOGS.mkdir(parents=True, exist_ok=True)
     args = [
         binary,
         "-m",
@@ -836,8 +909,17 @@ def start_tier(binary: str, tier: str, spec: dict[str, Any], model: str, host: s
         "--port",
         str(spec["port"]),
         *slot_args(spec),
+        # Token counters at /metrics, which the long-horizon eval (evals/goals.py) reads.
+        "--metrics",
         *[str(a) for a in spec.get("extra_args", [])],
     ]
+    return spawn(tier, args)
+
+
+def spawn(tier: str, args: list[str]) -> subprocess.Popen[bytes]:
+    """Start a tier's llama-server in the background, with its log in .aegis/logs and its pid in .aegis/run."""
+    RUN.mkdir(parents=True, exist_ok=True)
+    LOGS.mkdir(parents=True, exist_ok=True)
     log = (LOGS / f"{tier}.log").open("ab")
     kwargs: dict[str, Any] = {"stdout": log, "stderr": subprocess.STDOUT, "stdin": subprocess.DEVNULL}
     if IS_WINDOWS:
@@ -847,6 +929,35 @@ def start_tier(binary: str, tier: str, spec: dict[str, Any], model: str, host: s
     proc = subprocess.Popen(args, **kwargs)
     (RUN / f"{tier}.pid").write_text(str(proc.pid), encoding="utf-8")
     return proc
+
+
+def preset_lines(name: str, spec: dict[str, Any], model: str) -> list[str]:
+    """One model's section of a llama-server presets file: its command line's options as `key = value`."""
+    model = model.replace("\\", "/")  # llama-server reads either; the same on every OS, so a test can match it
+    lines = [f"[{name}]", f"model = {model}", f"c = {spec['ctx']}", f"ngl = {spec['gpu_layers']}"]
+    args = [str(a) for a in [*slot_args(spec), "--metrics", *spec.get("extra_args", [])]]
+    i = 0
+    while i < len(args):
+        key = args[i].lstrip("-")
+        value = args[i + 1] if i + 1 < len(args) and not args[i + 1].startswith("--") else None
+        lines.append(f"{key} = {value if value is not None else 'true'}")
+        i += 1 if value is None else 2
+    return [*lines, ""]
+
+
+def start_shared(
+    binary: str, specs: dict[str, tuple[dict[str, Any], str]], host: str, port: int
+) -> subprocess.Popen[bytes]:
+    """Tier 1 and tier 2 in one llama-server that holds one model at a time and swaps them as requests ask
+    for each (its router mode): both fit on the GPU only one after the other. The router names the model."""
+    RUN.mkdir(parents=True, exist_ok=True)
+    presets = RUN / "tier1-models.ini"
+    lines = ["version = 1", ""]
+    for name, (spec, model) in specs.items():
+        lines += preset_lines(name, spec, model)
+    presets.write_text("\n".join(lines), encoding="utf-8")
+    args = [binary, "--models-preset", str(presets), "--models-max", "1", "--host", host, "--port", str(port)]
+    return spawn("tier1", args)
 
 
 def record_profile(name: str, left_running: bool) -> None:
@@ -960,8 +1071,26 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     failures += bool(problems)
     if binary and not problems and profile["backend"][os_key()] != "cpu" and sees_no_gpu(binary):
         say("warn", "llama-server lists no GPU, so it would run on the CPU; a CUDA build also needs its runtime files")
+    needed_build = profile.get("profile", {}).get("min_llama_build")
+    if binary and needed_build:
+        build = llama_build(binary)
+        if build is None:
+            say("warn", f"llama-server: couldn't read its build number; {name} needs build {needed_build} or later")
+        else:
+            ok = build >= needed_build
+            say("ok" if ok else "FAIL", f"llama-server build {build} ({name} needs {needed_build} or later)")
+            failures += not ok
+    needed_ram = profile.get("profile", {}).get("min_ram_gb")
+    if needed_ram:
+        ram = system_ram_gb()
+        ok = enough_ram(ram, needed_ram)
+        hint = "" if ok else "; `python aegis.py models suggest` picks a profile for this machine"
+        say("ok" if ok else "FAIL", f"RAM: {ram} GB ({name} needs {needed_ram}){hint}")
+        failures += not ok
 
     if not problems:
+        catalog = load_catalog()
+        host = None  # where `up` would bind llama-server: the bridge address on Linux with Docker Engine
         for tier in TIERS:
             backend = tier_backend(profile["tiers"][tier])
             model = model_path(cfg, profile, tier)
@@ -971,6 +1100,10 @@ def cmd_doctor(args: argparse.Namespace) -> int:
                 "ok" if exists else "FAIL", f"{tier} model ({'vLLM' if backend == 'vllm' else 'llama-server'}): {label}"
             )
             failures += not exists
+            named = profile["tiers"][tier].get("download")
+            entry = catalog.get(named) if named else None
+            if exists and entry and Path(model).name != entry_target(entry, named, Path()).name:
+                say("info", f"{tier}: the profile names {entry['name']}; `python aegis.py models get` fetches it")
             if backend == "vllm":
                 gpu = runtime is not None and docker_has_nvidia(runtime)
                 say(
@@ -980,8 +1113,9 @@ def cmd_doctor(args: argparse.Namespace) -> int:
                 failures += not gpu
                 continue
             port = profile["tiers"][tier]["port"]
-            if port_in_use("127.0.0.1", port):
-                say("warn", f"port {port} for {tier} is already in use")
+            host = host or llama_bind_host(cfg, runtime)
+            if port_in_use(host, port):
+                say("warn", f"port {port} for {tier} is already in use on {host}")
 
     for port, what in ((4000, "router"), (4100, "guard")):
         if port_in_use("127.0.0.1", port):
@@ -1039,6 +1173,13 @@ def cmd_up(args: argparse.Namespace) -> int:
     on_vllm = vllm_tiers(profile)
     for tier in TIERS:
         env[f"AEGIS_{tier.upper()}_URL"] = f"http://host.docker.internal:{profile['tiers'][tier]['port']}/v1"
+    strong = tier2_model(cfg, profile)
+    if strong and not Path(strong).is_file():
+        die(f"tier2 model file not found: {strong}; set AEGIS_TIER2_MODEL in .env, or leave it empty for no tier 2")
+    if strong:
+        # Tier 2 is served by tier 1's llama-server; the router asks the guard which one each chat is on.
+        env |= {"AEGIS_TIER2_URL": env["AEGIS_TIER1_URL"], "AEGIS_TIER2_ENABLED": "true"}
+        env["AEGIS_ROUTER_TOKEN"] = ensure_secret("AEGIS_ROUTER_TOKEN")
     for tier in on_vllm:
         env[f"AEGIS_{tier.upper()}_URL"] = VLLM_URL
     if on_vllm and not args.no_inference:
@@ -1076,7 +1217,12 @@ def cmd_up(args: argparse.Namespace) -> int:
                 print(f"{tier}: something is already listening on {host}:{spec['port']}; leaving it")
                 left.append(tier)
                 continue
-            started[tier] = proc = start_tier(binary, tier, spec, model, host)
+            if tier == "tier1" and strong:
+                shared = {"tier1": (spec, model), "tier2": (profile["tiers"]["tier2"], strong)}
+                started[tier] = proc = start_shared(binary, shared, host, spec["port"])
+                print(f"tier2: {Path(strong).name}, in tier 1's llama-server; it swaps in for chats that fail often")
+            else:
+                started[tier] = proc = start_tier(binary, tier, spec, model, host)
             where = f"{host}:{spec['port']}"
             print(f"{tier}: starting llama-server (pid {proc.pid}) on {where}; log in .aegis/logs/{tier}.log")
         if started:
@@ -1161,13 +1307,19 @@ def cmd_web(args: argparse.Namespace) -> int:
     return 0
 
 
-def _admin(path: str, method: str = "GET") -> Any:
+def _admin(path: str, method: str = "GET", body: Any = None) -> Any:
     token = settings().get("AEGIS_ADMIN_TOKEN")
     if not token:
         die("no admin token; has the stack been started with `python aegis.py up`?")
     try:
-        return http_json(f"{GUARD}{path}", method=method, token=token)
+        return http_json(f"{GUARD}{path}", method=method, token=token, body=body)
     except urllib.error.HTTPError as exc:
+        if path.startswith("/admin/goals"):
+            try:
+                message = json.loads(exc.read() or b"{}").get("error")
+            except ValueError:
+                message = None
+            die(message or f"guard returned HTTP {exc.code} for {path}")
         if exc.code in (404, 409) and path.startswith("/admin/approvals/"):
             approval_id = path.split("/")[3]
             try:
@@ -1252,13 +1404,75 @@ def cmd_pending(args: argparse.Namespace) -> int:
         print("nothing is waiting for approval")
     for item in pending:
         waiting = waited(item["waiting_seconds"])
-        print(f"[{item['id']}] {item['tool']}  (session {item['session'][:8]}, waiting {waiting})")
+        chat = item["session"].removeprefix("chat:")
+        who = f"session {chat[:8]}" if chat == item["session"] else f"chat {chat[:12]}"
+        print(f"[{item['id']}] {item['tool']}  ({who}, waiting {waiting})")
         print(f"    why held: {item['reason']}")
         if item["taint_sources"]:
             print(f"    session read untrusted content from: {', '.join(item['taint_sources'])}")
         for argument, sources in (item.get("carrying") or {}).items():
             print(f"    {argument} carries text from: {', '.join(sources)}")
         print("    arguments: " + json.dumps(item["arguments"], indent=2).replace("\n", "\n    "))
+    return 0
+
+
+def show_goal(goal: dict[str, Any], log: bool = True) -> None:
+    left = goal["budget_left"]
+    print(f"{goal['goal']}: {goal['objective'].splitlines()[0]}")
+    budget = f"{left['hours']:g} h, {left['tool_calls']} tool calls, {left['rounds']} rounds"
+    print(f"  {goal['progress']}; budget left: {budget}")
+    if goal["budget_spent"]:
+        print(f"  budget spent: {goal['budget_spent']}. `python aegis.py goal extend {goal['goal']}` adds to it")
+    for task in goal["tasks"]:
+        check = task["check"]
+        what = f"{check.get('check', 'lean')} {check.get('path', '')}".strip()
+        last = task["last_check"]
+        when = (
+            "not checked yet"
+            if last is None
+            else f"{'passed' if last['ok'] else 'failed'} {time.strftime('%Y-%m-%d %H:%M', time.localtime(last['at']))}"
+        )
+        print(f"  [{'x' if task['done'] else ' '}] {task['id']}: {task['title']}  ({what}; {when})")
+    fired = goal.get("failure_checks") or {}
+    if any(fired.values()):
+        print("  failure checks fired: " + ", ".join(f"{mode} {n}" for mode, n in fired.items()))
+    for brief in goal.get("open_briefs", []):
+        taken = "taken" if brief["child"] else "not taken yet"
+        print(f"  brief {brief['id']}: {brief['role']} on {brief['task']}, {brief['tool_calls']} tool calls, {taken}")
+    if log and goal["log"]:
+        print("  log:")
+        for entry in goal["log"]:
+            mark = " (from a chat that had read untrusted content)" if entry.get("tainted") else ""
+            stamp = time.strftime("%Y-%m-%d %H:%M", time.localtime(entry["at"]))
+            print(f"    {stamp}  {entry['kind']}: {entry['text']}{mark}")
+
+
+def cmd_goal(args: argparse.Namespace) -> int:
+    """Goals that outlive a chat: the guard keeps them, runs their checks, and holds their budget."""
+    if args.action == "new":
+        try:
+            spec = tomllib.loads(Path(args.file).read_text(encoding="utf-8"))
+        except (OSError, tomllib.TOMLDecodeError) as exc:
+            die(f"{args.file}: {exc}")
+        goal = _admin("/admin/goals", method="POST", body=spec)
+        show_goal(goal, log=False)
+        goal_id = goal["goal"]
+        print(f'\nIn a new chat, ask: "Work on goal {goal_id}." The agent reads it with goal__read first.')
+        return 0
+    if args.action == "list":
+        goals = _admin("/admin/goals")["goals"]
+        if not goals:
+            print("no goals; `python aegis.py goal new FILE` writes one")
+        for goal in goals:
+            show_goal(goal, log=False)
+        return 0
+    if args.action == "extend":
+        added = {"hours": args.hours, "tool_calls": args.tool_calls, "rounds": args.rounds}
+        if not any(added.values()):
+            die("add --hours, --tool-calls or --rounds")
+        show_goal(_admin(f"/admin/goals/{args.id}/extend", method="POST", body=added), log=False)
+        return 0
+    show_goal(_admin(f"/admin/goals/{args.id}?log={args.log}"))
     return 0
 
 
@@ -1348,6 +1562,182 @@ def cmd_workspace(args: argparse.Namespace) -> int:
     out.write_bytes(diff)
     print(f"wrote {out}\nreview it, then: git -C <your repo> apply {out}")
     return 0
+
+
+def repo_diff(repo: Path, base: str) -> tuple[str, list[str], str]:
+    """A local repository's changes since `base` (its merge-base with HEAD), uncommitted ones
+    included; the untracked files the diff can't show; and the commit compared against.
+    Reads only: the index isn't touched."""
+
+    def git(*args: str) -> subprocess.CompletedProcess[bytes]:
+        return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, check=False)
+
+    since = "HEAD"
+    if base != "HEAD":
+        found = git("merge-base", base, "HEAD")
+        if found.returncode != 0:
+            die(f"no common history between {base} and HEAD in {repo}")
+        since = found.stdout.decode().strip()
+    diff = git("diff", since)
+    if diff.returncode != 0:
+        die(diff.stderr.decode("utf-8", errors="replace").strip() or "git diff failed")
+    untracked = git("ls-files", "--others", "--exclude-standard").stdout.decode("utf-8", errors="replace").split()
+    return diff.stdout.decode("utf-8", errors="replace"), untracked, since
+
+
+def sandbox_bundle(runtime: str, env: dict[str, str]) -> dict[str, Any]:
+    """The sandbox's changes and what the reviewer reads with them, from the code worker."""
+    script = (
+        f"{SAFE_DIRECTORY} && cd /workspace/repo && git add -A --intent-to-add >/dev/null 2>&1;"
+        " git diff HEAD | python /app/review_context.py bundle --root /workspace/repo"
+    )
+    run = ("run", "--rm", "--no-deps", "--entrypoint", "sh", "code-worker", "-c", script)
+    result = compose(runtime, *run, env=env, capture=True)
+    if result.returncode != 0:
+        die(result.stderr.strip() or "couldn't read the sandbox's changes")
+    return json.loads(result.stdout)
+
+
+def confirm_in_sandbox(
+    runtime: str, env: dict[str, str], tests: list[dict[str, Any]], repo: Path | None, base: str
+) -> list[dict[str, Any]]:
+    """Run the reviewer's tests in the code worker: never on the host, since a model wrote them.
+    A local repository is mounted read-only and copied; the sandbox's own is copied too."""
+    mount = ("-v", f"{repo}:/review:ro") if repo else ()
+    root = "/review" if repo else "/workspace/repo"
+    run = ("run", "--rm", "--no-deps", *mount, "--entrypoint", "python", "code-worker")
+    run += ("/app/review_context.py", "confirm", "--root", root, "--base", base)
+    result = compose(runtime, *run, env=env, capture=True, stdin=json.dumps(tests))
+    if result.returncode != 0:
+        say("warn", f"the reviewer's tests didn't run: {result.stderr.strip()[-300:]}")
+        return []
+    return json.loads(result.stdout)
+
+
+def review_open(args: argparse.Namespace) -> int:
+    """Open pull requests that collide: overlaps, what needs what, and an order. Only reads GitHub."""
+    import aegis_open as ao
+
+    if args.repo or args.task:
+        die("--open compares a repository's pull requests; it takes no --repo or --task")
+    try:
+        result, merged, notes = ao.run(args.open, settings().get("GITHUB_PAT", ""), args.merged)
+    except (ValueError, ao.GitHubError) as exc:
+        die(str(exc))
+    if args.json:
+        print(json.dumps(ao.as_json(result, notes), indent=2))
+        return 0
+    print(ao.report(result))
+    if merged is not None:
+        print(ao.notes_report(merged, notes))
+    return 0
+
+
+def cmd_review(args: argparse.Namespace) -> int:
+    """Review before a pull request: the deterministic checks, then the reviewer model, and with --task
+    the change against its task. On a local repository's changes with --repo, otherwise on the sandbox's."""
+    if args.open:
+        return review_open(args)
+    if args.merged is not None:
+        die("--merged goes with --open OWNER/NAME")
+
+    import aegis_intent as ai
+    import aegis_reviewer as rv
+
+    task = None
+    if args.task:
+        try:
+            task = ai.parse_task(Path(args.task).read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            die(f"--task {args.task}: {exc}")
+    checks = rv.worker_module("review")
+    cfg = settings()
+    env = read_env_file(TOKENS)
+    repo: Path | None = None
+    untracked: list[str] = []
+    base = "HEAD"
+    loop = "sandbox"
+    if args.repo:
+        repo = Path(args.repo).resolve()
+        if not (repo / ".git").exists():
+            die(f"{repo} is not a Git repository")
+        diff, untracked, base = repo_diff(repo, args.base)
+        branch = subprocess.run(
+            ["git", "-C", str(repo), "rev-parse", "--abbrev-ref", "HEAD"], capture_output=True, text=True, check=False
+        ).stdout.strip()
+        loop = f"{repo.as_posix()} ({branch or 'no branch'})"
+        bundle = rv.worker_module("review_context").bundle(repo, diff)  # reads files; runs nothing
+    else:
+        runtime = detect_runtime(cfg) or die("no container runtime found")
+        bundle = sandbox_bundle(runtime, env)
+    try:
+        rules = checks.parse_settings(bundle["settings"])
+    except ValueError as exc:
+        die(str(exc))
+    findings = checks.review(bundle["diff"], rules)
+    blocked = any(f.severity == "block" for f in findings)
+
+    review = None
+    intent = None
+    skipped = ""
+    limit = rv.max_rounds() if args.max_rounds is None else max(0, args.max_rounds)
+    counted = not args.checks_only and bool(bundle["diff"].strip())
+    round_no = rv.next_round(REVIEW_LOOPS, loop, new_loop=args.new_loop) if counted else 0
+    over = bool(limit) and round_no > limit
+    if args.checks_only:
+        skipped = "skipped (--checks-only)"
+    elif not bundle["diff"].strip():
+        skipped = "nothing to review"
+    elif over:
+        skipped = (
+            f"round {round_no} is past the limit of {limit}: hand this change and its open findings to a "
+            "person (exit code 3). `--new-loop` starts the count afresh"
+        )
+    elif blocked:
+        skipped = "skipped until the blocking checks pass" + (
+            ": split the change first" if any(f.rule == "diff-size" for f in findings) else ""
+        )
+    else:
+        intent = ai.check(task, bundle) if task else None
+        model_rules = rv.load_rules()
+        active = rv.active_rules(model_rules, rules.enable, rules.disable)
+        review = rv.run_review(bundle, active, model_rules, model=args.model)
+        claims = [] if (args.no_tests or review.error) else rv.testable(review)
+        for finding in claims:
+            finding.test = rv.write_test(finding, bundle)
+            finding.verdict = "unconfirmed" if finding.test else "no test written"
+        tests = [{"id": n, "test": f.test} for n, f in enumerate(claims) if f.test]
+        if tests:
+            runtime = detect_runtime(cfg) or die("no container runtime found")
+            for result in confirm_in_sandbox(runtime, env, tests, repo, base):
+                claims[result["id"]].verdict = result["verdict"]
+        rv.set_aside(review)
+        rv.save_followups(REVIEW_LOOPS, REVIEW_FOLLOWUPS, loop, review.followups)
+
+    confirmed = review is not None and any(f.verdict == "confirmed" for f in review.findings)
+    if args.json:
+        out = {
+            "checks": [vars(f) for f in findings],
+            "reviewer": rv.as_json(review) if review else skipped,
+            "task": ai.as_json(intent) if intent else (skipped if task else None),
+            "round": round_no,
+            "max_rounds": limit,
+        }
+        print(json.dumps(out, indent=2))
+    else:
+        print(checks.report(findings))
+        if task:
+            print(ai.report(intent) if intent else f"task check: {skipped}")
+        print(rv.report(review) if review else f"reviewer: {skipped}")
+        if review is not None and review.followups:
+            print(f"follow-ups kept in {REVIEW_FOLLOWUPS}")
+        if counted and not over:
+            print(f"review round {round_no}" + (f" of {limit}" if limit else ""))
+        if untracked:
+            print(f"not checked: {len(untracked)} untracked file(s); `git add` them to include them")
+    if over:
+        return 3
+    return 1 if blocked or confirmed else 0
 
 
 def context_limits(profile: dict[str, Any]) -> dict[str, Any]:
@@ -1534,9 +1924,52 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("id")
         p.set_defaults(func=cmd_decide)
 
+    p = sub.add_parser("goal", help="goals that outlive a chat: write one, see its progress, add to its budget")
+    goal = p.add_subparsers(dest="action", required=True)
+    g = goal.add_parser("new", help="write a goal from a TOML file: objective, tasks with checks, budget")
+    g.add_argument("file")
+    goal.add_parser("list", help="every goal and its progress")
+    g = goal.add_parser("status", help="a goal's tasks, their last checks, the budget left, and its log")
+    g.add_argument("id")
+    g.add_argument("--log", type=int, default=20, help="how many log entries to show")
+    g = goal.add_parser("extend", help="add to a goal's budget")
+    g.add_argument("id")
+    g.add_argument("--hours", type=float, default=0)
+    g.add_argument("--tool-calls", type=int, default=0)
+    g.add_argument("--rounds", type=int, default=0)
+    p.set_defaults(func=cmd_goal)
+
     p = sub.add_parser("reset", help="resume a paused session (only needed without the chat plugin)")
     p.add_argument("session")
     p.set_defaults(func=cmd_reset)
+
+    p = sub.add_parser("review", help="review a change before a pull request: rule checks, then a reviewer model")
+    p.add_argument("--repo", help="a local Git repository to check, instead of the sandbox's changes")
+    p.add_argument(
+        "--base",
+        default="HEAD",
+        help="with --repo: check changes since this branch, such as main (default: uncommitted)",
+    )
+    p.add_argument("--json", action="store_true", help="print the findings as JSON")
+    p.add_argument("--checks-only", action="store_true", help="only the deterministic checks, no model")
+    p.add_argument("--no-tests", action="store_true", help="don't write and run tests for the reviewer's claims")
+    p.add_argument("--model", default="aegis-reviewer", help="the router alias the reviewer uses")
+    p.add_argument(
+        "--task", help="a Markdown file with the change's task and acceptance criteria, to check the change against"
+    )
+    p.add_argument("--new-loop", action="store_true", help="start this change's count of review rounds afresh")
+    p.add_argument(
+        "--max-rounds", type=int, help="reviews of one change before it goes to a person (config/review.toml: 3)"
+    )
+    p.add_argument(
+        "--open",
+        metavar="OWNER/NAME",
+        help="compare a GitHub repository's open pull requests instead: overlaps and a merge order (only reads)",
+    )
+    p.add_argument(
+        "--merged", type=int, metavar="N", help="with --open: what to tell the other pull requests once N merges"
+    )
+    p.set_defaults(func=cmd_review)
 
     p = sub.add_parser("workspace", help="move code into and out of the sandbox")
     ws = p.add_subparsers(dest="action", required=True)

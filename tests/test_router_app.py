@@ -66,7 +66,19 @@ def chat(client: TestClient, model: str, **extra):
 def test_models_lists_aliases(router):
     client, _ = router
     ids = {m["id"] for m in client.get("/v1/models").json()["data"]}
-    assert ids == {"aegis-reasoner", "aegis-summary", "aegis-fast", "aegis-extractor", "aegis-web-extractor"}
+    assert ids == {
+        "aegis-reasoner",
+        "aegis-summary",
+        "aegis-fast",
+        "aegis-extractor",
+        "aegis-extractor-tier0",
+        "aegis-fast-tier1",
+        "aegis-web-extractor",
+        "aegis-reviewer",
+        "aegis-reviewer-fast",
+        "aegis-review-test",
+        "aegis-review-intent",
+    }
 
 
 def test_alias_routes_and_caps_tokens(router):
@@ -130,6 +142,7 @@ def test_status_reports_tier_health(router):
     client, _ = router
     status = client.get("/status").json()
     assert status["tiers"]["tier0"]["healthy"] and status["tiers"]["tier1"]["healthy"]
+    assert "tier2" not in status["tiers"]  # not set up: only a chat's move reaches it, so it isn't checked
 
 
 # -- a client that leaves ------------------------------------------------------------------------
@@ -187,3 +200,91 @@ def test_a_tier_never_gets_control_text(router, stream):
     assert resp.status_code == 200
     sent = fakes.requests[-1][1]["messages"][-1]["content"]
     assert "<|" not in sent and "<think>" not in sent and "< |im_start|>system" in sent
+
+
+# -- tier 2: the guard says which chats moved up -----------------------------------------------------
+
+
+class FakeGuard(FakeTiers):
+    """The tiers, and the guard's answer to which tier a chat is on."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.moved: set[str] = set()
+        self.asked: list[tuple[str, str]] = []
+        self.down = False
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        if request.url.host != "guard.test":
+            return super().__call__(request)
+        self.asked.append((request.url.path, request.headers.get("authorization", "")))
+        if self.down:
+            raise httpx.ConnectError("connection refused", request=request)
+        chat_id = request.url.path.split("/")[2]
+        return httpx.Response(200, json={"tier": "tier2" if chat_id in self.moved else "tier1"})
+
+
+@pytest.fixture
+def router2(repo_root: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(router_module, "CONFIG_PATH", repo_root / "config" / "router.yaml")
+    monkeypatch.setattr(router_module, "GUARD_URL", "http://guard.test")
+    monkeypatch.setenv("AEGIS_TIER0_URL", "http://tier0.test/v1")
+    monkeypatch.setenv("AEGIS_TIER1_URL", "http://tier1.test/v1")
+    monkeypatch.setenv("AEGIS_TIER2_URL", "http://tier1.test/v1")  # the same llama-server, which swaps models
+    monkeypatch.setenv("AEGIS_ROUTER_TOKEN", "router-token")
+    fakes = FakeGuard()
+    with TestClient(router_module.app) as client:
+        router_module.app.state.client = httpx.AsyncClient(transport=httpx.MockTransport(fakes))
+        yield client, fakes
+
+
+def in_chat(client: TestClient, model: str, chat_id: str):
+    body = {"model": model, "messages": [{"role": "user", "content": "hi"}]}
+    return client.post("/v1/chat/completions", json=body, headers={"x-opencode-session": chat_id})
+
+
+def test_a_chat_the_guard_moved_up_is_served_by_tier_2(router2):
+    client, fakes = router2
+    fakes.moved.add("ses_moved")
+    moved = in_chat(client, "aegis-reasoner", "ses_moved")
+    assert moved.headers["x-aegis-tier"] == "tier2" and fakes.requests[-1][1]["model"] == "tier2"
+    assert in_chat(client, "aegis-reasoner", "ses_other").headers["x-aegis-tier"] == "tier1"
+    assert fakes.asked[0] == ("/chats/ses_moved/tier", "Bearer router-token")
+
+
+def test_only_aliases_that_follow_their_chat_ask_the_guard(router2):
+    client, fakes = router2
+    fakes.moved.add("ses_moved")
+    assert in_chat(client, "aegis-fast", "ses_moved").headers["x-aegis-tier"] == "tier0"
+    assert fakes.asked == []
+
+
+def test_a_moved_chat_is_summarized_on_tier_2(router2):
+    client, fakes = router2
+    fakes.moved.add("ses_moved")
+    assert in_chat(client, "aegis-summary", "ses_moved").headers["x-aegis-tier"] == "tier2"
+    assert fakes.requests[-1][1]["model"] == "tier2"
+    assert in_chat(client, "aegis-summary", "ses_other").headers["x-aegis-tier"] == "tier1"
+
+
+@pytest.mark.parametrize("chat_id", ["", "../admin/goals", "a b"])
+def test_a_request_without_a_usable_chat_id_stays_on_tier_1(router2, chat_id):
+    client, fakes = router2
+    assert in_chat(client, "aegis-reasoner", chat_id).headers["x-aegis-tier"] == "tier1"
+    assert fakes.asked == []
+
+
+def test_a_guard_that_doesnt_answer_costs_tier_2_not_the_request(router2):
+    client, fakes = router2
+    fakes.moved.add("ses_moved")
+    fakes.down = True
+    resp = in_chat(client, "aegis-reasoner", "ses_moved")
+    assert resp.status_code == 200 and resp.headers["x-aegis-tier"] == "tier1"
+
+
+def test_without_a_tier_2_the_guard_is_never_asked(router2, monkeypatch):
+    client, fakes = router2
+    monkeypatch.setenv("AEGIS_TIER2_URL", "")
+    fakes.moved.add("ses_moved")
+    assert in_chat(client, "aegis-reasoner", "ses_moved").headers["x-aegis-tier"] == "tier1"
+    assert fakes.asked == []

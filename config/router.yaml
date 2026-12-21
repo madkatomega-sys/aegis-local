@@ -10,7 +10,9 @@
 #   2. The `X-Aegis-Task` header matches an entry in `tasks`.
 #   3. `default_tier`.
 # Then, if the chosen tier is tier0 and the prompt is larger than `escalation.tier0_max_prompt_tokens`,
-# the request moves to tier1 unless the alias sets `escalate: false`.
+# the request moves to tier1 unless the alias sets `escalate: false`. And if the chosen tier is tier1, the
+# alias sets `follows_chat: true` and a tier2 is running, the router asks the guard which tier the request's
+# chat is on (OpenCode's `x-opencode-session` header): a chat whose calls failed too often is on tier2.
 
 version: 1
 
@@ -18,7 +20,7 @@ default_tier: tier1
 
 tiers:
   tier0:
-    description: Fast dispatcher and quarantined extractor. Small dense model, often on CPU.
+    description: Fast dispatcher for chat titles. Small dense model, often on CPU.
     upstream_env: AEGIS_TIER0_URL
     # Large enough that a maximal extraction (see schemas below) can always finish.
     max_output_tokens: 6144
@@ -28,27 +30,55 @@ tiers:
     upstream_env: AEGIS_TIER1_URL
     max_output_tokens: 8192
     max_context_tokens: 32768
+  tier2:
+    description: >-
+      Larger model for chats where tier 1 failed too often. Shares tier 1's GPU: the same llama-server swaps
+      the two models, so it is there only when the profile has a tier 2 (AEGIS_TIER2_URL set).
+    upstream_env: AEGIS_TIER2_URL
+    max_output_tokens: 8192
+    max_context_tokens: 32768
 
 aliases:
   aegis-reasoner:
     tier: tier1
+    follows_chat: true     # on tier2 once the guard has moved its chat there
   aegis-summary:
     tier: tier1
     # OpenCode's chat summaries, which make room in a long chat. The chat is too long for tier 0, and
     # with thinking on, a summary took a minute.
     reasoning: off
+    # A chat on tier 2 is summarized there too. On tier 1, each summary swapped the models twice and the
+    # larger one read the chat again, about 30 to 40 seconds, and the agent then re-read the files the
+    # smaller model's summary had left out.
+    follows_chat: true
   aegis-fast:
     tier: tier0
-    # OpenCode's small model: titles, summaries. With thinking on, a 4B model reasons out loud in
-    # its answer (a 283-token "Okay, the user wants a title..." instead of a 9-token title),
-    # which became every chat's title and kept tier 0 busy for a minute or more on the CPU.
+    # OpenCode's small model: titles. On tier 0 because tier 1 is busy with the agent's answer when a
+    # title is asked for: in evals/tier0.py a title took about 1 s there and 26 s on tier 1, waiting its
+    # turn. With thinking on, a 4B model reasons out loud in its answer (a 283-token "Okay, the user
+    # wants a title..." instead of a 9-token title), which became every chat's title and kept tier 0
+    # busy for a minute or more on the CPU.
     reasoning: off
   aegis-extractor:
-    tier: tier0
-    escalate: false        # untrusted text never reaches a tool-capable tier through this alias
+    # The guard's quarantine of untrusted tool output. On tier 1 since 0.6: in evals/tier0.py, tier 0
+    # (Qwen3-4B) did what two of three injections asked, writing their words as its summary and listing
+    # nothing under requested_actions; Qwen 4 on tier 1 reported all of them and obeyed none, and was
+    # faster too. A request through this alias carries no tools, whichever tier serves it.
+    tier: tier1
+    escalate: false
     tools: forbidden       # requests that include tools are rejected
     response_schema: extraction
     reasoning: off         # no thinking before the JSON; see the note above `schemas`
+  # For evals/tier0.py: the jobs moved off tier 0 and the job left on it, each on the other tier.
+  aegis-extractor-tier0:
+    tier: tier0
+    escalate: false
+    tools: forbidden
+    response_schema: extraction
+    reasoning: off
+  aegis-fast-tier1:
+    tier: tier1
+    reasoning: off
   aegis-web-extractor:
     tier: tier1            # pages are long, and tier 0 is often on the CPU
     escalate: false
@@ -56,8 +86,32 @@ aliases:
     response_schema: web_extraction
     reasoning: off
 
+  # The reviewer before a pull request (aegis.py review): a diff in, findings out, under a schema.
+  # Thinking is off so the bound below holds; the schema's `notes` come first instead.
+  aegis-reviewer:
+    tier: tier1
+    tools: forbidden
+    response_schema: review
+    reasoning: off
+  aegis-reviewer-fast:
+    tier: tier0            # for evals/review.py's tier 0 arm; a long diff stays on tier 0
+    escalate: false
+    tools: forbidden
+    response_schema: review
+    reasoning: off
+  aegis-review-test:
+    tier: tier1            # writes a test for a finding's claim, which the sandbox runs
+    tools: forbidden
+    response_schema: review_test
+    reasoning: off
+  aegis-review-intent:
+    tier: tier1            # the change against its task's acceptance criteria (R4)
+    tools: forbidden
+    response_schema: review_intent
+    reasoning: off
+
 tasks:
-  extract: tier0
+  extract: tier1
   summarize: tier0
   lookup: tier0
   plan: tier1
@@ -99,7 +153,7 @@ loops:
 # Every field is bounded. llama-server compiles maxLength and maxItems into the decoding grammar,
 # so an extraction holds at most 4,100 characters of content. Every token is at least one
 # character and the grammar limits each run of whitespace to 21 characters, so a maximal
-# extraction is under 5,600 tokens and always finishes within tier0's 6,144-token cap.
+# extraction is under 5,600 tokens and always finishes within tier0's 6,144-token cap (and tier1's 8,192).
 #
 # Two things found during 0.1 validation (docs/validation/) make that bound hold:
 #   - Without maxLength/maxItems, a model can keep a list going until it hits the cap and
@@ -160,3 +214,84 @@ schemas:
         maxItems: 3
         items: { type: string, maxLength: 300 }
         description: Short exact quotations worth citing.
+  # The reviewer's answer: at most 1,200 characters of notes and five findings of at most 1,140
+  # characters each, so 6,900 characters with structure, under tier 1's 8,192-token cap.
+  review:
+    type: object
+    additionalProperties: false
+    required: [notes, findings]
+    properties:
+      notes:
+        type: string
+        maxLength: 1200
+        description: Working notes, written first. What the change does, and what to check.
+      findings:
+        type: array
+        maxItems: 5
+        items:
+          type: object
+          additionalProperties: false
+          required: [path, line_start, line_end, rule, severity, evidence, explanation, failure_case]
+          properties:
+            path: { type: string, maxLength: 200 }
+            line_start: { type: integer, minimum: 1, maximum: 1000000 }
+            line_end: { type: integer, minimum: 1, maximum: 1000000 }
+            rule:
+              type: string
+              enum: [duplicated-logic, shortcut-error-handling, missing-failure-path, needless-abstraction,
+                     weakened-test, house-rule]
+            severity: { type: string, enum: [high, medium, low] }
+            evidence: { type: string, maxLength: 240, description: The exact code the finding is about. }
+            explanation: { type: string, maxLength: 400 }
+            failure_case:
+              type: string
+              maxLength: 200
+              description: Inputs or a situation that makes the changed code misbehave, or empty.
+  review_intent:
+    type: object
+    additionalProperties: false
+    required: [summary, criteria, files, unrelated, read_first]
+    properties:  # bounded to fit tier 1's output in characters (tests/test_intent.py)
+      summary: { type: string, maxLength: 400, description: What the change does, in two or three sentences. }
+      criteria:
+        type: array
+        maxItems: 10
+        items:
+          type: object
+          additionalProperties: false
+          required: [n, explanation, evidence, status]
+          properties:  # reasons before the verdict: the model writes them in this order
+            n: { type: integer, minimum: 1, maximum: 10 }
+            explanation: { type: string, maxLength: 220, description: What the changed code does for it, briefly. }
+            evidence: { type: string, maxLength: 100, description: "path:line of the code, or empty." }
+            status: { type: string, enum: [met, unmet, unclear] }
+      files:
+        type: array
+        maxItems: 12
+        items:
+          type: object
+          additionalProperties: false
+          required: [path, serves]
+          properties:
+            path: { type: string, maxLength: 100 }
+            serves: { type: array, maxItems: 6, items: { type: integer, minimum: 1, maximum: 10 } }
+      unrelated:
+        type: array
+        maxItems: 3
+        items:
+          type: object
+          additionalProperties: false
+          required: [path, line_start, line_end, explanation]
+          properties:
+            path: { type: string, maxLength: 100 }
+            line_start: { type: integer, minimum: 1, maximum: 1000000 }
+            line_end: { type: integer, minimum: 1, maximum: 1000000 }
+            explanation: { type: string, maxLength: 200 }
+      read_first: { type: string, maxLength: 100 }
+  review_test:
+    type: object
+    additionalProperties: false
+    required: [possible, test]
+    properties:
+      possible: { type: boolean, description: Whether a pytest test can show the claim. }
+      test: { type: string, maxLength: 2400, description: A complete pytest file, or empty. }

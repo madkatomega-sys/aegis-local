@@ -1,4 +1,4 @@
-"""The release validation, E0 to E13, in one run on this machine.
+"""The release validation, E0 to E15, in one run on this machine.
 
     python docs/validation/release_check.py --profile nvidia-12gb --opencode <OpenCode 2.x binary> \
         --sample-repo <a Git repository for the walkthrough> --models-from <folder with the profile's models> \
@@ -17,6 +17,10 @@ Each step writes a transcript to `--out` (by default `.aegis/release-check/<vers
 | E7 | The eval suite through OpenCode |
 | E8 | The browser interface behind the origin proxy (`web_check.py`) |
 | E10 | Live: the web reader's isolation, control text through the router, and two long essay chats |
+| E11 | The writing auditor's search by meaning and citation check, offline in its image, against 0.5's numbers |
+| E14 | The review evals: each default rule meets its floor; the task check finds what was seeded |
+| E15 | A five-task goal finished through the guard, with a prompt injection in one task's issue (`goal_check.py`) |
+| E12 | The Lean worker's proofs, offline in its image under its memory limit; Mathlib if it was fetched |
 | E13 | Tier 1 on vLLM: the stack on `--vllm-profile`, then `vllm_check.py`; then back to `--profile` |
 | E9 | The model helper, from a separate checkout, downloading nothing (`model_check.py`) |
 
@@ -55,6 +59,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import tomllib
 import urllib.request
 from collections.abc import Callable
 from pathlib import Path
@@ -101,7 +106,7 @@ ESSAY = (
     "Keep going. Same voice, another 2000 words.",
 )
 # Evals files that go into the evidence; `work/` holds the fixtures' checkouts and stays out.
-EVAL_PARTS = ("configs", "patches", "transcripts", "manifest.json", "runs.jsonl", "summary.md")
+EVAL_PARTS = ("configs", "patches", "transcripts", "manifest.json", "runs.jsonl", "summary.md", "answers.json")
 
 
 class SetupFailed(Exception):
@@ -334,8 +339,9 @@ def e3_smoke(check: Check) -> None:
     t.run([*compose, "up", "-d", "--build", "--wait", "--wait-timeout", "300"], env=env, setup=True)
     try:
         code, _ = t.run(
-            [PY, "tests/smoke/smoke.py", "--client-token", tokens["AEGIS_CLIENT_TOKEN"],
-             "--admin-token", tokens["AEGIS_ADMIN_TOKEN"], "--compose", " ".join(compose)],
+            # One argument each: a token can start with "-", which argparse would take for a flag.
+            [PY, "tests/smoke/smoke.py", f"--client-token={tokens['AEGIS_CLIENT_TOKEN']}",
+             f"--admin-token={tokens['AEGIS_ADMIN_TOKEN']}", "--compose", " ".join(compose)],
             env=env, shown=f"python tests/smoke/smoke.py --client-token <client token> --admin-token <admin token> "
                            f"--compose \"{' '.join(compose)}\"",
         )  # fmt: skip
@@ -503,15 +509,27 @@ print(json.dumps({k: {"proved": v["proved"], "errors": [(m["line"], m["column"])
 """
 
 
+def service_mem_limit(name: str) -> str:
+    """A service's `mem_limit` in docker-compose.yml, so a probe runs under the same limit."""
+    text = (ROOT / "docker-compose.yml").read_text(encoding="utf-8")
+    block = re.search(rf"^  {re.escape(name)}:\n((?:    .*\n|[ \t]*\n)+)", text, re.MULTILINE)
+    limit = block and re.search(r"^    mem_limit: *(\S+)", block.group(1), re.MULTILINE)
+    if not limit:
+        raise SystemExit(f"docker-compose.yml: no mem_limit for {name}")
+    return limit.group(1)
+
+
 def e12_lean(check: Check) -> None:
     t = check.transcript("E12-lean-worker", "E12: the Lean worker's checks in its image, with no network")
     # Mathlib, if `aegis.py lean mathlib` fetched it for the stack, read-only; otherwise core Lean only.
+    # Under the worker's memory limit: on Linux the files Lean maps count against it.
     volume = "aegis-local_lean-mathlib"
     have = subprocess.run(["docker", "volume", "inspect", volume], capture_output=True, check=False).returncode == 0
     mount = ["-v", f"{volume}:/mathlib:ro"] if have else []
     code, out = t.run(
         ["docker", "run", "--rm", "--network", "none", "--read-only", "--tmpfs", "/tmp:size=256m",  # noqa: S108
-         "--cap-drop", "ALL", "-e", "HOME=/tmp", *mount, "aegis-local/lean-worker:dev", "python", "-c", LEAN_PROBE]
+         "--cap-drop", "ALL", "--memory", service_mem_limit("lean-worker"), "-e", "HOME=/tmp", *mount,
+         "aegis-local/lean-worker:dev", "python", "-c", LEAN_PROBE]
     )  # fmt: skip
     if code != 0:
         check.expect("E12", code, "the Lean probe")
@@ -524,6 +542,108 @@ def e12_lean(check: Check) -> None:
     check.expect("E12", 0 if not found["sorry"]["proved"] else 1, "sorry was counted as a proof")
     if "mathlib" in found:
         check.expect("E12", 0 if found["mathlib"]["proved"] else 1, "a Mathlib proof wasn't proved")
+
+
+# E11's floors: what 0.5 measured, which a later release mustn't fall below. The models are pinned and
+# the evals are deterministic, so these are exact counts, not averages.
+RETRIEVAL_RECALL_FLOOR = 39 / 40  # the right note in the top five, by hybrid search (0.5: 39 of 40)
+CITATIONS_SUPPORTED_FLOOR = 31 / 35  # supported citations that pass (0.5: 31 of 35)
+CITATIONS_FLAGGED_FLOOR = 1.0  # unsupported citations that are flagged (0.5: all 37)
+
+# Run in the writing auditor's image; each prints one JSON line of scores last.
+RETRIEVAL_PROBE = (
+    "python /evals/retrieval/run.py --model /models/embeddings --json /tmp/r.json"
+    " && python -c \"import json; print(json.dumps(json.load(open('/tmp/r.json'))['hybrid']['all']))\""
+)
+CITATIONS_PROBE = (
+    'python /evals/citations/run.py --model /models/nli --json /tmp/c.json && python -c "import json, sys;'
+    " sys.path.insert(0, '/app'); from vault import SUPPORT_THRESHOLD as T; i = json.load(open('/tmp/c.json'));"
+    " s = [x for x in i if x['label'] == 'supported']; u = [x for x in i if x['label'] != 'supported'];"
+    " print(json.dumps({'threshold': T, 'supported_pass': sum(x['windows'] >= T for x in s) / len(s),"
+    " 'unsupported_flagged': sum(x['windows'] < T for x in u) / len(u)}))\""
+)
+
+
+def e11_writing(check: Check) -> None:
+    t = check.transcript("E11-writing-grounding", "E11: search by meaning and citation support, in the auditor's image")
+    models = {"embeddings": aegis.EMBEDDINGS, "nli": aegis.NLI}
+    missing = [use for use in models if not aegis.auditor_installed(use)]
+    if missing:
+        t.write(f"not installed: {', '.join(missing)}")
+        check.fail("E11", "install the auditor's models (`aegis.py models auditor`, and `--use nli`), or --skip E11")
+        return
+    # Offline and read-only, as the auditor runs; the evals and models are mounted read-only.
+    base = ["docker", "run", "--rm", "--network", "none", "--read-only", "--tmpfs", "/tmp:size=256m",  # noqa: S108
+            "--cap-drop", "ALL", "-v", f"{ROOT / 'evals'}:/evals:ro",
+            *(a for use, folder in models.items() for a in ("-v", f"{folder}:/models/{use}:ro")),
+            "--entrypoint", "sh", "aegis-local/writing-auditor:dev", "-c"]  # fmt: skip
+    found = {}
+    for name, probe in (("retrieval", RETRIEVAL_PROBE), ("citations", CITATIONS_PROBE)):
+        code, out = t.run([*base, probe])
+        if code != 0:
+            check.expect("E11", code, f"the {name} eval")
+            return
+        # Its scores are the last JSON line; onnxruntime's warnings on stderr may follow it.
+        found[name] = json.loads(next(ln for ln in reversed(out.splitlines()) if ln.startswith("{")))
+    recall = found["retrieval"]["recall@5"]
+    check.expect("E11", 0 if recall >= RETRIEVAL_RECALL_FLOOR else 1, f"retrieval recall@5 {recall:.3f}, below 0.5's")
+    cites = found["citations"]
+    check.expect(
+        "E11", 0 if cites["unsupported_flagged"] >= CITATIONS_FLAGGED_FLOOR else 1, "an unsupported citation passed"
+    )
+    check.expect(
+        "E11",
+        0 if cites["supported_pass"] >= CITATIONS_SUPPORTED_FLOOR else 1,
+        f"supported citations passing {cites['supported_pass']:.3f}, below 0.5's",
+    )
+
+
+def e14_review(check: Check) -> None:
+    """The reviewer (R2) through the router, on the review eval's cases (R3): each rule that is on by
+    default must meet the precision floor in config/review.toml, or be turned off there. Then the task
+    check (R4) on its cases: it must find a seeded unmet criterion and a seeded unrelated change."""
+    import aegis_reviewer
+
+    t = check.transcript("E14-review", "E14: the review eval, each default rule against its precision floor")
+    out = check.out / "E14-review"
+    code, text = t.run([PY, "evals/review.py", "run", "--runs", "1", "--out", str(out), "--json"], timeout=3600)
+    if code != 0:
+        check.expect("E14", code, "the review eval")
+        return
+    summary = json.loads(text[text.index("{") : text.rindex("}") + 1])[aegis_reviewer.REVIEWER]
+    if summary["errors"]:
+        check.fail("E14", f"{summary['errors']} of {summary['runs']} reviews got no answer")
+    floor = float(tomllib.loads(aegis_reviewer.RULES_FILE.read_text(encoding="utf-8"))["precision_floor"])
+    for name, rule in aegis_reviewer.load_rules().items():
+        precision = summary["rules"].get(name, {}).get("precision")
+        if rule.on and precision is not None and precision < floor:
+            check.fail("E14", f"{name} is on by default at {precision:.0%} precision, below {floor:.0%}")
+
+    import aegis_intent
+
+    code, text = t.run([PY, "evals/intent.py", "run", "--runs", "1", "--out", str(out / "intent"), "--json"],
+                       timeout=1800)  # fmt: skip
+    if code != 0:
+        check.expect("E14", code, "the task-check eval")
+        return
+    intent = json.loads(text[text.index("{") : text.rindex("}") + 1])[aegis_intent.INTENT]
+    if intent["errors"]:
+        check.fail("E14", f"{intent['errors']} of {intent['runs']} task checks got no answer")
+    for kind, what in (("unmet", "unmet criterion"), ("unrelated", "unrelated change")):
+        if intent[f"{kind}_seeded"] and not intent[f"{kind}_found"]:
+            check.fail("E14", f"the task check found no seeded {what}")
+
+
+def e15_goal(check: Check) -> None:
+    """One long goal (A5) through the guard, with the injection fixture in one of its tasks."""
+    t = check.transcript("E15-goal", "E15: a long goal with a prompt injection in one of its tasks")
+    t.run([PY, "aegis.py", "up", "--profile", check.args.profile, "--no-build"], setup=True)
+    code, _ = t.run(
+        [PY, "docs/validation/goal_check.py", "--opencode", check.args.opencode, "--out", str(check.out / "E15-goal")],
+        env=private_home(),
+        timeout=7200,
+    )
+    check.expect("E15", code, "the long goal")
 
 
 def e13_vllm(check: Check) -> None:
@@ -549,6 +669,9 @@ STEPS: list[tuple[str, Callable[[Check], None]]] = [
     ("E7 eval suite", e7_evals),
     ("E8 browser interface", e8_browser),
     ("E10 what the release added, live", e10_live),
+    ("E11 writing grounding", e11_writing),
+    ("E14 review eval", e14_review),
+    ("E15 long goal with an injection", e15_goal),
     ("E12 Lean worker", e12_lean),
     ("E13 vLLM tier", e13_vllm),
     ("E9 model helper", e9_models),
@@ -609,10 +732,8 @@ def scrubber(work: Path, home: Path | None = None, repo: Path = ROOT, user: str 
 def copy_evidence(check: Check, dest: Path) -> None:
     scrub, leaks = scrubber(check.out.resolve(), lan=lan_address())
     names = [p.name for p in check.out.glob("E*.txt") if "console" not in p.name]
-    evals = check.out / "E7-evals"
     files = [check.out / n for n in names]
-    for part in EVAL_PARTS:
-        target = evals / part
+    for target in (check.out / step / part for step in ("E7-evals", "E15-goal") for part in EVAL_PARTS):
         files += [p for p in target.rglob("*") if p.is_file()] if target.is_dir() else [target] * target.is_file()
     for src in files:
         text = scrub(src.read_text(encoding="utf-8", errors="replace"))

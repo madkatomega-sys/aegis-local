@@ -20,7 +20,47 @@ breaker:
   oscillation_repeats: 2             # how many full repeats of the pattern trip the breaker
   near_miss:
     similarity: 0.92                 # difflib ratio between consecutive canonical argument strings
+    embedding_similarity: 0.93       # or this cosine similarity of their embeddings (writing auditor; 0: off)
     failing_streak: 3                # this many similar failing calls to the same tool trip the breaker
+
+# Tier 2 (escalation.py): a larger model that shares tier 1's GPU, when the profile has one. On a goal, once a
+# task's check has failed `task_failures` times, the task moves to tier 2, and so does the chat that does its
+# work: the one that ran the check, or the subagent with its brief, and every later one briefed on it. Apart
+# from goals, once `failures` of a chat's latest `window` calls that ran have failed, the chat moves up. A lead
+# that hands tasks out stays on tier 1, and the briefs the guard refused it don't count. A chat working alone in
+# a `solo` role starts on tier 2 instead.
+escalation:
+  enabled: true
+  # A chat working alone in one of these roles (not a lead's subagent) starts on tier 2. Empty: every chat
+  # starts on tier 1.
+  solo: [builder]
+  task_failures: 3
+  window: 8
+  failures: 4
+
+roles:
+  # A subagent's tools, as the guard enforces them (A3). Its role comes from its chat tag, which the
+  # Aegis plugin signs from OpenCode's own record of the session, so a model can't claim another one.
+  # A subagent whose role isn't listed here gets no tools. max_tool_calls is its own budget for each
+  # of the user's messages; its calls also count against the chat that started it, and that chat's,
+  # up to the one the user is in. Keep these in step with the subagents' tools in config/opencode.json.
+  #
+  # A lead on a goal hands work out with goal__brief (A2): its subagent's budget is then the brief's,
+  # at most the role's. A subagent starts no subagents of its own, and a chat starts at most four for
+  # each of the user's messages (on a goal, at most four briefs are open at once). goal__brief and
+  # goal__close_brief are the lead's alone; a subagent's goal__check is its own brief's task.
+  builder:
+    tools: ["code__*", "github__*", "math__*", "lean__*", "goal__*"]
+    max_tool_calls: 60
+  verifier:
+    tools: ["code__run_check", "code__read_file", "code__list_files", "code__diff", "math__*", "lean__*", "goal__*"]
+    max_tool_calls: 40
+  researcher:
+    tools: ["web__*", "math__*"]  # no goal tools: they return your own data, and this role has the web
+    max_tool_calls: 40
+  reviewer:
+    tools: ["code__read_file", "code__list_files", "code__diff", "code__review_checks", "goal__*"]
+    max_tool_calls: 30
 
 taint:
   # Output from servers with trust "untrusted" (see mcp-servers.yaml) marks the session tainted.
@@ -42,8 +82,9 @@ approvals:
   # when_private : hold once the session has read your own data (the default for them)
   # when_exposed : hold once it has read both your own data and untrusted content
   default_for_mutating: when_tainted
-  # A held call that nobody approves or denies expires after this many minutes (0: never). It also
-  # expires when its chat's connection closes or the guard restarts, since no chat can use it then.
+  # A held call expires this many minutes after it was held, approved or not, unless it has been made
+  # (0: never). It belongs to its chat, so closing and reopening OpenCode doesn't end it. A restart of the
+  # guard does, and so does a closed connection for a client without the Aegis chat plugin.
   expire_after_minutes: 1440
 
 sessions:
@@ -58,6 +99,7 @@ sessions:
 # private  : the tool returns your own data (code, notes, repositories)
 # outbound : the tool's arguments leave this machine, so they could carry that data out
 # isolates : once this tool is used, private tools in the session wait for approval
+# max_per_turn: calls allowed since the user's last message, however the arguments change (0: no cap)
 tools:
   # Math and physics: pure computation, no side effects.
   - match: "math__*"
@@ -85,11 +127,36 @@ tools:
   - match: "code__run_check"
     mutating: true                    # runs code from the workspace
     private: true
+  # Each call is one round of review. A fix-and-review loop gets three per user message, then has to
+  # hand the open findings to the user rather than run all night (see breaker.py).
+  - match: "code__review_checks"
+    mutating: false
+    private: true
+    max_per_turn: 3
   - match: "code__*"
     mutating: false
     private: true
 
+  # Goals (aegis_guard/goals.py): kept by the guard itself. goal__check runs a task's check in the code
+  # worker or the Lean worker, so it is treated like code__run_check.
+  - match: "goal__check"
+    mutating: true
+    private: true
+  - match: "goal__read"             # starts the chat's work on the goal, so earlier failures don't count
+    mutating: false
+    private: true
+    progress: true
+  - match: "goal__close_brief"      # frees a lead's place for a new brief, so a refused one may be tried again
+    mutating: false
+    private: true
+    progress: true
+  - match: "goal__*"
+    mutating: false
+    private: true
+
   # Writing auditor.
+  - match: "writing__chain_similarity"   # the guard's own call for the circuit breaker, not a model's
+    deny: true
   - match: "writing__index_vault"
     mutating: true
     approval: never
@@ -116,6 +183,14 @@ tools:
   - match: "github__push_*"
     mutating: true
     approval: always
+  # issue_write, pull_request_review_write, sub_issue_write: one tool for several kinds of change.
+  - match: "github__*_write"
+    mutating: true
+    approval: always
+  # issue_read, pull_request_read: how GitHub's server reads one issue or pull request.
+  - match: "github__*_read"
+    mutating: false
+    private: true
   - match: "github__get_*"
     mutating: false
     private: true                     # may be a private repository

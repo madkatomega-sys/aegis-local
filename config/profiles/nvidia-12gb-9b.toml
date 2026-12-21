@@ -1,0 +1,71 @@
+# Aegis-Local hardware profile: nvidia-12gb-9b
+# The 12 GB profile before Qwen 4: for a 12 GB card with less than 32 GB of RAM, or for the 9B's speed
+# with Qwen 4 as an optional tier 2. Also the better choice for a planner leading subagents: they take
+# turns on one GPU slot, and the 9B is the faster model for each turn (docs/GUIDE.md, section 4).
+# Size classes are the stable part of this file. Model names under "candidates" are suggestions
+# to verify (availability, license, results) before use. Set "model" to the path of your GGUF
+# file, or set AEGIS_TIER0_MODEL / AEGIS_TIER1_MODEL in .env.
+
+[profile]
+name = "nvidia-12gb-9b"
+vendor = "nvidia"
+vram_gb = 12
+description = "GeForce RTX 3060 12 GB, 4070, 5070, and similar, with less than 32 GB of RAM."
+placement = "Tier 1 on GPU, tier 0 in system RAM."
+tested = false
+
+[backend]
+windows = "cuda"
+linux = "cuda"
+
+[tiers.tier0]
+role = "extractor"
+size_class = "4B dense"
+quant = "Q8_0"
+candidates = ["Qwen3.5-4B"]
+# The measured file (see [measured]); the Q8_0 candidate above is untested.
+download = "qwen3-4b-q4_k_m"
+model = ""
+ctx = 16384
+gpu_layers = 0
+port = 8080
+extra_args = ["--jinja", "--reasoning-budget", "0"]
+
+[tiers.tier1]
+role = "reasoner"
+size_class = "9-14B dense"
+quant = "Q6_K"
+candidates = ["Qwen3.5-9B Q6_K", "Qwen2.5-Coder-14B Q4_K_M"]
+download = "qwen3.5-9b-q6_k"
+model = ""
+ctx = 32768
+gpu_layers = 99
+port = 8081
+extra_args = ["--jinja", "--cache-type-k", "q8_0", "--cache-type-v", "q8_0"]
+
+[tiers.tier2]
+# Optional: a larger model for chats where tier 1 fails too often (config/policy.yaml, `escalation`). It runs
+# in tier 1's llama-server, which swaps the two on the GPU, so it is off until AEGIS_TIER2_MODEL is set.
+# Qwen4-35B-A3B is a MoE: the experts of 22 of its 40 layers stay in system RAM (32 GB), and its n-gram
+# table is read from disk as needed. Needs llama.cpp b13150 or later. Point AEGIS_TIER2_MODEL at the first
+# of its two files (unsloth/Qwen4-35B-A3B-GGUF, UD-IQ4_XS, 32.0 GB).
+role = "reasoner"
+size_class = "35B MoE, 3.8B active"
+quant = "UD-IQ4_XS"
+candidates = ["Qwen4-35B-A3B UD-IQ4_XS"]
+model = ""
+ctx = 32768
+gpu_layers = 99
+extra_args = ["--jinja", "--n-cpu-moe", "22", "--cache-type-k", "q8_0", "--cache-type-v", "q8_0"]
+
+[measured]
+# Filled in by whoever tests this profile. See docs/MODEL-LOADOUTS.md.
+# 2026-11-17, RTX 4070 12 GB, i9-9900K, Windows 11, llama.cpp b12361 CUDA, at the ctx above.
+# tier1: Qwen3.5-9B-Q6_K.gguf (lmstudio-community, the first candidate); about 860 tokens/s on prompts.
+# tier0: Qwen3-4B-Q4_K_M.gguf on the CPU, not the Q8_0 candidate; about 21 tokens/s on prompts.
+# peak_vram_gb is the whole card during the eval, including the Windows desktop (tier 1 alone: about 7.3).
+# Eval results: docs/validation/12gb-tier1-2026-11-17-windows11-rtx4070/. Still tested = false until a
+# second person reproduces them.
+tier0_tokens_per_second = 8.3
+tier1_tokens_per_second = 50.7
+peak_vram_gb = 8.8

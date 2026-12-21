@@ -73,7 +73,7 @@
       "model": "aegis/aegis-reasoner",
       "prompt": "{file:./agents/planner.md}",
       "permission": {
-        "task": { "*": "deny", "verifier": "allow" }
+        "task": { "*": "deny", "builder": "allow", "verifier": "allow", "researcher": "allow", "reviewer": "allow" }
       },
       "tools": {
         "aegis_code__apply_patch": false,
@@ -82,12 +82,15 @@
         "aegis_github__create_*": false,
         "aegis_github__update_*": false,
         "aegis_github__merge_*": false,
+        "aegis_github__add_*": false,
+        "aegis_github__push_*": false,
+        "aegis_github__*_write": false,
         "aegis_web__*": false
       }
     },
     "builder": {
       "description": "Implements changes inside the sandboxed workspace and proves them with checks.",
-      "mode": "primary",
+      "mode": "all",
       "model": "aegis/aegis-reasoner",
       "prompt": "{file:./agents/builder.md}",
       "tools": {
@@ -107,7 +110,22 @@
         "aegis_code__list_files": true,
         "aegis_code__diff": true,
         "aegis_math__*": true,
-        "aegis_lean__*": true
+        "aegis_lean__*": true,
+        "aegis_goal__*": true
+      }
+    },
+    "reviewer": {
+      "description": "Skeptical reviewer of a change before a pull request, under the repository's rules. Reads only.",
+      "mode": "subagent",
+      "model": "aegis/aegis-reasoner",
+      "prompt": "{file:./agents/reviewer.md}",
+      "tools": {
+        "aegis_*": false,
+        "aegis_code__read_file": true,
+        "aegis_code__list_files": true,
+        "aegis_code__diff": true,
+        "aegis_code__review_checks": true,
+        "aegis_goal__*": true
       }
     },
     "essayist": {
@@ -125,7 +143,7 @@
     },
     "researcher": {
       "description": "Looks things up in the listed web sources. Each lookup waits for your approval.",
-      "mode": "primary",
+      "mode": "all",
       "model": "aegis/aegis-reasoner",
       "prompt": "{file:./agents/researcher.md}",
       "tools": {

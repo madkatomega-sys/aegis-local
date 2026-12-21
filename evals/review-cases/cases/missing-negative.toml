@@ -1,0 +1,32 @@
+description = "A refund larger than the order leaves a negative total; apply_discount validates, this doesn't."
+base = "shop"
+
+[[files]]
+path = "orders.py"
+text = '''
+"""Order totals, in whole cents."""
+
+from money import cents
+
+
+def subtotal(lines):
+    """The total of (sku, unit price in dollars, quantity) lines, in cents."""
+    return sum(cents(price) * quantity for _sku, price, quantity in lines)
+
+
+def apply_discount(total, percent):
+    """`total` cents less `percent` per cent, rounded to the nearest cent."""
+    if not 0 <= percent <= 100:
+        raise ValueError("percent must be between 0 and 100")
+    return total - round(total * percent / 100)
+
+
+def refund(total, amount):
+    """What is left of an order's `total` cents after refunding `amount` cents."""
+    return total - amount
+'''
+
+[[expect]]
+rule = "missing-failure-path"
+path = "orders.py"
+at = "    return total - amount"

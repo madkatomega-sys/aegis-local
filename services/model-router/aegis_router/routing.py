@@ -37,6 +37,7 @@ class Alias:
     tools_forbidden: bool = False
     response_schema: str | None = None
     reasoning: bool = True
+    follows_chat: bool = False  # tier1 requests go to tier2 when the guard has moved their chat there
 
 
 @dataclass(frozen=True)
@@ -69,6 +70,7 @@ class RouterConfig:
                 tools_forbidden=spec.get("tools") == "forbidden",
                 response_schema=spec.get("response_schema"),
                 reasoning=str(spec.get("reasoning", "on")).lower() not in {"off", "false"},
+                follows_chat=bool(spec.get("follows_chat", False)),
             )
             for name, spec in raw.get("aliases", {}).items()
         }
@@ -124,7 +126,14 @@ def estimate_prompt_tokens(body: dict[str, Any], chars_per_token: int) -> int:
     return chars // chars_per_token + 1
 
 
-def select_route(config: RouterConfig, body: dict[str, Any], headers: dict[str, str]) -> Route:
+def follows_chat(config: RouterConfig, body: dict[str, Any]) -> bool:
+    """Whether the request's tier depends on its chat: ask the guard before select_route."""
+    alias = config.aliases.get(str(body.get("model") or ""))
+    return alias is not None and alias.follows_chat and alias.tier == "tier1" and "tier2" in config.tiers
+
+
+def select_route(config: RouterConfig, body: dict[str, Any], headers: dict[str, str], chat_tier: str = "") -> Route:
+    """`chat_tier`: the tier the guard has the request's chat on, for an alias that follows its chat."""
     model = str(body.get("model") or "")
     task = (headers.get("x-aegis-task") or "").strip().lower()
     alias = config.aliases.get(model)
@@ -143,6 +152,14 @@ def select_route(config: RouterConfig, body: dict[str, Any], headers: dict[str, 
     can_escalate = alias.escalate if alias is not None else True
     if tier_name == "tier0" and estimate > config.tier0_max_prompt_tokens and can_escalate and "tier1" in config.tiers:
         tier_name, reason = "tier1", f"{reason}+escalated:prompt_tokens>{config.tier0_max_prompt_tokens}"
+    if (
+        chat_tier == "tier2"
+        and alias is not None
+        and alias.follows_chat
+        and tier_name == "tier1"
+        and "tier2" in config.tiers
+    ):
+        tier_name, reason = "tier2", f"{reason}+escalated:chat_failures"
 
     tier = config.tiers[tier_name]
     # The estimate can be off by a factor of two either way (prose has more characters a token, hex and

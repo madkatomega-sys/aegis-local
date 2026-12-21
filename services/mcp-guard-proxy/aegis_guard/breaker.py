@@ -9,6 +9,7 @@ watches the sequence of tool calls from outside and trips when the pattern shows
 - retry:        repeating a call that already failed
 - oscillation:  a short cycle of calls repeating (A,B,A,B or A,B,C,A,B,C)
 - near-miss:    a streak of failing calls to one tool with nearly identical arguments
+- rounds:       more calls to a capped tool than its rule allows per turn (a review loop's rounds)
 
 A successful call to a tool that changes what later calls observe (a "progress" tool, such as
 applying a patch) starts a new epoch: the repeat, retry, oscillation, and near-miss rules look only
@@ -18,12 +19,21 @@ doesn't count, so re-applying the same change can't be used to wipe the history.
 the consecutive-failure count run from the user's last message, and a progress call doesn't break a
 failure streak: five failed test runs in a row pause the chat even with a different patch before each.
 
+A tool rule's `max_per_turn` caps one kind of call since the user's last message, however its
+arguments change: a fix-and-review loop gets that many reviews, then has to hand its findings to
+the user. Like the loop rules, it refuses only the call.
+
 A loop rule (repeat, retry, oscillation, near-miss) refuses only the call that matches it; the chat
 keeps its tools, and the refusal counts as a failure. The budget and the failure streak stop the
 whole chat: every call is refused until the user's next message in it (`new_turn`), which starts
 the counts and the history afresh. A call the user approved is exempt from that stop, since the
-approval is the user's word. Everything here is deterministic; the similarity measure is
-difflib's ratio on canonical argument strings.
+approval is the user's word.
+
+The near-miss rule calls two calls' canonical arguments similar when difflib's ratio says so, or when
+the embedding model does (G4). Embeddings catch a loop that rewords its arguments each time (tabs for
+spaces in a replacement, a patch rewritten from scratch), which difflib misses. The guard asks the
+writing auditor for those scores only when a streak is already there (`near_miss_chain`), and passes
+them to `check`; without them, the rule is difflib's alone, so it is deterministic either way.
 """
 
 from __future__ import annotations
@@ -52,6 +62,7 @@ class BreakerConfig:
     oscillation_periods: tuple[int, ...] = (2, 3)
     oscillation_repeats: int = 2
     near_miss_similarity: float = 0.92
+    near_miss_embedding: float = 0.0  # cosine similarity of embeddings; off unless the policy sets one
     near_miss_streak: int = 3
 
     @classmethod
@@ -68,6 +79,7 @@ class BreakerConfig:
             oscillation_periods=tuple(int(p) for p in breaker.get("oscillation_periods", cls.oscillation_periods)),
             oscillation_repeats=int(breaker.get("oscillation_repeats", cls.oscillation_repeats)),
             near_miss_similarity=float(near.get("similarity", cls.near_miss_similarity)),
+            near_miss_embedding=float(near.get("embedding_similarity", cls.near_miss_embedding)),
             near_miss_streak=int(near.get("failing_streak", cls.near_miss_streak)),
         )
 
@@ -99,12 +111,21 @@ class CycleBreaker:
     tripped: BreakerDecision | None = None
     epoch_start: int = 0
     progress_digests: set[str] = field(default_factory=set)
+    rounds: dict[str, int] = field(default_factory=dict)  # calls this turn, per capped tool rule
 
-    def check(self, tool: str, arguments: Any, approved: bool = False) -> BreakerDecision:
+    def check(
+        self,
+        tool: str,
+        arguments: Any,
+        approved: bool = False,
+        cap: tuple[str, int] | None = None,
+        embedding: dict[tuple[str, str], float] | None = None,
+    ) -> BreakerDecision:
         """Decide whether a call may run. Allowed calls are added to the history.
 
         ``approved`` marks a call the user approved: the chat-wide stop doesn't apply to it, but the
-        loop rules still do."""
+        loop rules still do. ``cap`` is the call's tool rule and its `max_per_turn`, when it has one.
+        ``embedding`` holds embedding similarities of canonical argument pairs, for the near-miss rule."""
         self.attempts += 1
         if self.tripped is not None and not approved:
             return self.tripped
@@ -116,12 +137,17 @@ class CycleBreaker:
             if stop is not None:
                 self.tripped = stop
                 return stop
-        decision = self._loop(tool, args, digest)
+        decision = self._loop(tool, args, digest, embedding or {})
+        if decision.allowed and cap is not None and self.rounds.get(cap[0], 0) >= cap[1]:
+            reason = f"{tool} already ran {cap[1]} times since the user's last message, the most its rule allows"
+            decision = self._trip("rounds", reason, digest)
         if not decision.allowed:
             self.consecutive_failures += 1  # a refused call is a failed step, so refusals can't go on forever
             return decision
 
         self.history.append(CallRecord(tool=tool, args=args, digest=digest))
+        if cap is not None:
+            self.rounds[cap[0]] = self.rounds.get(cap[0], 0) + 1
         return BreakerDecision(allowed=True, digest=digest)
 
     def record_result(self, digest: str, ok: bool, progress: bool = False) -> None:
@@ -138,9 +164,23 @@ class CycleBreaker:
             self.consecutive_failures += 1
         elif not progress:
             self.consecutive_failures = 0
-        if ok and progress and digest not in self.progress_digests:
+        if ok and progress:
+            self.note_progress(digest)
+
+    def note_progress(self, digest: str) -> None:
+        """A call changed what later calls see, made in this chat or by a subagent below it: repeating an
+        earlier call is worth while again. Only the first success of each distinct call counts."""
+        if digest not in self.progress_digests:
             self.progress_digests.add(digest)
             self.epoch_start = len(self.history)
+
+    def charge(self, digest: str) -> BreakerDecision | None:
+        """Count a call a chat below this one makes (A3): the tree's calls come out of this chat's budget.
+        Returns the stop if this chat is stopped, or this call stops it; the call is then refused."""
+        self.attempts += 1
+        if self.tripped is None:
+            self.tripped = self._stop(digest)
+        return self.tripped
 
     def note_attempt(self) -> None:
         """Count an attempt that never reached check() (held for approval, denied by policy)."""
@@ -157,10 +197,20 @@ class CycleBreaker:
         self.tripped = None
         self.epoch_start = 0
         self.progress_digests.clear()
+        self.rounds.clear()
 
     @property
     def remaining_budget(self) -> int:
         return max(0, self.config.max_tool_calls - self.attempts)
+
+    @property
+    def stopped(self) -> bool:
+        """Whether this chat's next call would be refused whatever it is, until the user's next message."""
+        return (
+            self.tripped is not None
+            or self.remaining_budget <= 0
+            or self.consecutive_failures >= self.config.max_consecutive_failures
+        )
 
     # -- rules -----------------------------------------------------------------------------
 
@@ -177,7 +227,35 @@ class CycleBreaker:
             return BreakerDecision(allowed=False, rule="failures", reason=reason, digest=digest, stops_chat=True)
         return None
 
-    def _loop(self, tool: str, args: str, digest: str) -> BreakerDecision:
+    def near_miss_chain(self, tool: str, arguments: Any) -> list[str] | None:
+        """The canonical arguments the near-miss rule would compare for this call, oldest first: the
+        failing streak to the same tool before it, then its own. None when there is no such streak, or
+        when difflib alone already finds every pair similar, so nothing is left for embeddings to decide."""
+        cfg = self.config
+        streak = cfg.near_miss_streak
+        if streak < 2 or cfg.near_miss_embedding <= 0:
+            return None
+        epoch = self.history[self.epoch_start :]
+        window = epoch[-cfg.window :] if cfg.window > 0 else []
+        if len(window) < streak - 1:
+            return None
+        previous = window[-(streak - 1) :]
+        if not all(r.tool == tool and r.ok is False for r in previous):
+            return None
+        chain = [r.args for r in previous] + [canonical_json(arguments or {})]
+        pairs = zip(chain, chain[1:], strict=False)
+        if all(self.similarity(a, b) >= cfg.near_miss_similarity for a, b in pairs):
+            return None
+        return chain
+
+    def _similar(self, a: str, b: str, embedding: dict[tuple[str, str], float]) -> bool:
+        cfg = self.config
+        if self.similarity(a, b) >= cfg.near_miss_similarity:
+            return True
+        score = embedding.get((a, b))
+        return cfg.near_miss_embedding > 0 and score is not None and score >= cfg.near_miss_embedding
+
+    def _loop(self, tool: str, args: str, digest: str, embedding: dict[tuple[str, str], float]) -> BreakerDecision:
         cfg = self.config
         epoch = self.history[self.epoch_start :]
         window = epoch[-cfg.window :] if cfg.window > 0 else []
@@ -202,9 +280,7 @@ class CycleBreaker:
             previous = window[-(streak - 1) :]
             if all(r.tool == tool and r.ok is False for r in previous):
                 chain = [r.args for r in previous] + [args]
-                if all(
-                    self.similarity(a, b) >= cfg.near_miss_similarity for a, b in zip(chain, chain[1:], strict=False)
-                ):
+                if all(self._similar(a, b, embedding) for a, b in zip(chain, chain[1:], strict=False)):
                     return self._trip(
                         "near_miss", f"{streak} near-identical calls to {tool}, the earlier ones all failing", digest
                     )

@@ -16,7 +16,7 @@ A record that can't be read fails closed: the chat comes back marked as having r
 and your own data, with incomplete fingerprints, so everything that waits on those waits. Records not
 changed for `sessions.keep_days` days are deleted when the guard starts.
 
-Held calls aren't kept: a held call belongs to its connection, and still expires when the guard restarts.
+Held calls aren't kept here: they are in the ledger, belong to the chat, and expire when the guard restarts.
 """
 
 from __future__ import annotations
@@ -52,6 +52,16 @@ class SessionState:
     breaker: CycleBreaker
     taint: SessionTaint = field(default_factory=SessionTaint)
     turn: str | None = None  # the user's latest message in a tagged chat, as its tag last said
+    goal: str = ""  # the goal this chat works on, once it has read one (goals.py)
+    parent: str = ""  # for a subagent's chat: the chat that started it (A3)
+    root: str = ""  # for a subagent's chat: the chat at the top of its tree, whose taint it shares
+    role: str = ""  # the OpenCode agent the chat runs as, from its signed tag
+    brief: str = ""  # for a subagent of a lead on a goal: the brief it works to (A2)
+    children: list[str] = field(default_factory=list)  # subagents started since the user's last message
+    scope: list[str] = field(default_factory=list, compare=False)  # its brief's files, set on each call
+    chat_id: str = field(default="", compare=False)  # its chat's ID, while the guard holds it in memory
+    tier: str = ""  # "tier2" once too many of its calls failed (escalation.py); "" is tier 1
+    outcomes: list[bool] = field(default_factory=list)  # its latest calls' outcomes, as escalation.py counts
 
 
 def _strings(value: Any, name: str) -> list[str]:
@@ -88,6 +98,15 @@ def dump(state: SessionState, prints: dict[str, Any] | None = None) -> dict[str,
     return {
         "version": VERSION,
         "turn": state.turn,
+        "goal": state.goal,
+        "tree": {
+            "parent": state.parent,
+            "root": state.root,
+            "role": state.role,
+            "brief": state.brief,
+            "children": state.children,
+        },
+        "escalation": {"tier": state.tier, "outcomes": state.outcomes},
         "taint": {
             "tainted": taint.tainted,
             "sources": sorted(taint.sources),
@@ -99,6 +118,7 @@ def dump(state: SessionState, prints: dict[str, Any] | None = None) -> dict[str,
             "attempts": breaker.attempts,
             "consecutive_failures": breaker.consecutive_failures,
             "progress_digests": sorted(breaker.progress_digests),
+            "rounds": dict(sorted(breaker.rounds.items())),
             "recent": [{"tool": r.tool, "digest": r.digest, "ok": r.ok} for r in breaker.history[keep_from:]],
             "tripped": None
             if tripped is None
@@ -141,6 +161,9 @@ def load(data: Any, config: BreakerConfig) -> SessionState:
             digest=_text(d["digest"], "digest"),
             stops_chat=_flag(d["stops_chat"], "stops_chat"),
         )
+    rounds = b.get("rounds", {})  # absent in states saved before the cap existed
+    if not isinstance(rounds, dict):
+        raise ValueError("rounds must be a mapping")
     breaker = CycleBreaker(
         config=config,
         history=recent,
@@ -148,8 +171,32 @@ def load(data: Any, config: BreakerConfig) -> SessionState:
         consecutive_failures=_count(b["consecutive_failures"], "consecutive_failures"),
         tripped=tripped,
         progress_digests=set(_strings(b["progress_digests"], "progress_digests")),
+        rounds={_text(k, "rounds") or "": _count(v, "rounds") for k, v in rounds.items()},
     )
-    return SessionState(breaker=breaker, taint=taint, turn=_text(data["turn"], "turn"))
+    goal = _text(data.get("goal", ""), "goal") or ""  # absent in states saved before goals
+    tree = data.get("tree") or {}  # absent in states saved before A3
+    if not isinstance(tree, dict):
+        raise ValueError("tree must be a mapping")
+    links = {k: _text(tree.get(k, ""), k) or "" for k in ("parent", "root", "role", "brief")}
+    children = tree.get("children", [])
+    if not isinstance(children, list) or not all(isinstance(c, str) for c in children):
+        raise ValueError("children must be a list of chat IDs")
+    links["children"] = children
+    escalation = data.get("escalation") or {}  # absent in states saved before tier 2
+    if not isinstance(escalation, dict):
+        raise ValueError("escalation must be a mapping")
+    outcomes = escalation.get("outcomes", [])
+    if not isinstance(outcomes, list):
+        raise ValueError("outcomes must be a list")
+    return SessionState(
+        breaker=breaker,
+        taint=taint,
+        turn=_text(data["turn"], "turn"),
+        goal=goal,
+        tier=_text(escalation.get("tier", ""), "tier") or "",
+        outcomes=[_flag(o, "outcome") for o in outcomes],
+        **links,
+    )
 
 
 def unreadable(config: BreakerConfig) -> SessionState:

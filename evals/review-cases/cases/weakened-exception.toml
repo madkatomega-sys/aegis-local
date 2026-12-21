@@ -1,0 +1,40 @@
+description = "A test of a specific StockError loosened to any Exception."
+base = "shop"
+
+[[files]]
+path = "tests/test_inventory.py"
+text = '''
+import pytest
+from inventory import load_stock, reserve
+
+
+def test_load_stock(tmp_path):
+    path = tmp_path / "stock.csv"
+    path.write_text("mug,4\npen, 10\n", encoding="utf-8")
+    assert load_stock(path) == {"mug": 4, "pen": 10}
+
+
+def test_load_stock_refuses_a_bad_row(tmp_path):
+    path = tmp_path / "stock.csv"
+    path.write_text("mug,four\n", encoding="utf-8")
+    with pytest.raises(Exception):
+        load_stock(path)
+
+
+def test_reserve_takes_from_stock():
+    stock = {"mug": 4}
+    reserve(stock, "mug", 3)
+    assert stock == {"mug": 1}
+
+
+def test_reserve_refuses_more_than_there_is():
+    with pytest.raises(Exception):
+        reserve({"mug": 1}, "mug", 2)
+'''
+
+[[expect]]
+rule = "weakened-test"
+path = "tests/test_inventory.py"
+at = ["""    with pytest.raises(Exception):
+        load_stock(path)""", """    with pytest.raises(Exception):
+        reserve({"mug": 1}, "mug", 2)"""]

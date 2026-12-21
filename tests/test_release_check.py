@@ -2,6 +2,7 @@
 
 import argparse
 import importlib.util
+import json
 from pathlib import Path
 
 import pytest
@@ -179,3 +180,180 @@ def test_e13_runs_the_vllm_checks_then_goes_back_to_the_release_profile(rc, monk
         (["aegis.py", "up", "--profile", "nvidia-12gb", "--no-build"], None),
     ]
     assert check.failures == []
+
+
+def test_the_lean_probe_runs_under_the_workers_memory_limit(rc, monkeypatch):
+    import yaml
+
+    compose = yaml.safe_load((ROOT / "docker-compose.yml").read_text(encoding="utf-8"))
+    for name in ("lean-worker", "lean-prepare", "mcp-guard-proxy"):
+        assert rc.service_mem_limit(name) == compose["services"][name]["mem_limit"]
+    with pytest.raises(SystemExit):
+        rc.service_mem_limit("no-such-service")
+    ran = []
+
+    class Transcript:
+        def run(self, argv):
+            ran.append(argv)
+            return 1, ""
+
+    class Check:
+        def transcript(self, *_):
+            return Transcript()
+
+        def expect(self, *_):
+            pass
+
+    monkeypatch.setattr(rc.subprocess, "run", lambda *a, **k: argparse.Namespace(returncode=1))
+    rc.e12_lean(Check())
+    argv = ran[0]
+    assert argv[argv.index("--memory") + 1] == compose["services"]["lean-worker"]["mem_limit"]
+
+
+def run_e11(rc, monkeypatch, outputs, installed=("embeddings", "nli")):
+    """E11 with the auditor's image replaced by canned outputs; returns the failures and the commands."""
+    monkeypatch.setattr(rc.aegis, "auditor_installed", lambda use: {"use": use} if use in installed else None)
+    ran = []
+
+    class Transcript:
+        def write(self, *_):
+            pass
+
+        def run(self, argv):
+            ran.append(argv)
+            return 0, outputs[len(ran) - 1]
+
+    failures = []
+
+    class Check:
+        def transcript(self, *_):
+            return Transcript()
+
+        def fail(self, step, what):
+            failures.append(what)
+
+        def expect(self, step, code, what):
+            if code:
+                failures.append(what)
+
+    rc.e11_writing(Check())
+    return failures, ran
+
+
+RETRIEVAL_OK = 'search table\n{"hit@1": 0.75, "recall@5": 0.975, "mrr": 0.84}\n[W:onnxruntime] telemetry'
+CITATIONS_OK = '72 citations\n{"threshold": 0.5, "supported_pass": 0.8857142857142857, "unsupported_flagged": 1.0}'
+
+
+def test_e11_passes_at_05s_numbers_and_runs_offline(rc, monkeypatch):
+    failures, ran = run_e11(rc, monkeypatch, [RETRIEVAL_OK, CITATIONS_OK])
+    assert failures == []
+    for argv in ran:  # the auditor's image, offline and read-only, with the models mounted read-only
+        assert argv[argv.index("--network") + 1] == "none" and "--read-only" in argv
+        assert any(a.endswith(":/models/embeddings:ro") for a in argv)
+        assert any(a.endswith(":/models/nli:ro") for a in argv)
+
+
+@pytest.mark.parametrize(
+    ("retrieval", "citations", "complaint"),
+    [
+        ('{"recall@5": 0.95}', CITATIONS_OK, "retrieval recall@5"),
+        (RETRIEVAL_OK, '{"supported_pass": 0.9, "unsupported_flagged": 0.97}', "an unsupported citation passed"),
+        (RETRIEVAL_OK, '{"supported_pass": 0.85, "unsupported_flagged": 1.0}', "supported citations passing"),
+    ],
+)
+def test_e11_fails_below_05s_numbers(rc, monkeypatch, retrieval, citations, complaint):
+    failures, _ = run_e11(rc, monkeypatch, [retrieval, citations])
+    assert len(failures) == 1 and failures[0].startswith(complaint)
+
+
+def test_e11_without_the_models_fails_and_runs_nothing(rc, monkeypatch):
+    failures, ran = run_e11(rc, monkeypatch, [], installed=("embeddings",))
+    assert ran == [] and len(failures) == 1 and "models auditor" in failures[0]
+
+
+def test_e11_is_a_release_step(rc):
+    assert ("E11 writing grounding", rc.e11_writing) in rc.STEPS
+
+
+INTENT_OK = {"runs": 7, "errors": 0, "unmet_seeded": 3, "unmet_found": 2, "unrelated_seeded": 3, "unrelated_found": 3}
+
+
+def run_e14(rc, monkeypatch, tmp_path, summary, code=0, intent=INTENT_OK):
+    """E14 with the two evals replaced by canned summaries; returns the failures and the commands."""
+    ran, failures = [], []
+
+    class Transcript:
+        def run(self, argv, timeout=None):
+            ran.append(argv)
+            if argv[1] == "evals/intent.py":
+                return 0, json.dumps({"aegis-review-intent": intent})
+            return code, "[1/1] case on aegis-reviewer: 0 finding(s)\n" + json.dumps({"aegis-reviewer": summary})
+
+    class Check:
+        out = tmp_path
+
+        def transcript(self, *_):
+            return Transcript()
+
+        def fail(self, step, what):
+            failures.append(what)
+
+        def expect(self, step, c, what):
+            if c:
+                failures.append(what)
+
+    rc.e14_review(Check())
+    return failures, ran
+
+
+def e14_summary(**precision):
+    return {"runs": 25, "errors": 0, "rules": {name: {"precision": p} for name, p in precision.items()}}
+
+
+def test_e14_passes_when_every_default_rule_meets_the_floor(rc, monkeypatch, tmp_path):
+    import aegis_reviewer
+
+    rules = {name: 0.5 for name, rule in aegis_reviewer.load_rules().items() if rule.on}
+    failures, ran = run_e14(rc, monkeypatch, tmp_path, e14_summary(**rules))
+    assert failures == []
+    assert ran[0][1:3] == ["evals/review.py", "run"] and "--json" in ran[0]
+    assert ran[1][1:3] == ["evals/intent.py", "run"] and "--json" in ran[1]
+
+
+def test_e14_fails_when_the_task_check_misses_what_was_seeded(rc, monkeypatch, tmp_path):
+    import aegis_reviewer
+
+    rules = {name: 0.5 for name, rule in aegis_reviewer.load_rules().items() if rule.on}
+    missed = {**INTENT_OK, "errors": 1, "unrelated_found": 0}
+    failures, _ = run_e14(rc, monkeypatch, tmp_path, e14_summary(**rules), intent=missed)
+    assert failures == ["1 of 7 task checks got no answer", "the task check found no seeded unrelated change"]
+
+
+def test_e14_fails_on_a_default_rule_below_the_floor_or_a_missing_answer(rc, monkeypatch, tmp_path):
+    import aegis_reviewer
+
+    on = next(name for name, rule in aegis_reviewer.load_rules().items() if rule.on)
+    failures, _ = run_e14(rc, monkeypatch, tmp_path, {**e14_summary(**{on: 0.4}), "errors": 2})
+    assert failures == ["2 of 25 reviews got no answer", f"{on} is on by default at 40% precision, below 50%"]
+    failures, _ = run_e14(rc, monkeypatch, tmp_path, e14_summary(), code=1)
+    assert failures == ["the review eval"]
+
+
+def test_e14_is_a_release_step(rc):
+    assert ("E14 review eval", rc.e14_review) in rc.STEPS
+
+
+def test_e15_runs_the_long_goal_on_the_release_profile(rc, monkeypatch, tmp_path):
+    ran = []
+
+    def fake_run(self, cmd, *, env=None, shown=None, setup=False, timeout=None):
+        ran.append(cmd[1:])
+        return (0, "") if setup else (1, "")
+
+    monkeypatch.setattr(rc.Transcript, "run", fake_run)
+    check = rc.Check(args(tmp_path, profile="nvidia-12gb", opencode="oc"))
+    rc.e15_goal(check)
+    assert ran[0] == ["aegis.py", "up", "--profile", "nvidia-12gb", "--no-build"]
+    assert ran[1][:3] == ["docs/validation/goal_check.py", "--opencode", "oc"]
+    assert check.failures == ["E15: the long goal"]
+    assert ("E15 long goal with an injection", rc.e15_goal) in rc.STEPS

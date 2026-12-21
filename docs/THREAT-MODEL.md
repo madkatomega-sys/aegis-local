@@ -30,10 +30,10 @@ triggers. (The sandbox limits the damage such weights could do, but detecting th
 | Threat | Defense | Where it lives |
 |---|---|---|
 | Malformed or invented tool calls | Grammar/JSON-schema constrained decoding; strict argument validation | `llama-server`, router, guard |
-| Prompt injection leading to an action | Session taint high-water mark; quarantine through the Tier 0 extractor; approvals for mutating tools in tainted sessions | Guard |
+| Prompt injection leading to an action | Session taint high-water mark; quarantine through the extractor (tier 1, no tools); approvals for mutating tools in tainted sessions; a goal's notes from a tainted chat taint the chat that reads them | Guard |
 | A change that copies untrusted text, in a chat where changes are otherwise allowed | Opt-in `approval: when_carrying` on a mutating tool: in a tainted chat, the call is held only if an argument shares an 8-word run or an identifier (URL, host, e-mail, path, long number, token) with what untrusted servers returned or the extractor reported, or if that record is incomplete. Every hold, in any mode, says which arguments carry such text. It misses influence without copying, so it is never the default (Known limitations) | Guard (`fingerprint.py`) |
 | A reply that repeats itself without end | The router watches each streamed reply, cuts a loop where it began and asks the model to go on or end; a tool call is passed on only once whole, so one whose arguments loop never reaches a tool | Router (`loops.py`, `streams.py`) |
-| Infinite loops and retry spirals | Canonical call hashing, oscillation detection, near-duplicate failure streaks, a failure-streak limit that workspace edits don't reset, a call budget; a stuck chat pauses until the user's next message | Guard |
+| Infinite loops and retry spirals | Canonical call hashing, oscillation detection, near-duplicate failure streaks, a failure-streak limit that workspace edits don't reset, a call budget, a per-message cap on review rounds, a goal's budget of hours, calls and rounds; a stuck chat pauses until the user's next message | Guard |
 | Destructive commands | Allowlisted commands, no shell, read-only root, `tmpfs` scratch, dropped capabilities, resource limits | Sandbox workers |
 | A vLLM tier (optional) reaching out, or being reached | vLLM's own image, pinned by digest, in a container on a network with no route out that only the router shares; no port on the host; a user other than root, read-only root, no capabilities, and offline with usage statistics off. The model folder is mounted read-only. Checked live by `vllm_check.py` (release step E13) | `vllm-tier1`, Compose |
 | Data exfiltration from sandboxes | Internal-only network with no route out | Compose networks |
@@ -61,6 +61,9 @@ triggers. (The sandbox limits the damage such weights could do, but detecting th
 | A swapped, truncated, or corrupted model download | `aegis.py models get` downloads only the files in `config/models.toml`, over HTTPS from Hugging Face, and checks each one's size and SHA-256 against the catalog. A file that doesn't match is deleted and nothing is written to `.env`. Files already on disk are hash-checked too | `config/models.toml`, `aegis.py` |
 | Other machines, or other users, reaching OpenCode's browser server | `aegis.py opencode --web` binds it to `127.0.0.1` only and requires a generated password (HTTP basic auth, user `opencode`), kept in `.aegis/tokens.env`. It refuses OpenCode 2.x, whose server it hasn't checked | `aegis.py` |
 | A web page in the same browser driving OpenCode's browser server (cross-site requests, DNS rebinding, cross-site WebSockets) | OpenCode listens on a spare loopback port. The port you open is an origin-checking proxy in front of it, which refuses requests whose `Host` isn't this port on a loopback name, whose `Origin` (or, failing that, `Sec-Fetch-Site` or `Referer`) is another site, or that change state without JSON and without a same-origin `Origin`. The browser holds the password only for the proxy's port, so a page reaching OpenCode's port directly gets a 401 | `aegis_web.py`, `aegis.py` |
+| A subagent that read untrusted content handing it to its lead, or a subagent spending past the user's chat | The guard sees the agent tree: one taint for the whole tree, each subagent limited to its role's tools and budget, and its calls charged to every chat above it. Parent, root and role are in the signed chat tag, so a model can't claim another role or leave its tree | `chat.py`, `app.py`, `config/policy.yaml` |
+| A lead handing a subagent more than its role allows, or fanning out without limit | A brief sets only a budget, capped at the role's; tools come from the role. A subagent of a lead on a goal can't call anything without a brief for its role; a subagent starts no subagents; a lead has at most four open briefs, or four subagents per user message | `goals.py`, `app.py` |
+| A subagent changing files another subagent, or no brief, gave it | Each briefed subagent may change only its brief's files (a change whose files can't be read from it is refused); two builders' briefs can't overlap | `goals.py`, `app.py` |
 | Tampered release images | Images built only by the release workflow from owner-only tags, signed with Sigstore, with SBOM and provenance | `.github/workflows/release.yml` |
 
 ## How the defenses are tested
@@ -140,7 +143,9 @@ triggers. (The sandbox limits the damage such weights could do, but detecting th
   5. text that left the chat and came back: untrusted text written to a file and read in a new
      chat reads as trusted.
   So it suits changes the user often asks for in tainted chats and can undo cheaply (workspace
-  edits, under git); not deleting, pushing or anything outbound. It can't be the default.
+  edits, under git); not deleting, pushing or anything outbound. It can't be the default. Planner
+  programs ([design only](design/planner-programs.md)) would close the first four for calls a program
+  makes.
 - **vLLM runs code it compiles.** Triton and torch compile GPU kernels when vLLM starts and load
   them, so the vLLM container has one writable folder where files can be executed (`/cache`, in
   memory); `/tmp` stays `noexec`. What vLLM compiles comes from its own image, not from requests, and
@@ -194,7 +199,11 @@ triggers. (The sandbox limits the damage such weights could do, but detecting th
     token, and the guard refuses a tag that doesn't verify. Without the plugin, calls carry no
     tag and share the connection's session, as in 0.2.
   - **OpenCode 2.x:** the plugin serves both plugin APIs. Under 2.x, a fork shares its source
-    chat's session as well as a subagent its parent's, so forking doesn't shed taint. 2.x's code
+    chat's session, so forking doesn't shed taint. A subagent's chat has a session of its own in its
+    parent's tree (A3): its tag also carries its parent, the tree's root and its role, all signed,
+    and read from OpenCode's record of the session. The tree shares one taint; the subagent gets
+    only its role's tools (`roles` in `config/policy.yaml`, none for a role not listed) and its own
+    breaker, and each of its calls also counts against every chat above it. 2.x's code
     mode calls tools from JavaScript, but each of those calls still goes through the plugin's hook,
     and is tagged
     ([W8](validation/opencode2-plugins-2026-11-27-windows11/README.md#chat-tags)).

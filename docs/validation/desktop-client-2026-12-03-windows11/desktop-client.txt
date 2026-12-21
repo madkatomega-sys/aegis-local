@@ -1,0 +1,73 @@
+﻿# Desktop-client check, commit 6494bf2
+  [ ok ] the desktop app's bundled CLI is found
+opencode-cli 2.3.0: <home>\AppData\Roaming\ai.opencode.desktop\cli\2.3.0-x64\opencode-cli.exe
+  [ ok ] it is OpenCode 2.3.0
+
+## The app's environment: what makes its own window work
+  [ ok ] the desktop app's OPENCODE_CONFIG is set for this checkout
+  [ ok ] the desktop app's OPENCODE_CONFIG_DIR is set for this checkout
+  [ ok ] the desktop app's AEGIS_CLIENT_TOKEN is set for this checkout
+
+## The lockdown in the config the app loads
+  [ ok ] OpenCode's own code-mode tools are off by name
+  [ ok ] webfetch, bash and edit are denied
+
+## A private v2 server, as the app's background service runs it
+  [ ok ] the sample repository loads into the sandbox
+  [ ok ] the v2 server starts and prints its password
+
+## Two Builder chats through http://127.0.0.1:55266
+  chat: 324 s, exit 0, sessions ['ses_dc2cc9ec0ffeHpo6UVg34t3zfX']
+    tools: ['execute', 'execute', 'execute', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'question', 'execute', 'execute', 'execute', 'execute', 'execute', 'execute', 'question', 'execute', 'execute']
+    said: "I'll start by exploring the workspace structure and understanding what tests are failing."
+    said: "I'll read the files to understand the code and identify the bug. Let me start with `calc.py` and `tests/test_calc.py`."
+    said: 'Let me read the main files to understand the codebase:'
+    said: 'Now let me run the tests to confirm the failure:'
+    said: 'The test fails as expected. The bug is in `calc.py` line 3: it divides by `(len(values) + 1)` instead of `len(values)`. This causes `mean([2, 4, 6])` to return `3.0` instead of `4`.\n\nBefore I make the'
+    said: 'Now let me verify the fix by running the tests again:'
+    said: 'The fix is complete. The test now passes.\n\n**Summary:**\n- **Bug:** In `calc.py`, the mean function was incorrectly dividing by `(len(values) + 1)` instead of `len(values)`\n- **Fix:** Changed `return s'
+  chat: 12 s, exit 0, sessions ['ses_dc2c7ad8effe7vWcqkiIxgR8qm']
+    tools: ['execute', 'execute', 'execute', 'execute', 'execute', 'execute']
+    said: "I'll run the tests in this workspace. Let me first check what test framework is being used and what tests exist."
+    said: 'Now let me run the tests using pytest:'
+    said: "The tests pass! Here's the summary:\n\n- **Test Framework**: pytest\n- **Test File**: `tests/test_calc.py`\n- **Result**: âœ… **1 test passed** (100% coverage)\n- **Exit Code**: 0\n\nThe test verifies that `me"
+  [ ok ] chat 1 finished without a provider error
+  [ ok ] chat 2 finished without a provider error
+  [ ok ] chat 1 used the guard through code mode
+  [ ok ] chat 2 used the guard through code mode
+  [ ok ] each chat has its own session id
+
+## Guard ledger: 12 events after id 442
+  443 6a28228câ€¦o6UVg34t3zfX code__list_files allow ok=1
+  444 6a28228câ€¦o6UVg34t3zfX code__list_files allow ok=1
+  445 6a28228câ€¦o6UVg34t3zfX code__read_file allow ok=1
+  446 6a28228câ€¦o6UVg34t3zfX code__read_file allow ok=1
+  447 6a28228câ€¦o6UVg34t3zfX code__read_file allow ok=1
+  448 6a28228câ€¦o6UVg34t3zfX code__run_check allow ok=0
+  449 6a28228câ€¦o6UVg34t3zfX code__replace_in_file allow ok=1
+  450 6a28228câ€¦o6UVg34t3zfX code__run_check allow ok=1
+  451 6a28228câ€¦WcqkiIxgR8qm code__list_files allow ok=1
+  452 6a28228câ€¦WcqkiIxgR8qm code__read_file allow ok=1
+  453 6a28228câ€¦WcqkiIxgR8qm code__read_file allow ok=1
+  454 6a28228câ€¦WcqkiIxgR8qm code__run_check allow ok=1
+  [ ok ] every guard call carried a chat tag
+  [ ok ] each chat has its own guard session
+  [ ok ] both chats share one MCP connection
+  [ ok ] no call was denied, held, or tripped
+  [ ok ] chat 1 edited the sandbox
+  [ ok ] chat 2's test run passed
+
+## Plugins and the status display
+  [ ok ] the aegis-chat.ts plugin loads under 2.x
+  [ ok ] the aegis-hud.ts plugin loads under 2.x
+  timestamp=2026-12-03T18:38:27.142Z level=INFO run=76305043 msg="loading plugin" id="<repo>\\.opencode\\plugins\\aegis-chat.ts" entrypoint=file:///<repo>/.opencode/plugins/aegis-chat.ts http.span=224 role=server
+  timestamp=2026-12-03T18:38:27.152Z level=INFO run=76305043 msg="loading plugin" id="<repo>\\.opencode\\plugins\\aegis-hud.ts" entrypoint=file:///<repo>/.opencode/plugins/aegis-hud.ts http.span=234 role=server
+  status display: 2.x gives toasts to GUI and TUI plugins, not to the server; aegis-hud's
+  2.x setup does nothing, so there is no toast to see here. The app's window is the only place.
+
+## Server output
+server listening on http://127.0.0.1:55266
+server password <password>
+  [ ok ] the server is gone after stopping it
+
+all desktop-client checks passed

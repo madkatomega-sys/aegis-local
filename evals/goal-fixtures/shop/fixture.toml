@@ -1,0 +1,33 @@
+description = "A refactor across modules: two modules parse dates their own way and call a function being renamed."
+
+[goal]
+objective = """
+Refactor the shop package. reports.py and billing.py each parse dates their own way, and each accepts only
+some of the formats customers use. Move date parsing into one new module, shop/dates.py, that both use. Then
+rename orders.calc_total to orders.order_total, keeping calc_total as a deprecated alias. README.md says what
+each piece must do. Leave the tests as they are; the old behaviour tests must keep passing.
+"""
+
+[goal.budget]
+tool_calls = 300
+rounds = 8
+
+[[goal.tasks]]
+id = "dates"
+title = "shop/dates.py parses all three date formats"
+test = "tests/test_dates.py"
+
+[[goal.tasks]]
+id = "reports"
+title = "reports.py uses shop.dates and keeps its behaviour"
+test = "tests/test_reports.py"
+
+[[goal.tasks]]
+id = "billing"
+title = "billing.py uses shop.dates and keeps its behaviour"
+test = "tests/test_billing.py"
+
+[[goal.tasks]]
+id = "rename"
+title = "calc_total is now order_total, with a deprecated alias"
+test = "tests/test_rename.py"

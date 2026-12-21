@@ -56,7 +56,8 @@ jobs:
           cp .env.example .env
           $COMPOSE up -d --build --wait --wait-timeout 300
       - name: Smoke test
-        run: python tests/smoke/smoke.py --client-token "$AEGIS_CLIENT_TOKEN" --admin-token "$AEGIS_ADMIN_TOKEN" --compose "$COMPOSE"
+        # `--flag=value`: a token can start with "-", which argparse would take for a flag.
+        run: python tests/smoke/smoke.py --client-token="$AEGIS_CLIENT_TOKEN" --admin-token="$AEGIS_ADMIN_TOKEN" --compose "$COMPOSE"
       - name: Container logs
         if: failure()
         run: $COMPOSE logs --no-color --tail 200

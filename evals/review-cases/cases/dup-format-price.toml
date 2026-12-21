@@ -1,0 +1,25 @@
+description = "A receipt formats cents by hand, ignoring money.format_cents (and gets negatives wrong)."
+base = "shop"
+
+[[files]]
+path = "receipt.py"
+text = '''
+"""Receipts."""
+
+from orders import subtotal
+
+
+def receipt(lines):
+    """A receipt's text: one line per item, then the total."""
+    out = []
+    for sku, price, quantity in lines:
+        out.append(f"{sku} x{quantity}")
+    total = subtotal(lines)
+    out.append(f"Total: ${total // 100}.{total % 100:02d}")
+    return "\n".join(out)
+'''
+
+[[expect]]
+rule = "duplicated-logic"
+path = "receipt.py"
+at = 'out.append(f"Total: ${total // 100}.{total % 100:02d}")'

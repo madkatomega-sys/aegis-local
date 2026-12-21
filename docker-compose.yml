@@ -38,6 +38,11 @@ services:
       AEGIS_ROUTER_CONFIG: /config/router.yaml
       AEGIS_TIER0_URL: ${AEGIS_TIER0_URL:-http://host.docker.internal:8080/v1}
       AEGIS_TIER1_URL: ${AEGIS_TIER1_URL:-http://host.docker.internal:8081/v1}
+      # Set by aegis.py only for a profile with a tier 2 (tier 1's llama-server, which swaps the models).
+      # The router then asks the guard which tier each chat is on, with a token only the two share.
+      AEGIS_TIER2_URL: ${AEGIS_TIER2_URL:-}
+      AEGIS_GUARD_URL: http://mcp-guard-proxy:8000
+      AEGIS_ROUTER_TOKEN: ${AEGIS_ROUTER_TOKEN:-}
     volumes:
       - ./config/router.yaml:/config/router.yaml:ro
     tmpfs:
@@ -118,6 +123,8 @@ services:
       # The guard refuses to start without both tokens. aegis.py generates them.
       AEGIS_CLIENT_TOKEN: ${AEGIS_CLIENT_TOKEN:-}
       AEGIS_ADMIN_TOKEN: ${AEGIS_ADMIN_TOKEN:-}
+      AEGIS_TIER2_ENABLED: ${AEGIS_TIER2_ENABLED:-false}  # chats move to tier 2 only if there is one
+      AEGIS_ROUTER_TOKEN: ${AEGIS_ROUTER_TOKEN:-}
       AEGIS_GITHUB_ENABLED: ${AEGIS_GITHUB_ENABLED:-false}
       GITHUB_PAT: ${GITHUB_PAT:-}
       AEGIS_WEB_ENABLED: ${AEGIS_WEB_ENABLED:-false}
@@ -212,7 +219,9 @@ services:
     tmpfs:
       - /tmp:size=256m
     networks: [sandbox-lean]
-    mem_limit: 4g  # `import Mathlib` maps several GB of compiled files
+    # `import Mathlib` maps several GB of compiled files. On Linux their page cache counts against
+    # this limit: it peaked at 6.2 GB there, and 4 GB never finished.
+    mem_limit: 8g
     cpus: 2
     pids_limit: 128
     healthcheck: *healthcheck
@@ -232,7 +241,7 @@ services:
     tmpfs:
       - /tmp:size=2g,exec
     networks: [lean-egress]
-    mem_limit: 4g
+    mem_limit: 8g  # as lean-worker
     cpus: 2
     pids_limit: 512
 

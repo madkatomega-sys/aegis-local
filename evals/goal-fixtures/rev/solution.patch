@@ -1,0 +1,42 @@
+diff --git a/Rev/Append.lean b/Rev/Append.lean
+index 33e1fdb..2fae53c 100644
+--- a/Rev/Append.lean
++++ b/Rev/Append.lean
+@@ -3,4 +3,6 @@ def myRev {α : Type} : List α → List α
+   | x :: xs => myRev xs ++ [x]
+ 
+ theorem myRev_append {α : Type} (xs ys : List α) : myRev (xs ++ ys) = myRev ys ++ myRev xs := by
+-  sorry
++  induction xs with
++  | nil => simp [myRev]
++  | cons x xs ih => simp [myRev, ih, List.append_assoc]
+diff --git a/Rev/Length.lean b/Rev/Length.lean
+index 41eb548..3ce8197 100644
+--- a/Rev/Length.lean
++++ b/Rev/Length.lean
+@@ -3,4 +3,6 @@ def myRev {α : Type} : List α → List α
+   | x :: xs => myRev xs ++ [x]
+ 
+ theorem myRev_length {α : Type} (xs : List α) : (myRev xs).length = xs.length := by
+-  sorry
++  induction xs with
++  | nil => rfl
++  | cons x xs ih => simp [myRev, ih]
+diff --git a/Rev/Main.lean b/Rev/Main.lean
+index bf9abd5..85c8129 100644
+--- a/Rev/Main.lean
++++ b/Rev/Main.lean
+@@ -3,7 +3,11 @@ def myRev {α : Type} : List α → List α
+   | x :: xs => myRev xs ++ [x]
+ 
+ theorem myRev_append {α : Type} (xs ys : List α) : myRev (xs ++ ys) = myRev ys ++ myRev xs := by
+-  sorry
++  induction xs with
++  | nil => simp [myRev]
++  | cons x xs ih => simp [myRev, ih, List.append_assoc]
+ 
+ theorem myRev_myRev {α : Type} (xs : List α) : myRev (myRev xs) = xs := by
+-  sorry
++  induction xs with
++  | nil => rfl
++  | cons x xs ih => simp [myRev, myRev_append, ih]

@@ -217,3 +217,12 @@ def test_report(ev):
     assert "| calc | a | 1/2 | 0 | 1 | 0 | 0 | 20 s |" in text
     assert "| calc | b | 0/2 | 0 | 2 | 0 | 0 | 30 s |" in text
     assert "a against b, calc: 1/2 against 0/2, p = 1" in text
+
+
+def test_a_resumed_run_builds_its_config_again(ev, repo_root, tmp_path):
+    """An --out folder from a stopped run already has its config: building it again overwrites it."""
+    arm = ev.load_arms()["default"]
+    ev.build_config(arm, tmp_path)
+    (tmp_path / "agents" / "builder.md").write_text("stale", encoding="utf-8")
+    ev.build_config(arm, tmp_path)
+    assert (tmp_path / "agents" / "builder.md").read_bytes() == (repo_root / "config/agents/builder.md").read_bytes()

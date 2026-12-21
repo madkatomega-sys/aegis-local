@@ -1,0 +1,31 @@
+description = "A settings provider class that only forwards to settings.get."
+base = "shop"
+
+[[files]]
+path = "config_provider.py"
+text = '''
+"""Access to settings."""
+
+import settings
+
+
+class SettingsProvider:
+    """Provides settings."""
+
+    def __init__(self, source=settings):
+        self.source = source
+
+    def get_setting_value(self, name):
+        """A setting's value."""
+        return self.source.get(name)
+
+
+def currency():
+    """The shop's currency code."""
+    return SettingsProvider().get_setting_value("currency")
+'''
+
+[[expect]]
+rule = "needless-abstraction"
+path = "config_provider.py"
+at = "class SettingsProvider:"

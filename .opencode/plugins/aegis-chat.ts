@@ -3,14 +3,16 @@
  *
  * OpenCode keeps one MCP connection to the guard for as long as its server runs, so without this
  * plugin every chat shares one guard session: one circuit breaker, one call budget, one taint flag.
- * Before each guard tool call, this plugin adds a `_aegis_chat` argument: the chat's root session
- * ID and an HMAC of it keyed with the client token. The guard checks the HMAC, keeps separate state
+ * Before each guard tool call, this plugin adds a `_aegis_chat` argument: the chat's place in its
+ * tree and an HMAC of it keyed with the client token. The guard checks the HMAC, keeps separate state
  * for each chat, and removes the argument before the call reaches a worker.
  *
- * The root of a chat is found by following its parent (a subagent's chat) and the session
- * it was forked from (a fork copies its source's conversation, untrusted content included), as far
- * as they go. So subagents and forks share the state of the chat they came from, and neither
- * delegating nor forking sheds taint.
+ * A chat's place is its session ID, its parent (the chat that started it, for a subagent's chat), the
+ * root at the top of its tree, and its role: the agent it runs as. All four come from OpenCode's own
+ * record of the session, never from what the model writes. A fork counts as the session it was
+ * forked from, since it copies that conversation, untrusted content included. The guard gives a
+ * subagent its own breaker and only its role's tools, counts its calls against every chat above it,
+ * and shares one taint across the tree, so neither delegating nor forking sheds taint.
  *
  * The tag also carries the turn: the ID of the user's latest message in the chat, taken when the
  * user sends it (the `prompt` hook) in a chat that isn't a subagent's, so a prompt the model writes
@@ -36,28 +38,46 @@ const GUARD_TOOL_PREFIX = "aegis_" // OpenCode names the guard's tools aegis_<se
 const TAG_ARG = "_aegis_chat"
 const MAX_DEPTH = 32
 const ID = /^[A-Za-z0-9_-]{1,128}$/
+const ROLE = /^[A-Za-z0-9_-]{1,64}$/
 
-type Next = (sessionID: string) => Promise<string | null | undefined> // undefined: can't tell
+type Info = { parent: string | null; fork: string | null; agent: string | null }
+type Lookup = (sessionID: string) => Promise<Info | undefined> // undefined: can't tell
+type Place = { chat: string; parent: string; root: string; role: string }
 
-// Walk up from a chat to its root. If the chain can't be read, return null: no tag, which means
-// the stricter, shared session.
-function rootFinder(next: Next) {
-  const roots = new Map<string, string | null>()
-  return async (sessionID: string): Promise<string | null> => {
-    if (roots.has(sessionID)) return roots.get(sessionID) ?? null
-    let current = sessionID
-    let root: string | null = null
+// A chat's place in its tree. If any of it can't be read, return null: no tag, which means the
+// stricter, shared session. The tree doesn't change, so it is kept; the role is read each time.
+function placeFinder(lookup: Lookup) {
+  const trees = new Map<string, { chat: string; parent: string; root: string } | null>()
+
+  // The session itself, or the one a fork came from, with its record.
+  async function canonical(id: string): Promise<{ id: string; info: Info } | null> {
+    let current = id
     for (let depth = 0; depth < MAX_DEPTH; depth++) {
-      const up = await next(current)
-      if (up === undefined) break
-      if (up === null) {
-        root = current
-        break
-      }
-      current = up
+      const info = await lookup(current)
+      if (!info || !ID.test(current)) return null
+      if (!info.fork) return { id: current, info }
+      current = info.fork
     }
-    roots.set(sessionID, root)
-    return root
+    return null
+  }
+
+  return async (sessionID: string): Promise<Place | null> => {
+    if (!trees.has(sessionID)) {
+      let tree: { chat: string; parent: string; root: string } | null = null
+      const self = await canonical(sessionID)
+      if (self && !self.info.parent) tree = { chat: self.id, parent: "", root: self.id }
+      else if (self && self.info.parent) {
+        let up = await canonical(self.info.parent)
+        const parent = up?.id ?? ""
+        for (let depth = 0; up && up.info.parent && depth < MAX_DEPTH; depth++) up = await canonical(up.info.parent)
+        if (up && !up.info.parent && parent && parent !== self.id) tree = { chat: self.id, parent, root: up.id }
+      }
+      trees.set(sessionID, tree)
+    }
+    const tree = trees.get(sessionID)
+    if (!tree) return null
+    const agent = (await lookup(tree.chat))?.agent ?? ""
+    return { ...tree, role: ROLE.test(agent) ? agent : "" }
   }
 }
 
@@ -70,12 +90,12 @@ async function noteTurn(
   sessionID: unknown,
   messageID: unknown,
   typedByUser: (id: string) => Promise<boolean>,
-  rootOf: (id: string) => Promise<string | null>,
+  placeOf: (id: string) => Promise<Place | null>,
 ) {
   if (typeof sessionID !== "string" || typeof messageID !== "string" || !ID.test(messageID)) return
   if (!(await typedByUser(sessionID))) return
-  const chat = await rootOf(sessionID)
-  if (chat) turns.set(chat, messageID)
+  const place = await placeOf(sessionID)
+  if (place) turns.set(place.root, messageID)
 }
 
 // Whether a finished tool call is the user's answer to one of the agent's questions: the question
@@ -89,29 +109,31 @@ function answered(event: any): boolean {
   )
 }
 
-// Tag a guard call's arguments in place (OpenCode keeps its own reference to the object).
-async function tag(tool: unknown, sessionID: string, args: any, rootOf: (id: string) => Promise<string | null>) {
+// Tag a guard call's arguments in place (OpenCode keeps its own reference to the object). The turn
+// is the user's latest message in the tree's root chat.
+async function tag(tool: unknown, sessionID: string, args: any, placeOf: (id: string) => Promise<Place | null>) {
   if (typeof tool !== "string" || !tool.startsWith(GUARD_TOOL_PREFIX)) return
   if (!args || typeof args !== "object" || Array.isArray(args)) return
   delete args[TAG_ARG] // never forward a tag the model wrote itself
   if (!TOKEN) return
-  const chat = await rootOf(sessionID)
-  if (!chat) return
-  const turn = turns.get(chat)
-  const signed = turn ? `aegis-chat:${chat}:${turn}` : `aegis-chat:${chat}`
+  const place = await placeOf(sessionID)
+  if (!place) return
+  const { chat, parent, root, role } = place
+  const turn = turns.get(root) ?? ""
+  const signed = `aegis-chat2:${chat}:${parent}:${root}:${role}:${turn}`
   const mac = createHmac("sha256", TOKEN).update(signed).digest("hex")
-  args[TAG_ARG] = turn ? `${chat}.${turn}.${mac}` : `${chat}.${mac}`
+  args[TAG_ARG] = `v2.${chat}.${parent}.${root}.${role}.${turn}.${mac}`
 }
 
 export default {
   id: "aegis-chat",
 
   setup: async (ctx: any) => {
-    const rootOf = rootFinder(async (id) => {
+    const placeOf = placeFinder(async (id) => {
       try {
         const info = await ctx.session.get({ sessionID: id })
         if (!info || info.id !== id) return undefined
-        return info.parentID ?? info.fork?.sessionID ?? null
+        return { parent: info.parentID ?? null, fork: info.fork?.sessionID ?? null, agent: info.agent ?? null }
       } catch {
         return undefined
       }
@@ -125,13 +147,13 @@ export default {
       }
     }
     await ctx.session.hook("prompt", async (event: any) => {
-      await noteTurn(event?.sessionID, event?.messageID, typedByUser, rootOf)
+      await noteTurn(event?.sessionID, event?.messageID, typedByUser, placeOf)
     })
     await ctx.tool.hook("execute.before", async (event: any) => {
-      await tag(event?.tool, event?.sessionID, event?.input, rootOf)
+      await tag(event?.tool, event?.sessionID, event?.input, placeOf)
     })
     await ctx.tool.hook("execute.after", async (event: any) => {
-      if (answered(event)) await noteTurn(event?.sessionID, event?.id, typedByUser, rootOf)
+      if (answered(event)) await noteTurn(event?.sessionID, event?.id, typedByUser, placeOf)
     })
   },
 }

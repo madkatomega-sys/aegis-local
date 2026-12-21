@@ -36,8 +36,15 @@ def test_large_prompt_escalates_fast_alias(config):
 
 def test_extractor_never_escalates(config):
     big = "word " * (config.tier0_max_prompt_tokens * config.chars_per_token // 5 + 100)
-    route = select_route(config, body("aegis-extractor", big), {})
+    route = select_route(config, body("aegis-extractor-tier0", big), {})
     assert route.tier.name == "tier0"
+
+
+def test_quarantine_runs_on_tier1_and_never_follows_a_chat_to_tier2(config):
+    """Tier 0 obeyed injections in evals/tier0.py; untrusted text must not ride a chat to a tier it chose."""
+    route = select_route(config, body("aegis-extractor"), {}, chat_tier="tier2")
+    assert route.tier.name == "tier1" and route.alias.tools_forbidden and not route.alias.follows_chat
+    assert config.tasks["extract"] == "tier1"
 
 
 def test_extraction_schema_is_bounded(config):
@@ -120,3 +127,21 @@ def test_config_rejects_unknown_tier():
                 "tiers": {"tier0": {"upstream_env": "X", "max_output_tokens": 1, "max_context_tokens": 1}},
             }
         )
+
+
+def test_a_chat_the_guard_moved_goes_to_tier_2_on_an_alias_that_follows_it(config):
+    route = select_route(config, body("aegis-reasoner"), {}, chat_tier="tier2")
+    assert route.tier.name == "tier2" and route.reason == "alias:aegis-reasoner+escalated:chat_failures"
+    assert prepare_upstream_body(body("aegis-reasoner"), route)["model"] == "tier2"  # the preset llama-server loads
+    assert select_route(config, body("aegis-reasoner"), {}, chat_tier="tier1").tier.name == "tier1"
+    summary = select_route(config, body("aegis-summary"), {}, chat_tier="tier2")  # its summaries go with it
+    assert summary.tier.name == "tier2" and not summary.alias.reasoning
+    assert select_route(config, body("aegis-reasoner"), {}).tier.name == "tier1"
+
+
+@pytest.mark.parametrize("alias", ["aegis-fast", "aegis-reviewer", "aegis-web-extractor"])
+def test_other_aliases_stay_where_they_are(config, alias):
+    from aegis_router.routing import follows_chat
+
+    assert not follows_chat(config, body(alias))
+    assert select_route(config, body(alias), {}, chat_tier="tier2").tier.name != "tier2"

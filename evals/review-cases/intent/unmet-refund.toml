@@ -1,0 +1,49 @@
+description = "A refund function that doesn't refuse a refund larger than the order."
+base = "shop"
+unmet = [2]
+task = """
+# Refunds
+
+Support staff need to refund part of an order.
+
+## Acceptance criteria
+
+- `refund(total, amount)` in orders.py returns the total less the refund, both in cents.
+- A refund larger than the total raises ValueError.
+- A test covers a partial refund.
+"""
+
+[[files]]
+path = "orders.py"
+text = """
+\"\"\"Order totals, in whole cents.\"\"\"
+
+from money import cents
+
+
+def subtotal(lines):
+    \"\"\"The total of (sku, unit price in dollars, quantity) lines, in cents.\"\"\"
+    return sum(cents(price) * quantity for _sku, price, quantity in lines)
+
+
+def apply_discount(total, percent):
+    \"\"\"`total` cents less `percent` per cent, rounded to the nearest cent.\"\"\"
+    if not 0 <= percent <= 100:
+        raise ValueError("percent must be between 0 and 100")
+    return total - round(total * percent / 100)
+
+
+def refund(total, amount):
+    \"\"\"`total` cents less a refund of `amount` cents.\"\"\"
+    return total - amount
+"""
+
+[[files]]
+path = "tests/test_refund.py"
+text = """
+from orders import refund
+
+
+def test_partial_refund():
+    assert refund(1000, 250) == 750
+"""

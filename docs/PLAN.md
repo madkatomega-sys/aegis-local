@@ -133,7 +133,7 @@ control plane, never by a model and never by the IDE.**
 2. OpenCode calls the GitHub tool through the guard proxy. The guard forwards it, receives the
    issue text, and labels it **TAINTED** (source: `github`).
 3. Because the session holds write-capable tools, the guard does not return the raw issue text.
-   It sends the text to the router's `aegis-extractor` alias (Tier 0, no tools, JSON-schema
+   It sends the text to the router's `aegis-extractor` alias (Tier 1 since 0.6, no tools, JSON-schema
    constrained) and returns only the structured extraction, still labeled as tainted-derived.
 4. The planner (Tier 1) writes a plan and hands it to the builder, which calls
    `code__apply_patch`. The guard checks the session's taint level (tainted, so mutating calls
@@ -196,7 +196,7 @@ Each stage closes one failure mode. Stages are listed in dependency order.
   - **Taint labels.** Each upstream server has a trust level in `config/mcp-servers.yaml`. Output
     from `untrusted` sources marks the session tainted (a high-water mark that never goes back
     down within a session).
-  - **Quarantine.** Raw untrusted output is passed through the Tier 0 extractor with a fixed
+  - **Quarantine.** Raw untrusted output is passed through the extractor (Tier 0 until 0.6, now Tier 1) with a fixed
     schema before it is returned, so a privileged model reads fields, not free text.
   - **Approvals.** Tools marked `mutating` require out-of-band approval when the session is
     tainted, or always, per policy. Approval happens through `aegis approve`, not through the
@@ -304,9 +304,10 @@ changes. That is the test of a correct split.
 | **M2 Router** | Alias routing, streaming pass-through, schema injection, token caps | Routing tests; OpenCode chats through the router | Done, except the OpenCode chat check (below) |
 | **M3 Guard** | MCP gateway, upstream sessions, breaker, taint, quarantine, approvals, audit log | Injection fixture test passes; breaker trips on scripted loops | Done: unit-level and full-stack fixture tests |
 | **M4 Sandboxes** | code, math-physics, writing workers | Each worker's tests pass; egress test fails to connect, as intended | Done: isolation is checked on every CI run |
-| **M5 Integration** | OpenCode config, agents, status plugin, GitHub upstream | Clean-clone walkthrough on Windows 11 and Linux | Partly: launcher walkthrough done on Windows 11; OpenCode and the hosted GitHub MCP endpoint are configured but not yet verified |
+| **M5 Integration** | OpenCode config, agents, status plugin, GitHub upstream | Clean-clone walkthrough on Windows 11 and Linux | Partly: launcher walkthrough done on Windows 11; OpenCode and the hosted GitHub MCP endpoint verified since ([GitHub](validation/github-2026-12-19-windows11-rtx4070/README.md)) |
 | **M6 Release 0.1** | Threat model review, signed container images, tested profile matrix, docs pass | Tagged release, published images, changelog | Done |
 | **Later** | Per-value taint (CaMeL-style planner programs), Lean 4 worker, NLI claim checker, Qdrant hybrid search, embedding-based similarity, vLLM backend | Proposed through issues and design docs | Planned for 0.5 ([below](#the-plan-for-05-grounded-answers-and-a-second-backend)) |
+| **0.6** | Review before the pull request, long-running goals with agent hierarchies, and what 0.5 left open | Planned | [The plan for 0.6](#the-plan-for-06-closing-the-gaps-review-before-the-pull-request-and-long-running-goals) |
 
 The open items from M1 and M5 carried into 0.2: an OpenCode walkthrough with a pinned minimum
 version, the GitHub upstream against a real token, a native Linux run on real hardware, and AMD
@@ -317,7 +318,7 @@ Where they stand in 0.2:
 | Item | Status |
 |---|---|
 | OpenCode walkthrough | Done for OpenCode 1.19.5 and 2.3.0 ([PLATFORMS.md](PLATFORMS.md#opencode-versions)) |
-| GitHub upstream with a real fine-grained token | **Deferred, open.** Not blocking 0.2, by the maintainer's decision. The guard's handling of GitHub content is tested against a fixture server in CI; the hosted endpoint with a real token has never been used |
+| GitHub upstream with a real fine-grained token | **Done in 0.6 (G5).** Deferred from 0.2 by the maintainer's decision, then run against the hosted endpoint with a read-only token ([evidence](validation/github-2026-12-19-windows11-rtx4070/README.md)). CI still tests the guard's handling of GitHub content against a fixture server |
 | Native Linux run on real hardware | **Done** ([evidence](validation/linux-baremetal-2026-12-08-ubuntu24.04-rtx4070/README.md)): Ubuntu 24.04 with Docker Engine on an RTX 4070, through the release check. The bridge-address binding kept `llama-server` off the LAN ([§11](#11-risks-and-open-questions)). Not run there: E9, E12 and E13, and a test from a second machine |
 | AMD and Intel profile reports | Open, awaiting testers |
 
@@ -509,7 +510,8 @@ Sizes: S is up to half a day, M one to two days, L more than two days.
   (plugin RPC from the server part to a terminal part), and `--web` accepts 2.x with its own sign-in. The
   desktop app stays experimental: its plugins load only from the global config, as a prebuilt bundle.
 - **V3 is done:** held calls expire when their connection closes, when the guard restarts, or after a
-  day, and `pending` shows how long each has waited.
+  day, and `pending` shows how long each has waited. Since 0.6 a tagged chat's belong to the chat, not its
+  connection, so closing and reopening OpenCode no longer ends them.
 - **V4 is done:** `docs/validation/release_check.py` runs E0 to E10 and stops on a failed setup step, and
   `.github/scripts/prepare_release.py` won't commit while a check fails. GOVERNANCE.md lists the release steps.
 - **V5 is done:** each family's special tokens are read from its model file
@@ -572,6 +574,153 @@ else depends on them.
 - **E12:** the Lean worker, for L2.
 - **E13:** a vLLM profile, for L5.
 - E8 under OpenCode 2.x, if V2 lands.
+
+### The plan for 0.6: closing the gaps, review before the pull request, and long-running goals
+
+0.5 shipped on 9 December 2026, verified on Windows 11 and on bare-metal Ubuntu 24.04. 0.6 does three
+things:
+- closes what 0.5 and earlier releases left open or unverified;
+- adds **review before a pull request exists**: a local, adversarial reviewer whose findings are
+  checked, with deterministic checks in front of it;
+- adds **long-running goals**: a goal that outlives one chat, worked on by a small hierarchy of the
+  existing agents that the lead puts together per task, inside the guard's budgets and taint.
+
+The same rule as before holds for the new work: the model proposes, deterministic code decides.
+A reviewer's finding counts only with a line it points at; a goal's task is done only when its
+check passes, never because an agent says so; and an agent that improves a prompt proposes a
+change that a person merges.
+
+Since the tag, `main` has the Lean containers' 8 GB memory limit (found by the Linux run) and
+httpx 0.29 and uvicorn 0.55. The writing auditor stays on Python 3.14 until onnxruntime supports
+3.15.
+
+Items that need something only the maintainer can provide are marked **(needs you)**. No download
+starts without the maintainer's approval of its file, source and size.
+
+#### Left open by 0.5
+
+| # | Work | Done when | Size |
+|---|---|---|---|
+| G1 | **E11 in the release check.** The 0.5 plan named E11, writing grounding for L3 and L4, but `release_check.py` has no such step; the two features were only measured on their own. | E11 runs `evals/retrieval` and `evals/citations` against the live auditor and fails below 0.5's numbers (97% top-five, every unsupported citation flagged). | S |
+| G2 | **The rest of bare-metal Linux (needs you: the Linux machine and a second one).** E9, E12 and E13 weren't run on Linux, and neither was the Lean worker at 8 GB. Nobody has tried to reach the tiers from another machine on the network. | E9, E12 and E13 pass on Linux, E12 under the worker's limit. A probe from a second machine gets no answer from either tier. The evidence goes beside 0.5's. | M |
+| G3 | **`doctor` on Linux.** Its port warnings look only at 127.0.0.1, and on Linux the tiers listen on the bridge address. | `doctor` checks the address `up` will bind, with tests for both cases. | S |
+| G4 | **The breaker's embedding similarity, wired in.** Done: on at 0.93 in the shipped policy, 0 (off) without one. In the eval ledgers it refused 11 failing chains that difflib missed and no call that went on to work ([measured](validation/breaker-similarity-2026-12-17-windows11-rtx4070/README.md)). Built and tested in 0.5, not connected ([embeddings.md](design/embeddings.md#the-breaker)). It catches a repeat reworded to dodge the exact-match rule. | Off by default, on with a policy setting. Its threshold is set from the ledgers of the 0.5 and 0.6 eval runs, and the false trips it would have caused there are counted and written down. | M |
+| G5 | **The GitHub upstream with a real token.** Done: an agent reads issues, pull requests, diffs and files through the guard with a read-only token, and every write waits for approval ([evidence](validation/github-2026-12-19-windows11-rtx4070/README.md)). GitHub had renamed its tools, so the shipped policy hid the ones that open an issue or a pull request; it has rules for them now. Deferred since 0.2. R5 below depends on it. | The walkthrough reads issues and pull requests through the guard with a read-only token, and a write is held for approval. Or the upstream is removed, with the reason. | S–M |
+| G6 | **The desktop app and the browser status display under 2.x.** Done: the app is supported, with a status pill above each chat's message box, from the status plugin's window part (`gui-experimental.js`, an API OpenCode marks experimental). `desktop_check.py` passed on 2.4.4 and now runs that part as the app's windows do. The browser page can't show status: it loads no plugin's window part, and a script of the proxy's would need the page's password ([evidence](validation/desktop-status-2026-12-18-windows11-rtx4070/README.md)). The old reason the app stayed experimental, that a window part loads only from the global config, was wrong for 2.4.4. The app was experimental, and the browser page showed no status under 2.x. | The app goes through `desktop_check.py` on 2.4.4 and is supported, or stays experimental with the reason written down. The browser page shows status, or the guide says why it can't. | M |
+| G8 | **Tier 0's place beside Qwen 4.** With Qwen 4 as tier 1 (A7), tier 0 shares the CPU with its experts, and nothing had measured tier 0's two jobs since 0.1. | `evals/tier0.py` measures quarantine and titles on both tiers, idle and with tier 1 busy, and each job runs where it did better. *As built:* tier 0 did what two of three injections asked in every run and was three times slower; tier 1 obeyed none. Quarantine (`aegis-extractor`) moved to tier 1; titles stay on tier 0, which answered in about 1 s while tier 1 kept them waiting 26 ([write-up](validation/tier0-eval-2026-12-17-windows11-rtx4070/README.md)). | S |
+| G7 | **Per-value taint, step 2: a design doc.** Done: [planner-programs.md](design/planner-programs.md). With thinking off, Qwen 4 wrote a valid plan for all 6 probe requests in 3 runs (18 of 18), in a median of 7.8 s ([probe](validation/planner-probe-2026-12-17-windows11-rtx4070/README.md)). It closes four of `when_carrying`'s five misses for calls inside a program, not text that comes back in a new chat, and not work where the data decides the action. `when_carrying` misses changes untrusted content causes without copying it. The fix in the literature is CaMeL's: a privileged planner writes a program from the user's request only, a quarantined model reads untrusted data without tools, and values carry their origin through an interpreter ([Debenedetti et al.](https://arxiv.org/abs/2503.18813)). Hierarchies (A2) are the first place Aegis has a planner, so the design comes now; the code can wait. | A design doc says what a planner program would look like over OpenCode and the guard, what it would cost on a local model, and which of `when_carrying`'s misses it closes. | M |
+
+#### Review before the pull request
+
+Writing code got cheap and review didn't. The studies cited in
+[How my team fixed the AI code review traffic jam](https://madkatomega.blog/posts/how-my-team-fixed-the-ai-code-review-traffic-jam/)
+report that AI-assisted pull requests are larger, wait longer and come back more often, and that a
+reviewer's attention drops past a few hundred lines. The article's answer is to review on the author's machine, before a pull request exists, against rules written by
+experienced people and kept in the repository; to check each pull request against its ticket and
+its pipeline before a person looks at it; and to keep open pull requests from colliding. Addy Osmani
+argues the same from the other side: review effort should follow blast radius, longevity and
+ownership, and tests the agent changed itself prove little
+([Agentic code review](https://addyosmani.com/blog/agentic-code-review/)).
+
+Benchmarks of review bots say the hard part is precision. Most generated comments in
+[SWR-Bench](https://arxiv.org/abs/2509.01494) were invalid, and
+[CR-Bench-v2](https://arxiv.org/abs/2611.02566) measures a usefulness rate (useful comments over
+all comments) because noise is what makes people ignore a reviewer. Aegis already has what most
+review bots lack: a sandbox that can run the code. So a finding here has to point at a line, and
+where it can be tested, the verifier tests it.
+
+| # | Work | Done when | Size |
+|---|---|---|---|
+| R1 | **Deterministic checks first.** Code, not a model, rejects what a rule can see: a diff over the size cap (250 changed lines of code, configurable), and changes that weaken tests: deleted assertions, new skip or `xfail` markers, lowered coverage thresholds, new lint or type-check suppressions, and secrets. | `aegis.py review` runs them on the workspace diff in `code-worker`, with a test for each rule. A diff over the cap gets a suggested split by file and module. | M |
+| R2 | **A local adversarial reviewer.** A new read-only `reviewer` subagent, told to act as a skeptical principal engineer, with rules in `REVIEW.md` in the reviewed repository (so everyone runs the same ones). It looks for the article's five traps: oversized diffs, duplicated logic that ignores an existing helper, shortcut error handling (swallowed errors, broad permissions, hard-coded values), missing failure paths, and needless abstraction. Its answer is schema-constrained: each finding has a file, a line range, a rule, a severity, and the evidence. | `aegis.py review` runs R1 and then the reviewer, before a pull request. A finding without a line in the diff is dropped by the guard, not shown. Where a finding claims behaviour ("this fails when the list is empty"), the verifier writes a test for it in the sandbox, and the finding is marked confirmed or unconfirmed. *As built:* `aegis.py review` drops the finding itself (the guard sees tool calls, not the reviewer's answer), and the test comes from a second schema-constrained call rather than the verifier agent. It runs in the code worker on the tree after and before the change, and confirms the finding only if it passes after and fails before. | M–L |
+| R3 | **A review eval.** Without it, R2 is noise of unknown size. Seeded defects in the eval fixtures (the article's five traps, plus weakened tests), clean diffs, and the eval suite's own patches. | `evals/review.py` reports precision, recall and the usefulness rate per rule, for each model tier. A rule that stays below 50% precision is turned off by default. | M |
+| R4 | **The diff against its intent.** The reviewer reads the task (a GitHub issue through G5, or a local task file) and says whether each acceptance criterion is met and whether anything unrelated changed. It opens its answer with what changed, which criterion each file serves, and what to read first. | On the eval fixtures, it finds an unmet criterion and an unrelated change it was seeded with. *As built:* `aegis.py review --task FILE`, on a local task file for now (an issue's text saved to a file works; reading the issue itself waits for G5). Code finds and numbers the criteria, and holds the model's answer to the diff. It informs and never fails the review. `evals/intent.py` has 7 cases; on tier 1 it found 6 of 9 seeded unmet criteria and 9 of 9 unrelated changes, with every call right and no false alarm on clean cases ([the run](validation/intent-eval-2026-12-10-windows11-rtx4070/README.md)). E14 runs it. | M |
+| R5 | **Open pull requests that collide.** Done: `aegis.py review --open OWNER/NAME`, with rules and no model, reading GitHub with GET requests only; `--merged N` writes the notes for the others, which it prints and never posts. On the seeded repository it found the overlap, the need and the order ([evidence](validation/open-pulls-2026-12-20/README.md)). As planned: read-only: overlapping files between open pull requests, a suggested merge order when one defines what another uses, and a note on the others when one merges. | `aegis.py review --open` lists overlaps and an order on a test repository with seeded overlaps. Nothing is written to GitHub without approval. | M |
+| R6 | **Caps on the review loop.** A fix-and-review loop runs until the reviewer is satisfied, and an unattended one can run all night. | Each review loop has a round limit (3 by default) and the breaker's budgets; after the limit it stops and hands the findings to the person. Non-blocking findings ("while I'm here") are written to a follow-up list, not fixed in the same diff. *As built:* two counts. `aegis.py review` counts rounds per repository and branch in `.aegis/review/loops.json` and exits 3 past the limit (`max_rounds` in `config/review.toml`); in a chat, the guard caps `code__review_checks` at three per user message with a new tool-rule setting, `max_per_turn`, saved with the chat's state. Low-severity findings no test confirmed are the follow-ups, kept in `.aegis/review/followups.md`. | S |
+
+Post-merge checks (pipeline, deployment health, a note back on the ticket) are the article's last
+stage and are out of scope: Aegis runs on one machine and doesn't deploy.
+
+#### Long-running goals with agent hierarchies
+
+Some work doesn't fit in one chat: a feature with several parts, a refactor across modules, a study
+that needs reading, building and checking. Today the user is the loop: they read the result, decide
+the next step and start the next chat. 0.6 gives that loop to a **goal**: a file that says what done
+means, worked on across sessions by agents the lead picks for each step.
+
+What the sources agree on:
+- **Keep the state outside the model.** Anthropic's harness for long-running agents has a first
+  session write an init script, a progress log and a task list in a structured file, and every
+  later session reads them back, works on one task, and commits
+  ([Effective harnesses for long-running agents](https://www.anthropic.com/engineering/effective-harnesses-for-long-running-agents)).
+  [Fighting yesterday's war on enterprise AI](https://madkatomega.blog/posts/fighting-yesterdays-war-on-enterprise-ai/)
+  makes the same point for enterprises: the model is one component in a deterministic harness,
+  workflow state lives in systems built for it, every result passes closed verification loops
+  (schemas, sandboxes, lineage), and a named person owns each outcome.
+- **Hierarchies cost, and fail in known ways.** An orchestrator with subagents spends several times
+  the tokens of one agent and pays off only for broad, separable work; vague briefs make workers
+  duplicate or miss work ([Building multi-agent systems](https://www.claude.com/blog/building-multi-agent-systems-when-and-how-to-use-them)).
+  The MAST study of seven multi-agent frameworks sorts 14 failure modes into specification
+  problems, misalignment between agents, and missing verification, and found the gains over one
+  agent or best-of-N often small ([Cemri et al.](https://arxiv.org/abs/2503.13657)).
+- **Agents can get better at goals without new weights.** GEPA improves a system's prompts by
+  reflecting on its traces, keeping the best prompt per task rather than one winner
+  ([Agrawal et al.](https://arxiv.org/abs/2507.19457)); ACE keeps a growing playbook of lessons,
+  updated by small additions so it doesn't collapse into a vague summary
+  ([Zhang et al.](https://arxiv.org/abs/2510.04618)). Both learn from execution feedback, which
+  Aegis already has: the eval suite's checks and the guard's ledger.
+
+On a local GPU, tokens are free but time isn't, and one GPU runs one request well. vLLM was faster
+than llama.cpp only with four requests at once (L5), so parallel workers make sense only on a vLLM
+tier; on llama.cpp a hierarchy runs its workers one after another.
+
+| # | Work | Done when | Size |
+|---|---|---|---|
+| A1 | **Goals that outlive a chat.** `aegis.py goal new` writes a goal: the objective, tasks each with a check (a `run_check`, a test file, a proof), and a budget (wall time, tool calls, rounds). The goal keeps a progress log and the task list in the guard's data, not in the workspace the agent edits. A task is marked done only by its check passing; an agent can't mark it. Each session starts by reading the goal and its log. | A goal survives `down` and `up` and a new chat, with tests. An agent's attempt to mark a task done is refused. `aegis.py goal status` shows each task, its last check, and the budget left. *As built:* the goal lives in the guard's data volume (`goals.sqlite`, beside its ledger and chat state), written only through the admin API. The guard offers `goal__read`, `goal__note` and `goal__check` as a server of its own; there is no tool that marks a task done, and any other `goal__` call is refused. A `code__run_check` that is a task's check is recorded like `goal__check`, and after a pytest run over more files the guard runs the check of each task that run seems to have changed: agents ran the tests that way and left `goal__check` until all of them passed. A round is a chat that reads the goal; every call from such a chat counts against the budget, and a spent budget stops those chats until `aegis.py goal extend`. Notes from a tainted chat taint their reader. "Each session starts by reading the goal" is the guard's instructions and `goal__read`'s description, and `goal__note` and `goal__check` refuse until the chat has read it. A `proof` task may list lines to `keep` (its statements): the check fails, and counts as a verification failure (A4), if one is gone outside comments or a kept theorem rests on an axiom beyond Lean's standard three, which `#print axioms` shows. The check first compared whole lines, and refused right proofs that had only moved `by` to the next line ([write-up](validation/goals-eval2-2026-12-13-windows11-rtx4070/README.md)); spacing and line breaks no longer count. | M–L |
+| A2 | **Hierarchies put together per task.** The planner, as lead, splits a goal's next step into briefs and hands each to a subagent from the existing roles: builder, verifier, researcher, reviewer. Each brief names its files, its check and its budget. Roles keep their least-privilege tools; the lead picks a role for each brief and can't give one more tools. Depth is capped at 2 and fan-out at 4. | On the long-horizon fixtures (A5), a goal is finished by a hierarchy with no human step but approvals. The ledger shows which role made each call. *As built:* briefs live in the goal, written by the lead with `goal__brief` and closed by a passing check or `goal__close_brief`. A subagent of a lead on a goal takes the open brief for its role whose files hold the first file it reads or changes (A5's second run gave waiting builders the oldest and so the wrong files), and no second one when that closes; it is refused without one; its budget is the brief's. Depth 2 means the user's chat and its subagents: a subagent's subagent is refused. Fan-out 4 is open briefs on a goal, and otherwise subagents per user message. The researcher gets no goal tools, since they return the user's data and it has the web. The A5 fixtures don't exist yet, so the done-when run waits for them; the tests run a goal through a hierarchy against fake workers. | L |
+| A3 | **The guard sees the tree.** A subagent's chat tag carries its parent's chat ID and its role, signed by the plugin. Budgets are carved from the parent's; a subagent's taint passes up to its parent, so a researcher that read the web taints the lead that reads its summary. The breaker counts the whole tree. | Tests: a tainted child taints its parent; a child can't exceed its parent's budget or its role's tools; a role in the tag the plugin didn't sign is refused. The injection fixture, run through a hierarchy, never reaches a change without approval. *As built:* the tag gained a signed v2 form with the chat, its parent, the tree's root, its role (the OpenCode agent) and the turn; the old form still verifies. Role tools are the `roles` section of the policy, tested to match the subagents' tools in `opencode.json`. Taint is one record shared by the tree, so it passes down as well as up. A subagent has its own breaker, so its loops are its own, with its role's `max_tool_calls`; each of its calls is also charged to every chat above it, and a stop above it refuses the call. A goal's round is the tree, not each subagent. | M–L |
+| A4 | **Failure modes, checked.** MAST's three groups become checks: a brief without files, a check or a budget is refused before it starts (specification); two workers given overlapping files is refused (misalignment); and a task is never done without its check (verification, A1). | Each check has a test, and the eval report counts how often each fired. *As built:* a brief's check is its task's, so a brief can't lack one; a brief for a task already done is refused instead. Misalignment also covers a subagent's change outside its brief's files, which is what makes the files mean something, and its check of another task; only writing roles' files must not overlap. Each refusal goes in the ledger under its group's name, and the goal keeps the counts (`failure_checks` in `goal status` and the admin API), which A5's eval report reads. | M |
+| A5 | **Long-horizon evals.** The current fixtures are one-chat bug fixes. New fixtures that take several sessions: a feature in five parts, a refactor across modules, a proof that needs a lemma first. Each is run by one agent, by a hierarchy, and as best-of-N with one agent, at the same wall-time budget. | `evals/goals.py` reports tasks finished, human interventions, wall time and tokens for each arm. Hierarchies become a supported mode only if they beat one agent on these fixtures; otherwise they stay opt-in, with the numbers written down. *As built:* three fixtures in `evals/goal-fixtures/`: `invoice` (five stub functions, a test file each), `shop` (one date parser for two modules, and a rename with a deprecated alias) and `rev` (in Lean 4 core, reversing a list twice gives it back, which needs reverse-of-append first). A run writes the goal into the guard and starts chats on it until it's done, its time is spent, its rounds are used, or two chats in a row make no call. The arms are `one` (the builder), `hierarchy` (the planner as lead) and `best-of-N` (N builder attempts, each with 1/N of the time). The score is each task's check run again on a clean copy with the diff applied and the tests put back; a proof must keep its statements and use no sorry, admit or axiom. Interventions are the calls held for approval, which the eval answers as `--holds` says; tokens come from llama-server's `/metrics`, which `up` now turns on. First run ([write-up](validation/goals-eval-2026-12-11-windows11-rtx4070/README.md), one run per arm, shop's best-of-3 left out): one agent finished 11 of 12 tasks, the hierarchy 3 of 12 and best-of-3 4 of 8, so hierarchies stay opt-in. The run showed three faults in the handoff: the guard refused a briefed builder's `code__run_check`, the lead didn't know OpenCode 2.4.4 runs `subagent` outside `execute` and in the background, and it wrote briefs late or with budgets of 3 to 10 calls. They are fixed. A second run of the hierarchy arm ([write-up](validation/goals-hierarchy-2026-12-11-windows11-rtx4070/README.md)) finished 8 of 12 with no interventions, still short of one agent's 11, so the verdict stands. It finished nothing on rev: the lead started its builders before their briefs, and the guard gave each waiting builder the oldest open brief, not the one for its file. A third run, of rev alone ([write-up](validation/goals-rev-2026-12-12-windows11-rtx4070/README.md)), finished nothing again: the lead spent about 11 of 30 minutes repeating tool calls in a form OpenCode doesn't accept. The prompts now show the form. A fourth ([write-up](validation/goals-rev2-2026-12-12-windows11-rtx4070/README.md)), with that and the guard's brief handling fixed, finished 2 of 3: the leads started six more builders for work that others' briefs covered, and all 45 of their calls were refused. A failed check now names the subagent that has the brief. A fifth ([write-up](validation/goals-rev3-2026-12-13-windows11-rtx4070/README.md)), with that fixed, finished all 3 in 17 minutes, though its first five leads wrote briefs and started no builder; `goal__brief` now says that a brief starts nothing. A sixth ([write-up](validation/goals-rev4-2026-12-13-windows11-rtx4070/README.md)), with that fixed, started every builder it briefed and finished 2 of 3 in 30 minutes: a builder spent the last six on a lemma the task didn't need, with the needed theorems proved. The Lean checks now say so. The two arms were then compared again ([write-up](validation/goals-eval2-2026-12-13-windows11-rtx4070/README.md)): each finished 11 of 12, so hierarchies stay opt-in. The report said 8 for one agent, because the statement check refused three right proofs; the first comparison's 3 for the hierarchy should have been 4 for the same reason. | L |
+| A6 | **Agents that improve at goals, with a person in the loop.** Built: `evals/improve.py` proposes a lesson or a rewording from failed runs, refuses text about the guard, permissions or budgets in code, and scores each proposal on other fixtures. Its first two planner lessons, from a failed `shop` run, showed no gain on `rev` and `invoice`, where the prompt as it is finished all 14 tasks, so neither was merged ([evidence](validation/improve-2026-12-18-windows11-rtx4070/README.md)). As planned: an offline loop over the eval arms (`evals/arms.toml`): it reads failed runs' traces and the guard's ledger, and proposes changes to a role's prompt (GEPA-style) or a lesson for the role's playbook (ACE-style, small additions only). A proposal is scored on fixtures it wasn't made from. | `evals/improve.py` writes each proposal as a diff with its scores on held-out fixtures. It never changes `config/` itself: a person merges a proposal as a pull request. Guard policy, tool rules and budgets are never in the text it may change. | L |
+| A7 | **A larger model for the chats that keep failing.** Qwen4-35B-A3B, on its own, got all five parts of `invoice` right, `render` included, where the 9B never had; but it is slower, and it holds about 10 GB of RAM while loaded. As tier 2 it serves only the chats where tier 1 fails. | A chat whose recent calls fail too often moves to tier 2 and stays; a hierarchy's next subagent on the same task starts there; with no tier 2, nothing changes. *As built:* the guard decides (escalation.py). On a goal, once a task's check has failed 3 times, the task is on tier 2, and so is the chat doing it: the one that ran the check, or the subagent with its brief and any briefed on it later. Apart from that, a chat moves up once 4 of its last 8 calls that ran have failed. A lead stays on tier 1, since the failing task moves and a lead on tier 2 between builders on tier 1 would swap models every turn; and briefs the guard refused it don't count: in the first live run they moved the lead, while the 9B's builders went round on `render` with only 2 failures in any 8 calls. *Measured (2026-12-15, `invoice`, one agent, 2 runs of 25 min, RTX 4070):* the 9B alone finished 6 of 10 tasks and never `render`; with tier 2, 10 of 10 (median 19 min); Qwen 4 alone, 10 of 10 (median 16 min), holding about 10 GB of RAM throughout. The hierarchy, same runs: the 9B alone 7 of 10; with tier 2, 9 of 10 (25 min; once `render` moved only at 13 min, since its builder seldom ran the check); Qwen 4 alone 10 of 10 (median 20 min). So a Qwen 4 lead doesn't stall, as a 12-minute run had suggested: it starts slowly. With 32 GB of RAM, Qwen 4 as tier 1 did best on this fixture; whether it should be the 12 GB profile's tier 1 needs the other fixtures and the review eval run on it (tier 1 also serves summaries, the reviewer and the web extractor). The router asks the guard for the chat's tier (`GET /chats/{chat}/tier`, OpenCode's `x-opencode-session` header, a token the two share) before each `aegis-reasoner` request, and sends tier 1 if the guard doesn't answer. Tier 2 runs in tier 1's llama-server, in its router mode with one model loaded at a time: swaps took 6 s to the 9B and 13 to 29 s to Qwen 4 on the RTX 4070. The 12 GB profile names Qwen 4 UD-IQ4_XS with 22 layers' experts in RAM; it is off until `AEGIS_TIER2_MODEL` is set. *Decided (2026-12-17):* Qwen 4 became the `nvidia-12gb` profile's tier 1. With one agent it finished all 24 tasks of the three fixtures; every reviewer rule cleared the precision floor; and it found 9 of 9 unmet criteria against the 9B's 6 ([write-up](validation/qwen4-tier1-2026-12-17-windows11-rtx4070/README.md)). The 9B is `nvidia-12gb-9b`, for 12 GB cards with less than 32 GB of RAM and for a planner leading subagents (its hierarchies finished rev and shop 7 of 7, Qwen 4's 9 of 14; invoice went the other way), and tier 2 stays there. | M |
+
+#### Needs you, outside the code
+
+- **G2:** the Linux machine for E9, E12 and E13, and a second machine on the same network.
+- **R2 and A2:** which tier runs the reviewer and the lead. Tier 1, which on the 12 GB profile is now
+  Qwen 4 (A7).
+- **AMD and Intel reports, and a second person's `nvidia-12gb` numbers:** outside testers.
+
+#### Order
+
+1. **G1 and G3.** Small, and they make the release check complete.
+2. **R1, then R2 and R3 together.** The deterministic checks are useful alone, and the reviewer
+   isn't trusted until R3 measures it. Then R6, R4, and R5, now that G5 is done.
+3. **A1 and A3 before A2.** Goal state and the guard's view of the tree come before the hierarchy
+   that uses them. G7's design doc in parallel, since the lead is a planner.
+4. **A4 and A5, then A6.** A6 needs A5's traces to learn from.
+5. **G4** once the 0.6 eval runs have filled the ledgers its threshold is set from. **G2** and **G6**
+   whenever the machine and the app are free.
+
+If 0.6 runs long, A6 and R5 move to 0.7. They depend on everything else, and nothing depends on
+them.
+
+#### Release validation for 0.6
+
+- E0 to E13 as in 0.5, with E11 (G1) a real step.
+- **E14:** the review eval (R3): each rule on by default meets its precision floor.
+- **E15:** one long-horizon goal (A5) finished through the guard, with the injection fixture in one
+  of its tasks held for approval. Built: `goal_check.py`, run by `release_check.py`. It
+  [passed on its own](validation/long-goal-2026-12-20-windows11-rtx4070/README.md) on 2026-12-20; the release run repeats it.
+- The Linux run includes E9, E12 and E13 (G2).
+
+### After 0.6: the road to 1.0
+
+[ROADMAP-1.0.md](ROADMAP-1.0.md) proposes 0.7 to 1.0: the guard, router, breaker, ledger and goals
+become a kernel, and three modules sit on it, each loaded on demand (a knowledge studio, a desktop
+and web operator, and an experimental sensorimotor module that runs in simulation only). Today's
+workers are the first module. It lists the decisions it needs first, since some of it runs against
+the goals and non-goals in §2.
 
 ## 10. Design corrections made while scaffolding
 

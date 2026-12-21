@@ -1,3 +1,4 @@
+import fnmatch
 import json
 
 import pytest
@@ -53,7 +54,79 @@ def test_always_approval_holds_in_clean_session(policy):
     assert policy.decide("code__reset_workspace", SessionTaint()).action is Action.HOLD
 
 
-CODE_READERS = {"list_files", "read_file", "diff"}
+# What GitHub's hosted MCP server offered on 2026-12-19 for the toolsets in config/mcp-servers.yaml, split by
+# its own readOnlyHint.
+GITHUB_READS = [
+    "get_commit",
+    "get_file_contents",
+    "get_label",
+    "get_latest_release",
+    "get_release_by_tag",
+    "get_tag",
+    "issue_read",
+    "list_branches",
+    "list_commits",
+    "list_issue_fields",
+    "list_issue_types",
+    "list_issues",
+    "list_pull_requests",
+    "list_releases",
+    "list_repository_collaborators",
+    "list_tags",
+    "pull_request_read",
+    "search_code",
+    "search_commits",
+    "search_issues",
+    "search_pull_requests",
+    "search_repositories",
+]
+GITHUB_WRITES = [
+    "add_comment_to_pending_review",
+    "add_issue_comment",
+    "add_reply_to_pull_request_comment",
+    "create_branch",
+    "create_or_update_file",
+    "create_pull_request",
+    "create_repository",
+    "delete_file",
+    "fork_repository",
+    "issue_write",
+    "merge_pull_request",
+    "pull_request_review_write",
+    "push_files",
+    "sub_issue_write",
+    "update_issue_comment",
+    "update_issue_status",
+    "update_pull_request",
+    "update_pull_request_branch",
+]
+
+
+@pytest.mark.parametrize("tool", GITHUB_READS)
+def test_every_github_read_runs_in_a_clean_chat(policy, tool):
+    assert policy.is_visible(f"github__{tool}")
+    assert policy.decide(f"github__{tool}", SessionTaint()).action is Action.ALLOW
+
+
+@pytest.mark.parametrize("tool", GITHUB_WRITES)
+def test_no_github_write_runs_without_approval(policy, tool):
+    refused = tool in ("delete_file", "fork_repository")
+    assert policy.is_visible(f"github__{tool}") is not refused
+    wanted = Action.DENY if refused else Action.HOLD
+    assert policy.decide(f"github__{tool}", SessionTaint()).action is wanted
+
+
+def test_the_planner_is_offered_no_github_write(repo_root):
+    config = json.loads((repo_root / "config" / "opencode.json").read_text(encoding="utf-8"))
+    off = [name for name, on in config["agent"]["planner"]["tools"].items() if not on]
+    hidden = ("delete_file", "fork_repository")  # the guard offers these to nobody
+    for tool in set(GITHUB_WRITES) - set(hidden):
+        assert any(fnmatch.fnmatchcase(f"aegis_github__{tool}", pattern) for pattern in off), tool
+    assert not any(fnmatch.fnmatchcase(f"aegis_github__{tool}", p) for tool in GITHUB_READS for p in off)
+
+
+# review_checks changes no file: it marks new files in Git's index (intent-to-add) so the diff shows them.
+CODE_READERS = {"list_files", "read_file", "diff", "review_checks"}
 
 
 def test_every_code_worker_tool_that_writes_is_mutating(policy, code_worker_tools):
@@ -448,3 +521,57 @@ def test_a_ledger_without_the_carrying_column_is_migrated(tmp_path):
     ledger = Ledger(tmp_path / "ledger.sqlite")
     assert [p.carrying for p in ledger.pending()] == [{}]
     ledger.close()
+
+
+def test_a_ledger_without_the_role_column_is_migrated(tmp_path):
+    import sqlite3
+
+    ledger = Ledger(tmp_path / "ledger.sqlite")
+    ledger.log(session="s1", tool="code__read_file", digest="d", decision="allow")
+    ledger.close()
+    db = sqlite3.connect(tmp_path / "ledger.sqlite")
+    db.execute("ALTER TABLE events DROP COLUMN role")
+    db.commit()
+    db.close()
+    ledger = Ledger(tmp_path / "ledger.sqlite")
+    ledger.log(session="s1", tool="code__diff", digest="e", decision="allow", role="verifier")
+    ledger.close()
+    with sqlite3.connect(tmp_path / "ledger.sqlite") as db:
+        assert db.execute("SELECT tool, role FROM events ORDER BY id").fetchall() == [
+            ("code__read_file", None), ("code__diff", "verifier")
+        ]  # fmt: skip
+
+
+def test_review_checks_are_capped_at_three_rounds_and_a_bad_cap_is_refused(policy):
+    assert policy.rule_for("code__review_checks").max_per_turn == 3
+    assert policy.rule_for("code__read_file").max_per_turn == 0
+    for bad in (-1, "3", True, 1.5):
+        with pytest.raises(ValueError, match="max_per_turn"):
+            Policy.from_dict({"tools": [{"match": "x__y", "max_per_turn": bad}]})
+
+
+def test_each_subagent_has_a_role_with_the_tools_opencode_gives_it(policy, repo_root):
+    """The guard enforces the subagents' tools itself (A3); its list must match OpenCode's."""
+    import json
+
+    agents = json.loads((repo_root / "config" / "opencode.json").read_text(encoding="utf-8"))["agent"]
+    subagents = {name: a for name, a in agents.items() if a.get("mode") in ("subagent", "all")}
+    assert set(subagents) == set(policy.roles)
+    servers = {"code", "github", "web", "writing", "math", "lean", "goal"}
+    for name, agent in subagents.items():
+        switches = {t.removeprefix("aegis_"): on for t, on in agent["tools"].items() if t.startswith("aegis_")}
+        if switches.get("*") is False:  # an allow-list
+            tools = {t for t, on in switches.items() if on}
+        else:  # every server's tools but those turned off
+            tools = {f"{s}__*" for s in servers if switches.get(f"{s}__*", True)}
+        assert tools == set(policy.roles[name].tools), name
+
+
+@pytest.mark.parametrize(
+    "roles",
+    [["reviewer"], {"reviewer": {"tools": "code__*", "max_tool_calls": 5}}, {"reviewer": {"tools": ["x"]}},
+     {"reviewer": {"tools": ["x"], "max_tool_calls": 0}}],
+)  # fmt: skip
+def test_a_bad_role_is_refused(roles):
+    with pytest.raises(ValueError, match="roles"):
+        Policy.from_dict({"roles": roles})

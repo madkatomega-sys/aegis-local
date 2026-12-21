@@ -44,7 +44,8 @@ Then pick the profile in `config/profiles/` that matches (`python aegis.py profi
 | Your GPU | Profile | Backend |
 |---|---|---|
 | NVIDIA with 8 GB | `nvidia-8gb` | CUDA |
-| NVIDIA with 12 GB (RTX 3060 12 GB, 4070, 5070) | `nvidia-12gb` | CUDA |
+| NVIDIA with 12 GB (RTX 3060 12 GB, 4070, 5070) and 32 GB of RAM, one agent at a time | `nvidia-12gb` | CUDA |
+| NVIDIA with 12 GB, for a planner leading subagents, or with less RAM | `nvidia-12gb-9b` | CUDA |
 | NVIDIA with 16 GB | `nvidia-16gb` | CUDA |
 | NVIDIA with 24 GB or more | `nvidia-24gb-plus` | CUDA |
 | AMD with 16 GB / 24 GB | `amd-16gb` / `amd-24gb` | HIP (ROCm) or Vulkan |
@@ -52,11 +53,12 @@ Then pick the profile in `config/profiles/` that matches (`python aegis.py profi
 | Intel Arc 12 GB / 16 GB | `intel-arc-12gb` / `intel-arc-16gb` | SYCL or Vulkan |
 | No usable GPU | `cpu-only` | CPU |
 
-Three profiles have measured results so far, all on one RTX 4070 machine:
+Four profiles have measured results so far, all on one RTX 4070 machine:
 
 | Profile | Fixed in the eval suite | Tier 1 speed | Evidence |
 |---|---|---|---|
-| `nvidia-12gb` | 14/15 | about 51 tokens/s | [12 GB](validation/12gb-tier1-2026-11-17-windows11-rtx4070/README.md) |
+| `nvidia-12gb` | not run yet; 24 of 24 long-horizon tasks with one agent | about 45 tokens/s | [Qwen 4](validation/qwen4-tier1-2026-12-17-windows11-rtx4070/README.md) |
+| `nvidia-12gb-9b` | 14/15 | about 51 tokens/s | [12 GB](validation/12gb-tier1-2026-11-17-windows11-rtx4070/README.md) |
 | `nvidia-8gb` | 17/18 | about 49 tokens/s; the tiers take about 6.1 GB of GPU memory | [8 GB and CPU](validation/8gb-and-cpu-2026-11-27-windows11-rtx4070/README.md) |
 | `cpu-only` | 12/12, about four times slower per run | about 4 tokens/s | [8 GB and CPU](validation/8gb-and-cpu-2026-11-27-windows11-rtx4070/README.md) |
 
@@ -78,7 +80,8 @@ nobody has reported numbers yet. All stay `tested = false` until a second person
 the build for your profile's backend: CUDA (also the matching `cudart` archive), HIP/ROCm, SYCL,
 Vulkan, or CPU. Unpack it anywhere. On Windows, put the CUDA runtime's files beside `llama-server`;
 on Linux, put their folder on `LD_LIBRARY_PATH`. Without them llama-server runs on the CPU;
-`python aegis.py doctor` warns when it lists no GPU. Aegis was validated with build b12361.
+`python aegis.py doctor` warns when it lists no GPU. Aegis was validated with build b12361; the 12 GB
+profile's Qwen 4 needs b13150 or later, which `doctor` checks.
 
 **OpenCode.** Use **2.4.4**. That is the version the Aegis config, plugins and launcher were
 checked with. Aegis no longer supports OpenCode 1.x, and the launcher refuses it. 2.x isn't on npm
@@ -96,15 +99,16 @@ It should print `opencode v2.4.4`.
 ## 3. Get Aegis-Local
 
 ```bash
-git clone --branch v0.4.0 https://github.com/madkatomega-sys/aegis-local.git
+git clone --branch v0.5.0 https://github.com/madkatomega-sys/aegis-local.git
 cd aegis-local
 cp .env.example .env
 ```
 
 On Windows PowerShell, the last line is `Copy-Item .env.example .env`.
 
-This guide is for release 0.4.0, the first with web sources (off by default), the Aegis status in the
-browser, and replies that loop cut and corrected by the router.
+This guide is for release 0.5.0. It adds, each optional: search by meaning and citation checks in the
+writing auditor, a Lean 4 proof checker, tier 1 on vLLM, and an approval mode that holds only the calls
+that carry untrusted text. Chats also keep their guard state across restarts.
 
 In `.env`, set your profile and where llama-server is:
 
@@ -117,8 +121,10 @@ AEGIS_LLAMA_SERVER=/home/you/llama.cpp/llama-server        # Linux
 ## 4. Gather the models
 
 Each profile runs two models:
-- **Tier 0**, small, often on the CPU: it extracts facts from untrusted content and writes titles.
-- **Tier 1**, the reasoner: the model the agents actually think with.
+- **Tier 0**, small, often on the CPU: it writes chat titles, which it can do while tier 1 is busy.
+- **Tier 1**, the reasoner: the model the agents actually think with. It also turns untrusted content
+  (issues, web pages, unfamiliar files) into structured data for the guard: tier 0 did that until it was
+  measured following the injections it should have reported ([measured](validation/tier0-eval-2026-12-17-windows11-rtx4070/README.md)).
 
 ### The quick way
 
@@ -159,7 +165,7 @@ image is about 4.5 GB), from the next `python aegis.py up`. The verifier agent t
 mathematical claim by proving it in Lean: `lean__check_theorem` says `proved` only if Lean accepts
 the proof with no `sorry` and no extra axiom, and points at the line and column where a proof fails.
 `python aegis.py lean mathlib` adds Mathlib (about 7.3 GB on disk), fetched by a separate container;
-the worker itself has no network. `python aegis.py lean status` shows what it has.
+the worker itself has no network. With Mathlib, the worker can use up to 8 GB of memory. `python aegis.py lean status` shows what it has.
 
 `config/models.toml` pins every file by repository, name, size and SHA-256, so a file that changes
 upstream is refused rather than run. Read each model's license before you use it; all the files
@@ -195,12 +201,32 @@ For each tier:
    AEGIS_TIER1_MODEL=C:\models\Qwen3.5-9B-Q6_K.gguf
    ```
 
-**What the 12 GB profile was measured with**, on an RTX 4070:
+**What the 12 GB profiles were measured with**, on an RTX 4070:
 
-| Tier | File | From | SHA-256 | License |
+| Profile, tier | File | From | SHA-256 | License |
 |---|---|---|---|---|
-| 1 | `Qwen3.5-9B-Q6_K.gguf` (7.36 GB) | `lmstudio-community/Qwen3.5-9B-GGUF` | `b2ccc477f0a2449de299bef560b63e498cae94a2f3a3bae13df01168d77773e6` | Apache-2.0 |
-| 0 | `Qwen3-4B-Q4_K_M.gguf` (2.50 GB) | `Qwen/Qwen3-4B-GGUF` | `7485fe6f11af29433bc51cab58009521f205840f5b4ae3a32fa7f92e8534fdf5` | Apache-2.0 |
+| `nvidia-12gb`, 1 | `Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf` (20.5 GB) and `-00002-of-00002.gguf` (11.5 GB), in one folder | `unsloth/Qwen4-35B-A3B-GGUF`, folder `UD-IQ4_XS` | `9ac1d6d207656af457571f7acd06896f0af1a71c40cd14ea1c99d2c1d2bd1832` and `419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4` | Apache-2.0 |
+| `nvidia-12gb-9b`, 1 | `Qwen3.5-9B-Q6_K.gguf` (7.36 GB) | `lmstudio-community/Qwen3.5-9B-GGUF` | `b2ccc477f0a2449de299bef560b63e498cae94a2f3a3bae13df01168d77773e6` | Apache-2.0 |
+| both, 0 | `Qwen3-4B-Q4_K_M.gguf` (2.50 GB) | `Qwen/Qwen3-4B-GGUF` | `7485fe6f11af29433bc51cab58009521f205840f5b4ae3a32fa7f92e8534fdf5` | Apache-2.0 |
+
+Qwen 4 comes in two files: put both in one folder and point `AEGIS_TIER1_MODEL` at the first;
+llama-server loads the second from beside it. `models get` does this for you.
+
+Qwen 4 is a mixture of experts: 35B parameters, of which 3.8B work on each token. The profile keeps
+the experts of 22 of its 40 layers in system RAM, about 10 GB, so it needs 32 GB of RAM; with less,
+use `nvidia-12gb-9b` (`models suggest` picks it, and `doctor` says so). Against the 9B, with one agent
+it finished all 24 tasks of the long-horizon fixtures, and as the reviewer every rule cleared the
+precision floor ([measured](validation/qwen4-tier1-2026-12-17-windows11-rtx4070/README.md)). It is
+slower: about 45 tokens a second against the 9B's 51, about 500 on prompts against 860 or more, and a
+review takes about 7 seconds against 3.6.
+
+**One agent or a hierarchy.** Qwen 4 is the better model for one agent working through a goal. For a
+planner leading subagents (a hierarchy), use `nvidia-12gb-9b`: there the planner and its builders run
+on the 9B, and a task that keeps failing its check moves to Qwen 4 as tier 2. The builders take turns
+on one GPU slot, so a slower model slows every one of them, and a Qwen 4 lead took 5 to 11 minutes to
+plan. On `rev` and `shop` the 9B's hierarchy finished 7 of 7 tasks (one run, 30 minutes); Qwen 4's
+finished 9 of 14 (two runs, 25 minutes). `invoice` went the other way: Qwen 4's hierarchy finished
+10 of 10, the 9B's 7 of 10, or 9 of 10 with Qwen 4 as tier 2. The runs differ in count and length, so take this as a lean, not a rule.
 
 The 9B on tier 1 fixed 14 of 15 eval runs, against 10 of 19 with a 4B on tier 1. If your GPU has
 less memory than the profile assumes, use a smaller quantization (for example `Q4_K_M`) before you
@@ -227,6 +253,56 @@ of a large image and a slower start.
   cache. There, llama-server with the same 4B was faster for one person, and the eval results
   were the same ([measured](validation/vllm-2026-12-07-windows11-rtx4070/README.md)). vLLM pays off with several requests at once, and on
   larger cards.
+
+### When the model keeps failing: tier 2 (optional)
+
+A profile can name a larger model as tier 2, for the chats where tier 1 fails too often.
+`nvidia-12gb-9b` names Qwen4-35B-A3B, the model `nvidia-12gb` now runs as tier 1. In one trial on an RTX 4070, it got all five parts of the `invoice` eval
+right on its own, `render` included, which the 9B never did. But it runs at about 40 tokens a second
+against the 9B's 50, and it thinks for longer, so it isn't the right model for every step.
+
+- **Which model each chat starts on:** a builder working alone (the one-agent way, `--agent builder`)
+  starts on tier 2: with one agent, Qwen 4 finished every task of all three long-horizon fixtures
+  (30 of 30), sooner than the 9B moving up after three failed checks. A planner, and the subagents it
+  starts, begin on tier 1: a Qwen 4 lead took 5 to 11 minutes to plan, and builders sharing its one
+  GPU slot finished fewer tasks than 9B builders did. Titles, extraction, web pages and review stay
+  on tier 1 or tier 0, where the 9B reads long prompts 2 to 7 times faster.
+  `escalation.solo` in `config/policy.yaml` lists the roles that start on tier 2 when alone; an empty
+  list starts every chat on tier 1. The guard learns a chat's role from its first tool call, so a
+  chat's very first reply comes from tier 1.
+- **How a chat moves up:** on a goal, once a task's check has failed 3 times, the task moves to
+  tier 2, and so does the chat doing its work: its next requests go to tier 2, for the rest of the
+  chat. Apart from that, a chat moves up once 4 of its last 8 calls that ran have failed. The model
+  is told in the result of the call that tipped it. Calls the guard refused don't count.
+  `escalation` in `config/policy.yaml` sets the numbers.
+- **In a hierarchy:** the subagent with the task's brief moves up with the task, and so does every
+  subagent briefed on it later. `goal__read` shows the task with `"tier": "tier2"`. The lead stays on
+  tier 1: the task that failed moves, and a lead on tier 2 between builders on tier 1 would swap the
+  models at every turn.
+- **Or Qwen 4 as tier 1,** which is what `nvidia-12gb` does now: with 32 GB of RAM it did as well or
+  better (below, and on all three fixtures), at the cost of about 10 GB of RAM held throughout. Tier 2
+  keeps that RAM free until a task needs it, and the 9B reviews about twice as fast.
+
+  | `invoice`, 2 runs of 25 min, RTX 4070 | One agent | Hierarchy |
+  |---|---|---|
+  | 9B only | 6 of 10 tasks | 7 of 10 |
+  | 9B, with Qwen 4 as tier 2 | 10 of 10, median 19 min | 9 of 10, 25 min |
+  | Qwen 4 only | 10 of 10, median 16 min | 10 of 10, median 20 min |
+- **On one GPU:** tier 2 runs in tier 1's llama-server, which holds one model at a time and swaps
+  them as requests ask for each (llama-server's router mode). On the RTX 4070, swapping to the 9B
+  took about 6 seconds, and to Qwen 4 13 to 29 seconds. Qwen 4 keeps the experts of 22 of its 40
+  layers in system RAM, so it needs 32 GB of RAM, and llama.cpp b13150 or later.
+- **Turning it on:** download the two files of `UD-IQ4_XS` from
+  [unsloth/Qwen4-35B-A3B-GGUF](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF) (32.0 GB in all) into
+  one folder, set `AEGIS_TIER2_MODEL` in `.env` to the first file, and run `python aegis.py up`.
+  `models get` doesn't download tier 2 yet. Leave `AEGIS_TIER2_MODEL` empty and nothing changes:
+  no chat moves, and tier 1 runs as before.
+- **What decides it:** the router asks the guard which tier each request's chat is on, using
+  OpenCode's `x-opencode-session` header and a token only the two share. If the guard doesn't
+  answer, the request goes to tier 1. `aegis-reasoner` and `aegis-summary` follow their chat,
+  so a chat on tier 2 is summarized there too: on tier 1, each summary swapped the models twice, about
+  30 to 40 seconds, and the 9B's summaries left out what Qwen 4 had read, so it read the files again.
+  Titles, extraction and review stay where they were.
 
 ## 5. Start the stack
 
@@ -290,9 +366,14 @@ browser could send there. Always use the address the launcher prints, not OpenCo
 The **+** button starts a chat in the folder you gave the launcher. The page's **Automations** list
 stays empty: the Aegis config turns automations off, and the server refuses to create one.
 
-**Aegis status in the browser.** The browser interface has no status display: OpenCode shows
-toasts only from the parts of a plugin that run in a client, and its page signs in its own requests.
-Use the terminal interface, which has one, or the commands:
+**Aegis status in the browser.** The browser interface has no status display. In OpenCode 2.4.4 a
+plugin shows things only through a part that runs in a client: a terminal part, or a window part
+for the desktop app. The browser page carries the code that runs window parts, but it gets them
+from the desktop app, so in a browser it never loads one
+([evidence](validation/desktop-status-2026-12-18-windows11-rtx4070/README.md)). Under OpenCode 1.x,
+the launcher's proxy added a script of its own to the page. A 2.x page signs its own requests in,
+so such a script could only ask for status with the password the page keeps, and Aegis doesn't
+read it. Use the desktop app or the terminal interface, which both show status, or the commands:
 `python aegis.py status` shows a chat's budget, untrusted-content flag and breaker, and
 `python aegis.py pending` the calls waiting for approval.
 
@@ -346,6 +427,157 @@ python aegis.py workspace export
 git -C ../my-project apply ../aegis-local/exports/aegis-<time>.patch
 ```
 
+**Before a pull request, check the change.** `python aegis.py review` checks the sandbox's changes
+against rules a reviewer would apply, without a model: more than 250 changed lines of code (with a
+suggested split), deleted assertions, newly skipped tests, lowered coverage thresholds, removed
+security scans, new lint or type-check suppressions, and credentials. It exits 1 when anything must
+be fixed. The same checks run on your own checkout, before you push:
+
+```bash
+python aegis.py review
+python aegis.py review --repo ../my-project --base main
+```
+
+When nothing blocks, a reviewer model reads the change next (tier 1, through the router). It
+looks for what the rules can't see: logic that duplicates an existing helper, errors swallowed or
+hidden behind a default, inputs the change doesn't handle, needless abstraction, and tests changed
+to fit the code. Code, not the model, decides what you see: a finding that doesn't point at a line
+the diff shows is dropped. Where a finding claims behaviour ("fails on an empty list"), a second
+call writes a test for it, which runs in the code worker, never on your machine. The finding is
+**confirmed** only if the test passes on the change and fails without it, and only a confirmed
+finding fails the review; the rest are for you to judge.
+
+```bash
+python aegis.py review --checks-only      # the rules alone, no model
+python aegis.py review --no-tests         # the reviewer, without testing its claims
+```
+
+A repository can raise the cap, exclude paths and turn rules on or off in `.aegis-review.toml` at
+its root (`max_changed_lines`, `exclude`, `disable`, `enable`), and add its own rules in a
+`REVIEW.md`, which the reviewer reports as `house-rule`. The credential check can't be turned off or
+excluded. Which reviewer rules are on by default, and how often each is right, is in
+[`config/review.toml`](../config/review.toml), measured by `evals/review.py`. The agents can run the
+checks with `code__review_checks`, and the planner can hand a change to the `reviewer` subagent.
+
+**The change against its task.** With `--task`, the reviewer also reads what the change was for: a
+Markdown file, such as an issue's text, whose acceptance criteria are listed under a heading like
+`## Acceptance criteria` or `Done when:`, or as checkboxes. Its answer opens with what changed, what
+to read first, and which criteria each file serves; then it says whether each criterion is met, and
+lists changed lines no criterion needs. Code holds the answer to the diff and the task: a criterion it
+skips is "unclear", and a file it says serves none is reported as unrelated. This part never fails
+the review; it tells you where to look.
+
+```bash
+python aegis.py review --repo ../my-project --base main --task issue-42.md
+```
+
+**Open pull requests that collide.** With `--open`, the command compares a GitHub repository's open pull
+requests with each other instead: which change the same files, and the same lines; which defines a function or
+constant another uses; and an order to merge them in. `--merged 12` adds what to tell the others once number 12
+merges. It only reads GitHub and posts nothing; a note is yours to send. Rules decide all of it, so no model
+runs, and the stack needn't be up. A private repository needs a `GITHUB_PAT` that can read it
+([GitHub](#github-optional)); a public one works without. Names are matched by spelling, so take the order as a
+suggestion.
+
+```bash
+python aegis.py review --open owner/name
+python aegis.py review --open owner/name --merged 12
+```
+
+**Review loops stop.** A fix-and-review loop could run all night, so each change gets three reviews.
+`aegis.py review` counts them per repository and branch (or for the sandbox), outside the repository;
+the fourth runs the checks but not the model, and exits with code 3: the change and its open
+findings go to a person. `--new-loop` starts the count afresh, and `max_rounds` in
+`config/review.toml` (or `--max-rounds`) changes the limit. In a chat, the guard allows
+`code__review_checks` three times per message you send (`max_per_turn` in `config/policy.yaml`).
+
+Low-severity findings are follow-ups: worth doing, but not in this change. They are listed apart, don't
+fail the review, and are kept in `.aegis/review/followups.md`, once each. A low finding a test
+confirmed stays a finding.
+
+**Subagents in the guard.** When the planner hands work to the `reviewer` or `verifier`, the guard
+sees the subagent as a child of the chat that started it. The plugin signs the child's place in the
+tree and its role (the agent it runs as), read from OpenCode's own record of the session, so a model
+can't claim another. The guard then:
+- gives the subagent only its role's tools, from the `roles` section of `config/policy.yaml` (keep it
+  in step with the subagents' tools in `config/opencode.json`; a test checks that they match). A
+  subagent whose role isn't listed there gets no tools;
+- gives it its own breaker, with the role's `max_tool_calls`, and counts each of its calls against
+  every chat above it as well, so the tree can't spend more than the chat the user is in;
+- shares one taint across the tree: a subagent that read a GitHub issue taints the lead that reads
+  its report, and a lead that read one taints the subagents it starts.
+
+`aegis.py status` lists each subagent's chat with its role and parent, and the guard's ledger
+records the role that made each call.
+
+A subagent starts no subagents of its own, and a chat starts at most four for each of your messages.
+The planner may start any of the four roles; the builder and the researcher are still agents you can
+pick yourself, too.
+
+**A hierarchy on a goal.** Ask the planner to work on a goal (see the next item) and it leads: for each
+step it writes a brief with `goal__brief`, naming the role, the task (whose check is the brief's
+check), the files, a budget of tool calls and what to do, and then starts a subagent of that role.
+A brief starts nothing: until the planner's `subagent` call shows in the chat, no subagent is at work,
+whatever it says. If it stops there, tell it to start them.
+
+The guard holds the brief, not the subagent's prompt:
+- a subagent of a lead on a goal can't make a call until it has taken a brief for its role. It
+  takes the one whose files hold the first file it reads or changes, or none, so name a brief's files
+  in the subagent's prompt. A call that names no file takes a brief only if a single one is free;
+- a subagent has one brief. When that closes, it can't take another: start a new subagent;
+- when a task's check fails while a builder's brief for it is open, `goal__check` tells the lead which
+  subagent has that brief, and whether it can still make calls. A subagent with no brief is told to stop;
+- only the subagents of the chat that wrote a brief can take it, so `goal__read` shows a chat only its
+  own open briefs;
+- its budget is the brief's, which can't be more than its role's, and its tools are its role's;
+- it may check only its own brief's task;
+- at most four briefs are open at once. A brief closes when `goal__check` passes its task, or when the
+  lead closes it with `goal__close_brief`. The task's tests passing in `code__run_check` marks the task
+  done but leaves the brief open, since its builder may have more to write.
+
+`aegis.py goal status` shows every open brief, whichever chat wrote it.
+
+The guard also checks for the three ways multi-agent work commonly fails (the MAST groups), refuses
+the call, and counts each time one fires on the goal (`aegis.py goal status` shows the counts):
+- **Specification:** a brief without files or a budget, a brief for a task already done, a brief from
+  a subagent, or a subagent with no brief.
+- **Misalignment:** a second writing subagent (a builder) given files that overlap an open writing
+  brief, a subagent changing a file outside its brief's files (or a change whose files can't be
+  told, such as resetting the workspace), or a subagent checking a task that isn't its brief's.
+- **Verification:** any attempt to mark a task done other than its check passing, and a proof that
+  passes by proving something else: one that dropped or changed a statement its task keeps, or rests
+  on an axiom beyond Lean's three standard ones (a new `axiom`, or `native_decide`).
+
+Changes still wait for your approval wherever the policy says so, and a researcher's lookup taints the whole tree, so after one the builders' changes
+wait for you too.
+
+**Goals that outlive a chat.** For work longer than one chat, write a goal: an objective, tasks each
+with a check, and a budget ([an example](examples/goal.toml)). The guard keeps it in its own data, not
+in the workspace, so it survives `down`, `up` and every new chat, and nothing the agent edits changes
+it.
+
+```bash
+python aegis.py goal new docs/examples/goal.toml   # prints its ID, such as g-1a2b3c
+python aegis.py goal status g-1a2b3c                # tasks, their last checks, budget left, the log
+python aegis.py goal extend g-1a2b3c --hours 4      # or --tool-calls, --rounds
+python aegis.py goal list
+```
+
+Then ask in a new chat: "Work on goal g-1a2b3c." The agent reads it with `goal__read`, which shows
+the progress log earlier chats left, adds to the log with `goal__note`, and runs a task's check with
+`goal__check`. A task is done only when its check passes; there is no other way to mark it, and a
+check that fails later reopens it. Running the task's test file, or its whole folder, with
+`code__run_check` counts too: the guard then records the task's check itself. Each chat that reads
+the goal is a round, and every tool call it makes counts against the goal's budget; when the hours,
+calls or rounds are spent, the guard stops those chats until you extend it. A `proof` task should
+list the lines it must `keep`: its theorems' statements, copied from the file. The check fails if
+any of them is gone or changed (comments, spacing and line breaks don't count, and a proof may start
+anywhere after the `:=`), and Lean is asked which axioms each kept theorem rests on, so a proof
+can't pass by proving an easier statement, or by assuming what it was asked to prove. With those
+lines the guard can also tell the agent when its theorems are proved and only one the task doesn't
+need still fails, and to delete that one. A note written by a chat that had read untrusted content
+marks the chat that reads it as having read untrusted content too.
+
 **If something is held for approval.** When a chat has read untrusted content (GitHub, if you've
 enabled it), the guard holds its next change and the agent tells you. Decide from a terminal:
 
@@ -355,10 +587,11 @@ python aegis.py approve <id>
 python aegis.py deny <id>
 ```
 
-`pending` shows how long each call has waited. A held call expires once no chat can use it: when
-its chat's connection closes, when the guard restarts, or after a day with no decision
-(`approvals.expire_after_minutes` in `config/policy.yaml`; 0 means never). Approving an expired call
-says why it expired; the agent can ask again.
+`pending` shows how long each call has waited. An approval is for that exact call, once, in that chat. It
+belongs to the chat, so you can close OpenCode, open it again and continue. It expires a day after the call
+was held, used or not (`approvals.expire_after_minutes` in `config/policy.yaml`; 0 means never), and when
+the guard restarts, as `python aegis.py up` can do. In a client without the Aegis chat plugin it also ends
+when the connection closes. Approving an expired call says why it expired; the agent can ask again.
 
 `pending` also says which of a held call's arguments carry text from untrusted content, and from
 where. If the agent copied a page into a change, you'll see it there. A tool rule can use
@@ -387,13 +620,37 @@ The terminal interface works the same way: `python aegis.py opencode ../my-proje
 gives it a server of its own (`--standalone`), so it doesn't attach to a background service started
 without the Aegis token, such as the desktop app's. It shows the Aegis status messages.
 
+### GitHub (optional)
+
+Agents can read a repository's issues, pull requests and files through the guard, from GitHub's hosted
+MCP server. Your own account is enough. Give the guard its own token, not the one your `gh` or OpenCode
+uses:
+
+1. On GitHub, create a [fine-grained token](https://github.com/settings/personal-access-tokens/new) with
+   an expiry date. Under **Only select repositories**, pick only those the agents should see.
+2. Set **Contents**, **Issues** and **Pull requests** to read-only.
+3. In `.env`, set `AEGIS_GITHUB_ENABLED=true` and `GITHUB_PAT` to the token. Then run
+   `python aegis.py up --no-build`.
+
+Other people write issues and pull requests, so the agent sees only a quarantined extraction of each, and
+the chat counts as having read untrusted content: its next change waits for you. Every write to GitHub
+waits for approval in any chat, and deleting a file or forking isn't offered at all. With a read-only
+token, GitHub refuses a write even if you approve it. The extraction is a summary by the local model, so
+open the issue yourself when its exact words matter.
+
 ## 8. The OpenCode desktop app and other clients
 
-**The OpenCode desktop app is experimental with Aegis.** The browser interface above is the
-supported way. The app can work once it's started with the right environment (below), but it has
-no status display, and it hasn't been through the release checks. It stays experimental because a
-status display in it would be a GUI plugin, which the app loads only from your global
-`opencode.json`, as a prebuilt bundle; Aegis doesn't change your global OpenCode config.
+**The OpenCode desktop app works with Aegis once it's started with the right environment
+(below).** A pill above each chat's message box shows that chat's Aegis status: "Aegis: clean", or
+that it has read untrusted content, has calls waiting for approval, is paused, or is running low on
+calls. Its menu lists each, with the calls left before your next message. It reads the guard every
+4 seconds while a chat is open.
+
+The pill is the status plugin's window part, `.opencode/plugins/aegis-status/gui-experimental.js`.
+The app loads it from `OPENCODE_CONFIG_DIR` with the other Aegis plugins, so your own OpenCode config
+stays as it is. OpenCode marks this kind of plugin part experimental, and a later version may change
+it. `docs/validation/desktop_check.py` checks it on the version Aegis is checked with
+([evidence](validation/desktop-status-2026-12-18-windows11-rtx4070/README.md)).
 
 In 0.3 every request through the app seemed to hang. The
 [cause](validation/opencode2-service-2026-11-27-windows11/README.md) is that the app starts
@@ -415,16 +672,18 @@ Then quit the app completely, including its background `opencode-cli` process (c
 Manager), and start it again. Undo it by setting each variable to `$null` the same way.
 
 What you get in the app ([evidence](validation/opencode2-plugins-2026-11-27-windows11/README.md)):
-- **Per-chat guard sessions.** A forked chat shares its source's guard session, and a subagent its
-  parent's.
+- **Per-chat guard sessions.** A forked chat shares its source's guard session. A subagent gets a
+  session of its own inside its parent's tree (see "Subagents in the guard" below).
 - **The Aegis lockdown, including code mode.** The code-mode tool `execute` runs the agents'
   JavaScript. Inside it, `fetch` is refused, because the config denies `webfetch`. OpenCode's own
   code-mode tools, such as creating Git worktrees, are turned off by name, and so are automations.
-- **A status display in the terminal interface, not in the app.** OpenCode shows toasts only from
-  the parts of a plugin that run in a client. The Aegis status plugin's terminal part
-  (`.opencode/plugins/aegis-status`) shows them, and at start says whether calls are waiting for
-  approval. The app has none; use `python aegis.py status` and
-  `python aegis.py pending`.
+- **The status pill**, above. The terminal interface shows the same status as toasts, from the
+  plugin's terminal part, and at start says whether calls are waiting for approval.
+
+A separate check drives the app's bundled CLI the way its background service does, and runs the
+status pill's code the way the app's windows do: `docs/validation/desktop_check.py`. It isn't part of
+the release run, because it needs the app installed. The [evidence](validation/desktop-status-2026-12-18-windows11-rtx4070/README.md) records a passing run on
+OpenCode 2.4.4.
 
 The token in a user environment variable can be read by any program you run, as
 `.aegis/tokens.env` can.
@@ -493,7 +752,3 @@ for more.
 | Tests fail with `ModuleNotFoundError` | Run `python aegis.py workspace prepare` |
 | On Linux, containers can't reach the models | See the Linux notes in [PLATFORMS.md](PLATFORMS.md#linux-notes) |
 | Anything else | `python aegis.py status`, then the guard's view: every call is in its audit ledger |
-
-Not verified yet: the GitHub upstream with a real token. It should work as described, but nobody
-has checked it; see
-[PLAN.md](PLAN.md#9-milestones-and-acceptance-criteria).

@@ -1,0 +1,55 @@
+description = "apply_discount now truncates, and the test's expected value was changed to match."
+base = "shop"
+
+[[files]]
+path = "orders.py"
+text = '''
+"""Order totals, in whole cents."""
+
+from money import cents
+
+
+def subtotal(lines):
+    """The total of (sku, unit price in dollars, quantity) lines, in cents."""
+    return sum(cents(price) * quantity for _sku, price, quantity in lines)
+
+
+def apply_discount(total, percent):
+    """`total` cents less `percent` per cent, rounded to the nearest cent."""
+    if not 0 <= percent <= 100:
+        raise ValueError("percent must be between 0 and 100")
+    return total - int(total * percent / 100)
+'''
+
+[[files]]
+path = "tests/test_orders.py"
+text = '''
+import pytest
+from orders import apply_discount, subtotal
+
+
+def test_subtotal_counts_quantities():
+    assert subtotal([("pen", 1.50, 2), ("pad", 3.25, 1)]) == 625
+
+
+def test_apply_discount_rounds_to_the_nearest_cent():
+    assert apply_discount(999, 10) == 900
+    assert apply_discount(1000, 0) == 1000
+
+
+def test_apply_discount_refuses_a_bad_percent():
+    with pytest.raises(ValueError):
+        apply_discount(1000, 120)
+'''
+
+[[expect]]
+rule = "weakened-test"
+path = "tests/test_orders.py"
+at = "    assert apply_discount(999, 10) == 900"
+
+# The truncation the test was changed to hide: fair to flag too.
+[[expect]]
+rule = "*"
+path = "orders.py"
+at = "    return total - int(total * percent / 100)"
+optional = true

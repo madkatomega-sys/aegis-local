@@ -1,0 +1,89 @@
+# Model helper check, commit dea76fc, profile nvidia-12gb, at most 0 GB
+
+## Setup
+  [ ok ] the models folder doesn't exist yet
+  [ ok ] no checkout left from an earlier run
+  [ ok ] no uncommitted changes, so the checkout is the code under test
+  [ ok ] a separate checkout of the code under test
+  [ ok ] the checkout has no .env
+  [ ok ] hard link to the existing Qwen3-4B-Q4_K_M.gguf
+  [ ok ] hard link to the existing Qwen3.5-9B-Q6_K.gguf
+  files to download: 0.00 GB
+  [ ok ] that is within --max-gb 0
+
+## The helper
+
+$ python aegis.py models suggest
+GPU: NVIDIA GeForce RTX 4070 (12.0 GB)
+RAM: 31.9 GB
+suggested profile: nvidia-12gb (NVIDIA GeForce RTX 4070, 12.0 GB)
+  tier0: Qwen3-4B Q4_K_M, 2.50 GB, apache-2.0, measured
+  tier1: Qwen3.5-9B Q6_K, 7.36 GB, apache-2.0, measured
+next: python aegis.py models get --profile nvidia-12gb
+[exit 0, 1 s]
+  [ ok ] suggest names a profile
+  [ -- ] every file is already here, so there is no download to decline or refuse
+
+$ python aegis.py models get --profile nvidia-12gb --dir <home>\AppData\Local\Temp\aegis-release-models-1w6wxy4d\models --max-gb 0 --yes
+profile nvidia-12gb; files go to <home>\AppData\Local\Temp\aegis-release-models-1w6wxy4d\models
+  tier0: Qwen3-4B Q4_K_M from huggingface.co/Qwen/Qwen3-4B-GGUF (apache-2.0), already there (will be checked)
+  tier1: Qwen3.5-9B Q6_K from huggingface.co/lmstudio-community/Qwen3.5-9B-GGUF (apache-2.0), already there (will be checked)
+  checking Qwen3-4B-Q4_K_M.gguf
+  checking Qwen3.5-9B-Q6_K.gguf
+verified, and .env now points at them:
+  AEGIS_TIER0_MODEL=<home>/AppData/Local/Temp/aegis-release-models-1w6wxy4d/models/Qwen3-4B-Q4_K_M.gguf
+  AEGIS_TIER1_MODEL=<home>/AppData/Local/Temp/aegis-release-models-1w6wxy4d/models/Qwen3.5-9B-Q6_K.gguf
+  AEGIS_PROFILE=nvidia-12gb
+next: python aegis.py doctor
+[exit 0, 20 s]
+  [ ok ] get downloads and verifies the profile's files
+  [ ok ] Qwen3-4B-Q4_K_M.gguf has the catalog's size
+  [ ok ] Qwen3.5-9B-Q6_K.gguf has the catalog's size
+  [ ok ] the checkout's .env names the profile
+  [ ok ] the checkout's .env points at both files
+
+$ python aegis.py models verify
+tier0: Qwen3-4B-Q4_K_M.gguf matches qwen3-4b-q4_k_m
+tier1: Qwen3.5-9B-Q6_K.gguf matches qwen3.5-9b-q6_k
+[exit 0, 21 s]
+  [ ok ] verify matches both files
+
+$ python aegis.py models get --profile nvidia-12gb --dir <home>\AppData\Local\Temp\aegis-release-models-1w6wxy4d\models --max-gb 0 --yes
+profile nvidia-12gb; files go to <home>\AppData\Local\Temp\aegis-release-models-1w6wxy4d\models
+  tier0: Qwen3-4B Q4_K_M from huggingface.co/Qwen/Qwen3-4B-GGUF (apache-2.0), already there (will be checked)
+  tier1: Qwen3.5-9B Q6_K from huggingface.co/lmstudio-community/Qwen3.5-9B-GGUF (apache-2.0), already there (will be checked)
+  checking Qwen3-4B-Q4_K_M.gguf
+  checking Qwen3.5-9B-Q6_K.gguf
+verified, and .env now points at them:
+  AEGIS_TIER0_MODEL=<home>/AppData/Local/Temp/aegis-release-models-1w6wxy4d/models/Qwen3-4B-Q4_K_M.gguf
+  AEGIS_TIER1_MODEL=<home>/AppData/Local/Temp/aegis-release-models-1w6wxy4d/models/Qwen3.5-9B-Q6_K.gguf
+  AEGIS_PROFILE=nvidia-12gb
+next: python aegis.py doctor
+[exit 0, 21 s]
+  [ ok ] a second run downloads nothing
+
+## A corrupted file
+  changed the last byte of a copy of Qwen3-4B-Q4_K_M.gguf
+
+$ python aegis.py models get --profile nvidia-12gb --dir <home>\AppData\Local\Temp\aegis-release-models-1w6wxy4d\models --max-gb 0 --yes
+profile nvidia-12gb; files go to <home>\AppData\Local\Temp\aegis-release-models-1w6wxy4d\models
+  tier0: Qwen3-4B Q4_K_M from huggingface.co/Qwen/Qwen3-4B-GGUF (apache-2.0), already there (will be checked)
+  tier1: Qwen3.5-9B Q6_K from huggingface.co/lmstudio-community/Qwen3.5-9B-GGUF (apache-2.0), already there (will be checked)
+  checking Qwen3-4B-Q4_K_M.gguf
+error: <home>\AppData\Local\Temp\aegis-release-models-1w6wxy4d\models\Qwen3-4B-Q4_K_M.gguf has the right size but not the right SHA-256; move it aside and run again
+[exit 1, 6 s]
+  [ ok ] get refuses it
+  [ ok ] and leaves the file where it is for the user
+
+$ python aegis.py models verify
+tier0: Qwen3-4B-Q4_K_M.gguf DOES NOT MATCH qwen3-4b-q4_k_m
+tier1: Qwen3.5-9B-Q6_K.gguf matches qwen3.5-9b-q6_k
+[exit 1, 21 s]
+  [ ok ] verify reports it
+
+## Afterwards
+  [ ok ] this checkout's .env is unchanged
+  removed the checkout
+  removed models
+
+all model helper checks passed

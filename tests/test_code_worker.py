@@ -75,6 +75,26 @@ def test_an_unknown_check_says_there_is_no_shell(worker):
         assert "pytest" in str(raised.value)
 
 
+def test_compileall_is_refused_where_there_is_no_python(worker, monkeypatch):
+    """Found on A5's rev fixture: compileall skips a Lean file and exits with 0, and builders called it valid."""
+    ran = []
+    monkeypatch.setattr(
+        worker, "_run", lambda args, **_: ran.append(args) or subprocess.CompletedProcess(args, 0, "", "")
+    )
+    (worker.WORKSPACE / "Rev").mkdir()
+    (worker.WORKSPACE / "Rev" / "Main.lean").write_bytes(b"example : 1 = 1 := rfl\n")
+    for path in ("Rev/Main.lean", "Rev"):
+        with pytest.raises(ToolError, match="only compiles Python"):
+            worker.run_check("compileall", path)
+    assert ran == []
+    for path in ("calc.py", None):  # the workspace as a whole has Python in it
+        assert "exit code 0" in worker.run_check("compileall", path)
+    assert len(ran) == 2
+    (worker.WORKSPACE / "calc.py").unlink()
+    with pytest.raises(ToolError, match="the workspace has none"):
+        worker.run_check("compileall")
+
+
 @linux_only
 def test_apply_patch_still_rejects_a_diff_that_does_not_match(worker):
     with pytest.raises(ToolError, match="does not apply"):
@@ -100,10 +120,10 @@ def test_replace_in_file_rejects_an_ambiguous_match(worker):
 
 
 # OpenCode 2.3.0 calls tools from JavaScript, and a 4B model builds `old` from read_file's result:
-# the numbered line as shown, or trimmed, or after a regex like /^\d+\t/ that misses the padding.
-@pytest.mark.parametrize("prefix", ["     2\t", "2\t"], ids=["as shown", "trimmed"])
+# the numbered line as shown, or indented with the code around it.
+@pytest.mark.parametrize("prefix", ["2|", "     2|"], ids=["as shown", "indented"])
 def test_replace_in_file_uses_line_numbers_copied_from_read_file(worker, prefix):
-    assert worker.read_file("calc.py", 2, 2) == f"     2\t{BUGGY}"
+    assert worker.read_file("calc.py", 2, 2) == f"2|{BUGGY}"
     result = worker.replace_in_file("calc.py", f"{prefix}{BUGGY}", FIXED)
     assert calc(worker) == f"def mean(values):\n{FIXED}\n".encode()
     assert "replaced lines 2 to 2" in result
@@ -112,13 +132,13 @@ def test_replace_in_file_uses_line_numbers_copied_from_read_file(worker, prefix)
 def test_replace_in_file_line_numbers_say_which_copy_to_replace(worker):
     """Without numbers a repeated line is ambiguous; read_file's numbers name the one to change."""
     (worker.WORKSPACE / "calc.py").write_bytes(f"x = 1\n{BUGGY}\ny = 2\n{BUGGY}\n".encode())
-    worker.replace_in_file("calc.py", f"     4\t{BUGGY}", FIXED)
+    worker.replace_in_file("calc.py", f"4|{BUGGY}", FIXED)
     assert calc(worker) == f"x = 1\n{BUGGY}\ny = 2\n{FIXED}\n".encode()
 
 
 @pytest.mark.parametrize(
     "old, message",
-    [(f"     1\t{BUGGY}", "that text is at line 2"), ("     2\t    return 0", "read the file again")],
+    [(f"1|{BUGGY}", "that text is at line 2"), ("2|    return 0", "read the file again")],
     ids=["wrong line", "different text"],
 )
 def test_replace_in_file_numbered_lines_must_match_exactly(worker, old, message):
@@ -131,30 +151,30 @@ def test_replace_in_file_numbered_lines_must_match_exactly(worker, old, message)
 def test_replace_in_file_numbered_block_in_a_crlf_file(worker):
     """Several numbered lines, an empty one trimmed to its number, CRLF endings, and numbers copied into new."""
     (worker.WORKSPACE / "calc.py").write_bytes(b"a = 1\r\n\r\nb = 2\r\nc = 3\r\n")
-    old = "     1\ta = 1\n2\n     3\tb = 2\n"
-    worker.replace_in_file("calc.py", old, "     1\ta = 10\n     2\tb = 20\n")
+    old = "1|a = 1\n2\n3|b = 2\n"
+    worker.replace_in_file("calc.py", old, "1|a = 10\n2|b = 20\n")
     assert calc(worker) == b"a = 10\r\nb = 20\r\nc = 3\r\n"
 
 
 def test_replace_in_file_refuses_numbers_in_new_that_start_elsewhere(worker):
     with pytest.raises(ToolError, match="send new without them"):
-        worker.replace_in_file("calc.py", f"     2\t{BUGGY}", f"     7\t{FIXED}")
+        worker.replace_in_file("calc.py", f"2|{BUGGY}", f"7|{FIXED}")
     assert BUGGY.encode() in calc(worker)
 
 
-TSV = b"1\talpha\n2\tbeta\n"
+NUMBERED_DATA = b"1|alpha\n2|beta\n"
 
 
-def test_replace_in_file_treats_tsv_lines_as_text(worker):
-    """Data lines that start with a number and a tab are matched as they are, and a miss gets no line-number hint."""
-    (worker.WORKSPACE / "calc.py").write_bytes(TSV)
+def test_replace_in_file_treats_numbered_data_as_text(worker):
+    """Data lines that start with a number and a bar are matched as they are, and a miss gets no line-number hint."""
+    (worker.WORKSPACE / "calc.py").write_bytes(NUMBERED_DATA)
     with pytest.raises(ToolError) as miss:
-        worker.replace_in_file("calc.py", "1\talpah", "1\tgamma")
+        worker.replace_in_file("calc.py", "1|alpah", "1|gamma")
     assert "line number" not in str(miss.value)
     assert "read the file again" in str(miss.value)
-    assert calc(worker) == TSV
-    worker.replace_in_file("calc.py", "2\tbeta", "2\tdelta")
-    assert calc(worker) == b"1\talpha\n2\tdelta\n"
+    assert calc(worker) == NUMBERED_DATA
+    worker.replace_in_file("calc.py", "2|beta", "2|delta")
+    assert calc(worker) == b"1|alpha\n2|delta\n"
 
 
 def test_replace_in_file_never_reads_a_bare_number_as_a_line_number(worker):
@@ -232,7 +252,7 @@ def test_what_read_file_shows_can_be_replaced(worker, content):
     """Copying read_file's lines without the line numbers gives text replace_in_file finds."""
     (worker.WORKSPACE / "calc.py").write_bytes(content)
     shown = worker.read_file("calc.py")
-    copied = "\n".join(re.sub(r"^\s*\d+\t", "", line, count=1) for line in shown.split("\n"))
+    copied = "\n".join(re.sub(r"^\d+\|", "", line, count=1) for line in shown.split("\n"))
     worker.replace_in_file("calc.py", copied, "replaced = True")
     assert calc(worker).startswith(b"replaced = True")
 

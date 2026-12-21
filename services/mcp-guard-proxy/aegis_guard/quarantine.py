@@ -1,8 +1,9 @@
 """Quarantine for untrusted tool output.
 
 When a tool returns content from an untrusted source, the guard doesn't hand that text to the
-calling agent. It sends it to the extractor alias (tier 0, no tools, JSON-schema constrained)
-and returns only the structured extraction, clearly labeled. The functions here build that
+calling agent. It sends it to the extractor alias (no tools, JSON-schema constrained; on tier 1,
+since a 4B model on tier 0 did what injections asked) and returns only the structured extraction,
+clearly labeled. The functions here build that
 request and render the result; the HTTP call lives in the app.
 """
 

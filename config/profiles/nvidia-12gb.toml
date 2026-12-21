@@ -7,8 +7,13 @@
 name = "nvidia-12gb"
 vendor = "nvidia"
 vram_gb = 12
-description = "GeForce RTX 3060 12 GB, 4070, 5070, and similar."
-placement = "Tier 1 on GPU, tier 0 in system RAM."
+description = "GeForce RTX 3060 12 GB, 4070, 5070, and similar, with 32 GB of RAM or more."
+placement = "Tier 1 split across GPU and RAM (a MoE, its experts partly in RAM), tier 0 in system RAM."
+# Qwen 4 keeps the experts of 22 of its 40 layers in RAM: with less than 32 GB, use nvidia-12gb-9b.
+# Best for one agent at a time; for a planner leading subagents, nvidia-12gb-9b (docs/GUIDE.md, section 4).
+min_ram_gb = 32
+# The first llama.cpp build that runs Qwen 4.
+min_llama_build = 13150
 tested = false
 
 [backend]
@@ -29,25 +34,28 @@ port = 8080
 extra_args = ["--jinja", "--reasoning-budget", "0"]
 
 [tiers.tier1]
+# Qwen4-35B-A3B is a MoE with 3.8B parameters active per token. --n-cpu-moe 22 keeps the experts of 22
+# of its 40 layers in system RAM (about 10 GB), leaving about 1 GB of VRAM free. It comes in two files;
+# AEGIS_TIER1_MODEL points at the first, and llama-server loads the second from beside it.
 role = "reasoner"
-size_class = "9-14B dense"
-quant = "Q6_K"
-candidates = ["Qwen3.5-9B Q6_K", "Qwen2.5-Coder-14B Q4_K_M"]
-download = "qwen3.5-9b-q6_k"
+size_class = "35B MoE, 3.8B active"
+quant = "UD-IQ4_XS"
+candidates = ["Qwen4-35B-A3B UD-IQ4_XS"]
+download = "qwen4-35b-a3b-ud-iq4_xs"
 model = ""
 ctx = 32768
 gpu_layers = 99
 port = 8081
-extra_args = ["--jinja", "--cache-type-k", "q8_0", "--cache-type-v", "q8_0"]
+extra_args = ["--jinja", "--n-cpu-moe", "22", "--cache-type-k", "q8_0", "--cache-type-v", "q8_0"]
 
 [measured]
 # Filled in by whoever tests this profile. See docs/MODEL-LOADOUTS.md.
-# 2026-11-17, RTX 4070 12 GB, i9-9900K, Windows 11, llama.cpp b12361 CUDA, at the ctx above.
-# tier1: Qwen3.5-9B-Q6_K.gguf (lmstudio-community, the first candidate); about 860 tokens/s on prompts.
-# tier0: Qwen3-4B-Q4_K_M.gguf on the CPU, not the Q8_0 candidate; about 21 tokens/s on prompts.
-# peak_vram_gb is the whole card during the eval, including the Windows desktop (tier 1 alone: about 7.3).
-# Eval results: docs/validation/12gb-tier1-2026-11-17-windows11-rtx4070/. Still tested = false until a
-# second person reproduces them.
-tier0_tokens_per_second = 8.3
-tier1_tokens_per_second = 50.7
-peak_vram_gb = 8.8
+# 2026-12-17, RTX 4070 12 GB, i9-9900K, 32 GB RAM, Windows 11, llama.cpp b13333 CUDA, at the ctx above.
+# tier1: Qwen4-35B-A3B UD-IQ4_XS (unsloth, two files); about 500 tokens/s on prompts.
+# tier0: Qwen3-4B-Q4_K_M.gguf on the CPU, sharing it with tier 1's experts.
+# peak_vram_gb is the whole card, including the Windows desktop.
+# Eval results: docs/validation/qwen4-tier1-2026-12-17-windows11-rtx4070/. Still tested = false until a
+# second person reproduces them. The 9B's numbers are in nvidia-12gb-9b.
+tier0_tokens_per_second = 9.7
+tier1_tokens_per_second = 45.7
+peak_vram_gb = 11.0

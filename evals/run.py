@@ -186,7 +186,7 @@ def load_arms() -> dict[str, dict[str, Any]]:
 
 def build_config(arm: dict[str, Any], dest: Path) -> Path:
     """This checkout's OpenCode config with the arm's builder changes, written to `dest`. Returns opencode.json."""
-    shutil.copytree(ROOT / "config" / "agents", dest / "agents")
+    shutil.copytree(ROOT / "config" / "agents", dest / "agents", dirs_exist_ok=True)  # a resumed run writes it again
     if arm.get("builder_prompt"):
         shutil.copyfile(EVALS / arm["builder_prompt"], dest / "agents" / "builder.md")
     config = json.loads((ROOT / "config" / "opencode.json").read_text(encoding="utf-8"))
@@ -353,7 +353,13 @@ class Stack:
                 continue
             port = profile["tiers"][tier]["port"]
             try:
-                found[tier] = Path(aegis.http_json(f"http://{host}:{port}/props")["model_path"]).name
+                props = aegis.http_json(f"http://{host}:{port}/props")
+                if props.get("role") == "router":  # tier 1 with a tier 2: one llama-server, a model for each
+                    for entry in aegis.http_json(f"http://{host}:{port}/v1/models")["data"]:
+                        args = entry["status"]["args"]
+                        found[entry["id"]] = Path(args[args.index("--model") + 1]).name
+                    continue
+                found[tier] = Path(props["model_path"]).name
             except (urllib.error.URLError, ConnectionError, TimeoutError, KeyError, ValueError):
                 found[tier] = "unknown (llama-server did not answer /props)"
         return found
