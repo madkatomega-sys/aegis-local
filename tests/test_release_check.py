@@ -285,9 +285,15 @@ def run_e14(rc, monkeypatch, tmp_path, summary, code=0, intent=INTENT_OK):
     class Transcript:
         def run(self, argv, timeout=None):
             ran.append(argv)
+            # As Transcript.run returns them: stdout (the summary), then stderr (the progress lines).
             if argv[1] == "evals/intent.py":
-                return 0, json.dumps({"aegis-review-intent": intent})
-            return code, "[1/1] case on aegis-reviewer: 0 finding(s)\n" + json.dumps({"aegis-reviewer": summary})
+                return 0, (
+                    json.dumps({"aegis-review-intent": intent}, indent=2)
+                    + "\n[1/1] unmet-refund on aegis-review-intent: criteria {1: 'met', 2: 'unmet'}, 0 unrelated"
+                    + "\nresults: out/intent"
+                )
+            progress = "\n[1/1] case on aegis-reviewer: 0 finding(s)"
+            return code, json.dumps({"aegis-reviewer": summary}, indent=2) + progress
 
     class Check:
         out = tmp_path
@@ -337,6 +343,14 @@ def test_e14_fails_on_a_default_rule_below_the_floor_or_a_missing_answer(rc, mon
     assert failures == ["2 of 25 reviews got no answer", f"{on} is on by default at 40% precision, below 50%"]
     failures, _ = run_e14(rc, monkeypatch, tmp_path, e14_summary(), code=1)
     assert failures == ["the review eval"]
+
+
+def test_an_eval_summary_is_read_past_progress_lines_with_braces(rc):
+    text = '{\n  "a": {"runs": 7}\n}\n[1/1] case: criteria {1: \'met\'}, 0 unrelated\nresults: out'
+    assert rc.json_summary(text) == {"a": {"runs": 7}}
+    assert rc.json_summary("[1/1] {x}\n" + text) == {"a": {"runs": 7}}
+    with pytest.raises(ValueError):
+        rc.json_summary("[1/1] case: criteria {1: 'met'}")
 
 
 def test_e14_is_a_release_step(rc):

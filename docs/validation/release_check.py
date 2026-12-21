@@ -598,6 +598,16 @@ def e11_writing(check: Check) -> None:
     )
 
 
+def json_summary(text: str) -> dict:
+    """The JSON object an eval printed with --json, from a transcript that also holds its progress lines.
+    Those come from stderr, after stdout, and the task check's have braces in them: {1: 'met', ...}."""
+    decoder = json.JSONDecoder()
+    for start in re.finditer(r"^\{", text, re.M):
+        with contextlib.suppress(ValueError):
+            return decoder.raw_decode(text, start.start())[0]
+    raise ValueError("the eval printed no JSON summary")
+
+
 def e14_review(check: Check) -> None:
     """The reviewer (R2) through the router, on the review eval's cases (R3): each rule that is on by
     default must meet the precision floor in config/review.toml, or be turned off there. Then the task
@@ -610,7 +620,7 @@ def e14_review(check: Check) -> None:
     if code != 0:
         check.expect("E14", code, "the review eval")
         return
-    summary = json.loads(text[text.index("{") : text.rindex("}") + 1])[aegis_reviewer.REVIEWER]
+    summary = json_summary(text)[aegis_reviewer.REVIEWER]
     if summary["errors"]:
         check.fail("E14", f"{summary['errors']} of {summary['runs']} reviews got no answer")
     floor = float(tomllib.loads(aegis_reviewer.RULES_FILE.read_text(encoding="utf-8"))["precision_floor"])
@@ -626,7 +636,7 @@ def e14_review(check: Check) -> None:
     if code != 0:
         check.expect("E14", code, "the task-check eval")
         return
-    intent = json.loads(text[text.index("{") : text.rindex("}") + 1])[aegis_intent.INTENT]
+    intent = json_summary(text)[aegis_intent.INTENT]
     if intent["errors"]:
         check.fail("E14", f"{intent['errors']} of {intent['runs']} task checks got no answer")
     for kind, what in (("unmet", "unmet criterion"), ("unrelated", "unrelated change")):
