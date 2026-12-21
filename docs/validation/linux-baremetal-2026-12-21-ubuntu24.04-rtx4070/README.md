@@ -110,7 +110,9 @@ Correct findings over all findings; in bold, below the 50% floor. The task check
 seeded unrelated change in all three runs, and 3 of 3 seeded unmet criteria in runs 1 and 2 and 2 of 3
 in run 3, with no alarm on a clean case. E14 runs each case once (`--runs 1`), so its verdict on a rule
 near the floor changes from run to run. Whether to run it more times, turn a rule off, or keep the
-floor where it is is the maintainer's call; nothing is changed here.
+floor where it is was left to the maintainer; nothing was changed here. Since then E14 runs the eval three
+times and judges each rule on the findings of all three, as in the last column, where every rule on by
+default is above the floor.
 
 ## What it found
 
