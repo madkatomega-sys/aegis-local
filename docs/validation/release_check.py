@@ -221,6 +221,11 @@ def preflight(check: Check) -> None:
         raise SetupFailed(f"--sample-repo isn't a Git repository: {check.args.sample_repo}")
     if check.args.models_from and not Path(check.args.models_from).is_dir():
         raise SetupFailed(f"--models-from isn't a folder: {check.args.models_from}")
+    if not Path(check.args.out).resolve().is_relative_to(ROOT.resolve()):
+        # OpenCode finds the repository's .opencode folder, and so the Aegis plugins that sign each call
+        # with its chat, only from a folder inside the repository. Outside it, every chat on one OpenCode
+        # shares its connection's budget, and E15's later chats are refused from their first call.
+        raise SetupFailed(f"--out must be inside the repository, so OpenCode loads .opencode/plugins: {check.args.out}")
     leftover = project_volumes(PROJECT)
     if leftover:
         raise SetupFailed(f"volumes from an earlier run are still there: {' '.join(leftover)}")
@@ -598,6 +603,16 @@ def e11_writing(check: Check) -> None:
     )
 
 
+def json_summary(text: str) -> dict:
+    """The JSON object an eval printed with --json, from a transcript that also holds its progress lines.
+    Those come from stderr, after stdout, and the task check's have braces in them: {1: 'met', ...}."""
+    decoder = json.JSONDecoder()
+    for start in re.finditer(r"^\{", text, re.M):
+        with contextlib.suppress(ValueError):
+            return decoder.raw_decode(text, start.start())[0]
+    raise ValueError("the eval printed no JSON summary")
+
+
 def e14_review(check: Check) -> None:
     """The reviewer (R2) through the router, on the review eval's cases (R3): each rule that is on by
     default must meet the precision floor in config/review.toml, or be turned off there. Then the task
@@ -610,7 +625,7 @@ def e14_review(check: Check) -> None:
     if code != 0:
         check.expect("E14", code, "the review eval")
         return
-    summary = json.loads(text[text.index("{") : text.rindex("}") + 1])[aegis_reviewer.REVIEWER]
+    summary = json_summary(text)[aegis_reviewer.REVIEWER]
     if summary["errors"]:
         check.fail("E14", f"{summary['errors']} of {summary['runs']} reviews got no answer")
     floor = float(tomllib.loads(aegis_reviewer.RULES_FILE.read_text(encoding="utf-8"))["precision_floor"])
@@ -626,7 +641,7 @@ def e14_review(check: Check) -> None:
     if code != 0:
         check.expect("E14", code, "the task-check eval")
         return
-    intent = json.loads(text[text.index("{") : text.rindex("}") + 1])[aegis_intent.INTENT]
+    intent = json_summary(text)[aegis_intent.INTENT]
     if intent["errors"]:
         check.fail("E14", f"{intent['errors']} of {intent['runs']} task checks got no answer")
     for kind, what in (("unmet", "unmet criterion"), ("unrelated", "unrelated change")):
@@ -792,7 +807,11 @@ def parse(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--max-gb", type=float, default=0, help="what E9 may download (default: nothing)")
     parser.add_argument("--runs", type=int, default=2, help="runs of each eval fixture")
     parser.add_argument("--schema-runs", type=int, default=25, help="schema requests per tier in the walkthrough")
-    parser.add_argument("--out", default=str(aegis.STATE / "release-check" / aegis.VERSION))
+    parser.add_argument(
+        "--out",
+        default=str(aegis.STATE / "release-check" / aegis.VERSION),
+        help="inside the repository (OpenCode plugins)",
+    )
     parser.add_argument("--evidence", help="copy the transcripts here, without local paths")
     parser.add_argument("--skip", nargs="*", default=[], help="steps to leave out, such as E9")
     return parser.parse_args(argv)

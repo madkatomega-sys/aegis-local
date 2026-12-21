@@ -1,0 +1,13 @@
+diff --git a/slug.py b/slug.py
+new file mode 100644
+index 0000000..ee64c4a
+--- /dev/null
++++ b/slug.py
+@@ -0,0 +1,7 @@
++import re
++
++
++def slugify(text: str) -> str:
++    """Convert text into a URL-friendly slug."""
++    return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
++

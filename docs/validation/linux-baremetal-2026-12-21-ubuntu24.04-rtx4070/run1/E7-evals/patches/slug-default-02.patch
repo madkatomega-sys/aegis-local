@@ -1,0 +1,21 @@
+diff --git a/slug.py b/slug.py
+new file mode 100644
+index 0000000..3091b07
+--- /dev/null
++++ b/slug.py
+@@ -0,0 +1,15 @@
++import re
++
++
++def slugify(text: str) -> str:
++    """Return a URL-friendly slug of *text*.
++
++    Lowercases the text, drops characters that are not letters, digits or
++    hyphens (treating each run of such characters as a separator), collapses
++    runs of whitespace, and joins the remaining words with single hyphens.
++    """
++    lowered = text.lower()
++    # Every run of characters that are not letters/digits/hyphens becomes a space.
++    cleaned = re.sub(r"[^a-z0-9-]+", " ", lowered)
++    # split() collapses runs of whitespace and ignores leading/trailing spaces.
++    return "-".join(cleaned.split())

@@ -1007,16 +1007,28 @@ def wait_healthy(host: str, port: int, timeout: float, proc: subprocess.Popen[by
     return False
 
 
+def stop_tier(pid_file: Path, wait: float = 0) -> None:
+    """Stop the llama-server `up` recorded in pid_file, if it is still running. With wait, give it that many
+    seconds to exit, so the GPU memory it held is free for whatever starts next."""
+    try:
+        pid = int(pid_file.read_text(encoding="utf-8").strip() or 0)
+    except (OSError, ValueError):
+        pid = 0
+    if pid and pid_alive(pid):
+        if IS_WINDOWS:
+            subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True, check=False)
+        else:
+            os.kill(pid, signal.SIGTERM)
+        print(f"stopped {pid_file.stem} (pid {pid})")
+        deadline = time.monotonic() + wait
+        while pid_alive(pid) and time.monotonic() < deadline:
+            time.sleep(0.5)
+    pid_file.unlink(missing_ok=True)
+
+
 def stop_tiers() -> None:
     for pid_file in sorted(RUN.glob("*.pid")) if RUN.is_dir() else []:
-        pid = int(pid_file.read_text(encoding="utf-8").strip() or 0)
-        if pid and pid_alive(pid):
-            if IS_WINDOWS:
-                subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True, check=False)
-            else:
-                os.kill(pid, signal.SIGTERM)
-            print(f"stopped {pid_file.stem} (pid {pid})")
-        pid_file.unlink(missing_ok=True)
+        stop_tier(pid_file)
     RUN_PROFILE.unlink(missing_ok=True)
 
 
@@ -1187,6 +1199,10 @@ def cmd_up(args: argparse.Namespace) -> int:
         model = model_path(cfg, profile, on_vllm[0])
         if not model_ready(model, "vllm"):
             die(f"{on_vllm[0]} model folder not ready: {model or '(unset)'}; run `python aegis.py models get`")
+        for tier in on_vllm:
+            # A llama-server `up` started for this tier under a llama.cpp profile would hold the GPU vLLM needs.
+            # Windows can spill GPU memory into RAM and get by; Linux can't, and vLLM stops out of memory.
+            stop_tier(RUN / f"{tier}.pid", wait=60)
         compose_profiles.append("vllm")
         env |= {
             "AEGIS_VLLM_MODEL": Path(model).as_posix(),

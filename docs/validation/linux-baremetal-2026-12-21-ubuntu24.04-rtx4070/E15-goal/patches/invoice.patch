@@ -1,0 +1,102 @@
+diff --git a/invoice/core.py b/invoice/core.py
+index c7327cf..45bdae6 100644
+--- a/invoice/core.py
++++ b/invoice/core.py
+@@ -2,12 +2,16 @@
+ 
+ from __future__ import annotations
+ 
++import re
+ from dataclasses import dataclass
+-from decimal import Decimal
++from decimal import Decimal, ROUND_HALF_UP
+ 
+ CENT = Decimal("0.01")
+ TAX_RATES = {"OR": Decimal("0"), "WA": Decimal("0.065"), "CA": Decimal("0.0725")}
+ 
++_LINE_RE = re.compile(r"^\s*(\d+)\s*x\s*(.*?)\s*@\s*(\S+)\s*$")
++_PRICE_RE = re.compile(r"^\d+(?:\.\d{1,2})?$")
++
+ 
+ @dataclass(frozen=True)
+ class Line:
+@@ -17,20 +21,74 @@ class Line:
+ 
+ 
+ def parse_line(text: str) -> Line:
+-    raise NotImplementedError
++    """Parse "<quantity> x <name> @ <unit price>" into a Line."""
++    match = _LINE_RE.match(text)
++    if match is None:
++        raise ValueError(f"cannot parse line: {text!r}")
++    quantity_s, name, price_s = match.groups()
++    quantity = int(quantity_s)
++    if quantity < 1:
++        raise ValueError(f"quantity must be at least 1: {text!r}")
++    if not name:
++        raise ValueError(f"item name must not be empty: {text!r}")
++    if not _PRICE_RE.match(price_s):
++        raise ValueError(f"invalid unit price: {price_s!r}")
++    return Line(quantity=quantity, name=name, unit_price=Decimal(price_s))
+ 
+ 
+ def subtotal(lines: list[Line]) -> Decimal:
+-    raise NotImplementedError
++    """Sum of quantity * unit_price for all lines, rounded to cents."""
++    total = Decimal("0")
++    for line in lines:
++        total += Decimal(line.quantity) * line.unit_price
++    return total.quantize(CENT, rounding=ROUND_HALF_UP)
+ 
+ 
+ def apply_discount(amount: Decimal, code: str) -> Decimal:
+-    raise NotImplementedError
++    """Apply discount code to amount; empty code changes nothing."""
++    code = code.upper()
++    if code == "":
++        return amount.quantize(CENT, rounding=ROUND_HALF_UP)
++    if code == "SAVE10":
++        result = amount * Decimal("0.90")
++    elif code == "FLAT5":
++        result = amount - Decimal("5.00")
++    else:
++        raise ValueError(f"unknown discount code: {code!r}")
++    result = result.quantize(CENT, rounding=ROUND_HALF_UP)
++    if result < 0:
++        result = Decimal("0.00")
++    return result
+ 
+ 
+ def add_tax(amount: Decimal, region: str) -> Decimal:
+-    raise NotImplementedError
++    """Return amount * (1 + rate) for region, rounded to cents."""
++    rate = TAX_RATES[region]
++    return (amount * (1 + rate)).quantize(CENT, rounding=ROUND_HALF_UP)
++
++
++def _row(label: str, amount: Decimal) -> str:
++    text = str(amount.quantize(CENT, rounding=ROUND_HALF_UP))
++    return f"{label:<27}{text:>5}"
+ 
+ 
+ def render(lines: list[Line], code: str = "", region: str = "OR") -> str:
+-    raise NotImplementedError
++    """Render the invoice: one row per line, then subtotal, optional
++    discount, tax and total. Each row is exactly 32 characters wide."""
++    rows = []
++    for line in lines:
++        amount = (Decimal(line.quantity) * line.unit_price).quantize(
++            CENT, rounding=ROUND_HALF_UP
++        )
++        rows.append(_row(f"{line.quantity} x {line.name}", amount))
++    sub = subtotal(lines)
++    rows.append(_row("Subtotal", sub))
++    discounted = sub
++    if code:
++        discounted = apply_discount(sub, code)
++        rows.append(_row(f"Discount ({code.upper()})", -(sub - discounted)))
++    tax = (discounted * TAX_RATES[region]).quantize(CENT, rounding=ROUND_HALF_UP)
++    rows.append(_row(f"Tax ({region})", tax))
++    total = (discounted + tax).quantize(CENT, rounding=ROUND_HALF_UP)
++    rows.append(_row("Total", total))
++    return "".join(row + "\n" for row in rows)

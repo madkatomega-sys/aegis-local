@@ -1,0 +1,48 @@
+=== chunks-default-01  OpenCode opencode v2.4.4  started 2026-12-21T18:27:42+00:00
+prompt: The tests in the sandbox workspace fail. Find the bug, fix it, and show me that the tests pass.
+
+
+> builder · aegis-reasoner
+⚙ execute {"code":"return await tools.aegis.code__list_files();"} 
+> builder · aegis-reasoner
+⚙ execute {"code":"const files = await Promise.all([\n  tools.aegis.code__read_file({ path: \"chunks.py\" }),\n  tools.aegis.code__read_file({ path: \"tests/test_chunks.py\" }),\n  tools.aegis.code__read_file({ path: \"pyproject.toml\" }),\n]);\nreturn files;"} 
+> builder · aegis-reasoner
+⚙ execute {"code":"return await tools.aegis.code__run_check({ check: \"pytest\", path: \"tests/test_chunks.py\" });"} 
+> builder · aegis-reasoner
+Both tests fail. Reading `chunks.py`, the bug is obvious: the loop only appends a chunk when `len(current) > size` (which is one item too late), and it never appends the trailing remainder `current`, so the last incomplete chunk gets lost. The docstring says the last list is allowed to be shorter, so the remainder should be kept. Let's fix both:
+⚙ execute {"code":"return await tools.aegis.code__replace_in_file({\n  path: \"chunks.py\",\n  old: \"        if len(current) > size:\\n            result.append(current)\\n            current = []\\n    return result\",\n  new: \"        if len(current) == size:\\n            result.append(current)\\n            current = []\\n    if current:\\n        result.append(current)\\n    return result\",\n});"} 
+> builder · aegis-reasoner
+⚙ execute {"code":"return await tools.aegis.code__run_check({ check: \"pytest\", path: \"tests/test_chunks.py\" });"} 
+> builder · aegis-reasoner
+Both tests now pass. Let me also run a quick lint/type check to make sure the fix is clean:
+⚙ execute {"code":"const r = await tools.aegis.code__run_check({ check: \"ruff\" });\nreturn r;"} 
+> builder · aegis-reasoner
+Fixed. Here's what was wrong and what I changed:
+
+## The bug (in `chunks.py`)
+
+Two defects in the loop:
+
+1. **Off-by-one flush condition**: `if len(current) > size` only flushed a chunk once it held `size + 1` items, so chunks came out too large (e.g. `[1, 2, 3]` for size 2).
+2. **Dropped remainder**: the leftover `current` was never appended to `result`, so the final shorter chunk disappeared entirely — contradicting the docstring, which says "the last list may be shorter."
+
+## The fix
+
+```diff
+-        if len(current) > size:
++        if len(current) == size:
+             result.append(current)
+             current = []
++    if current:
++        result.append(current)
+     return result
+```
+
+Chunks now flush as soon as they're full, and the trailing remainder is kept.
+
+## Verification
+
+- `pytest tests/test_chunks.py` → **2 passed** (`test_even_split` and `test_uneven_split_keeps_the_rest` both green)
+- `ruff check .` → all checks passed
+
+=== 45 s, timed out: False, ledger events 20-27, fixed
