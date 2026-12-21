@@ -14,5 +14,5 @@ if L.mathlib_info()["installed"]:
 print(json.dumps({k: {"proved": v["proved"], "errors": [(m["line"], m["column"]) for m in v["messages"]
                       if m["severity"] == "error"], "seconds": v["seconds"]} for k, v in cases.items()}))
 
-{"proved": {"proved": true, "errors": [], "seconds": 22.63}, "wrong": {"proved": false, "errors": [[3, 3]], "seconds": 0.13}, "sorry": {"proved": false, "errors": [], "seconds": 0.13}, "mathlib": {"proved": false, "errors": [], "seconds": 300.17}}
-[exit 0, 326 s]
+{"proved": {"proved": true, "errors": [], "seconds": 0.14}, "wrong": {"proved": false, "errors": [[3, 3]], "seconds": 0.14}, "sorry": {"proved": false, "errors": [], "seconds": 0.13}, "mathlib": {"proved": true, "errors": [], "seconds": 2.33}}
+[exit 0, 7 s]
