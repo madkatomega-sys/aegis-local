@@ -178,9 +178,12 @@ triggers. (The sandbox limits the damage such weights could do, but detecting th
   - a connection without the plugin, which starts untainted after a restart, as before;
   - the arguments of recent calls, so the near-miss rule starts afresh (the repeat, retry and
     oscillation rules don't: they see the calls' digests);
-  - held calls. An approval only matches the connection that asked for it, so at start the guard
-    marks every held or approved-but-unused call from before it as expired. A held call also expires
-    when its chat's connection closes, and after `approvals.expire_after_minutes` (a day by default).
+  - held calls, across a restart of the guard. At start it marks every held or approved-but-unused
+    call from before it as expired, since a restart can bring another policy. Between restarts a held
+    call belongs to its chat, by the chat's signed ID, so it outlives closing and reopening OpenCode;
+    without the plugin it belongs to the connection, and expires when that closes. Either way it
+    expires `approvals.expire_after_minutes` (a day by default) after it was held, approved or not,
+    and that age is checked when the call is made.
 
   Chats unchanged for `sessions.keep_days` (30) are forgotten when the guard starts; deleting the
   `guard-data` volume forgets them all.
@@ -256,12 +259,37 @@ triggers. (The sandbox limits the damage such weights could do, but detecting th
 - **The code worker trusts its workspace by default.** Set the `code` server to `untrusted` in
   `config/mcp-servers.yaml` when you load a repository you didn't write, so its file contents
   and test output taint the session.
-- **The Linux network binding is unverified.** Under WSL2 with Docker Desktop, `llama-server` listens
-  on loopback and nothing answered on the LAN address ([W5](validation/linux-wsl2-2026-11-30/README.md)). On
-  Linux with Docker Engine, `llama-server` is bound to the container
-  bridge address so containers can reach it and the LAN can't. CI runs the stack on Linux only
-  with a stub model, so that binding has never been checked on real hardware. Until it has, check
-  from another machine that ports 8080 and 8081 don't answer.
+- **The Linux network binding is checked from the machine itself, not from another one.** Under WSL2
+  with Docker Desktop, `llama-server` listens on loopback and nothing answered on the LAN address
+  ([W5](validation/linux-wsl2-2026-11-30/README.md)). On Linux with Docker Engine, `llama-server` is
+  bound to the container bridge address so containers can reach it and the LAN can't. On bare-metal
+  Ubuntu 24.04, in 0.5 and again for 0.6, the tiers listened on the bridge gateway and nothing
+  answered on the machine's own LAN address
+  ([0.6](validation/linux-baremetal-2026-12-21-ubuntu24.04-rtx4070/README.md)). A probe from a second
+  machine hasn't been run, so a firewall or routing setup that differs from that machine's is
+  untested. Check from another machine that ports 8080 and 8081 don't answer.
+
+Reviewed for release 0.6.0. Changes since 0.4.0, across 0.5 and 0.6:
+- approvals: a held call belongs to its signed chat, not its connection, and its age is checked when it is
+  made; held calls still expire when the guard restarts;
+- the agent tree (A3): a subagent's signed tag carries its parent, root and role; the tree shares one taint,
+  each role gets only its listed tools, and a subagent's calls count against every chat above it;
+- goals (A1, A2, A4): their state, briefs and checks live in the guard's data, not in the workspace an
+  agent edits; a task is done only when its check passes, and an incomplete or overlapping brief is refused;
+- review (R1 to R6): checks without a model run before any model reads a diff; the reviewer is read-only,
+  each finding must point at a line, and `review --open` reads GitHub with GET requests only and posts
+  nothing;
+- the GitHub upstream with a real fine-grained token, read-only, and every write held for approval; GitHub
+  renamed its tools, and the policy now matches the new names;
+- tier 2, a larger model for chats whose calls keep failing; it gets the same tools and the same guard;
+- quarantine (`aegis-extractor`) on tier 1 instead of tier 0;
+- the breaker's near-miss rule also by embedding similarity, which can only refuse more calls;
+- `evals/improve.py` proposes prompt changes from failed runs; it refuses text about the guard,
+  permissions or budgets, and a person merges what it proposes;
+- from 0.5: a chat's taint and breaker saved across restarts by its signed ID, failing closed; the opt-in
+  `when_carrying` approval mode; tier 1 on vLLM, which compiles its own kernels; the Lean worker; the writing
+  auditor's offline models; ACP, with the IDE's own MCP servers removed; OpenCode 2.x only, with its
+  code-mode tools turned off.
 
 Reviewed for release 0.4.0. Changes since 0.3.0:
 - the origin-checking proxy in front of OpenCode's browser server, and the status script it adds to the page

@@ -10,19 +10,22 @@ code, math, physics, and writing.
 [![Release](https://img.shields.io/github/v/release/madkatomega-sys/aegis-local?include_prereleases)](https://github.com/madkatomega-sys/aegis-local/releases)
 ![Status: alpha](https://img.shields.io/badge/status-alpha-orange.svg)
 
-> **Status: 0.5, alpha.** The router, guard proxy, sandboxes, and launcher work end to end: a
+> **Status: 0.6, alpha.** The router, guard proxy, sandboxes, and launcher work end to end: a
 > real model on a local GPU, routed and schema-constrained, with untrusted content quarantined,
-> mutating calls held for approval, loops stopped, and sandboxes cut off from the network. 0.5 is
-> verified on Windows 11 and on bare-metal Ubuntu 24.04, each with a 12 GB GPU. New in 0.5, each
-> optional:
-> - a Lean 4 proof checker, with Mathlib, for the verifier agent;
-> - search by meaning and citation checks in the writing auditor;
-> - tier 1 on vLLM, for NVIDIA GPUs;
-> - an approval mode that holds only the calls that carry untrusted text.
+> mutating calls held for approval, loops stopped, and sandboxes cut off from the network. 0.6 is
+> verified on Windows 11 and on bare-metal Ubuntu 24.04, each with a 12 GB GPU. New in 0.6:
+> - **review before a pull request** (`aegis.py review`): checks without a model first, then a local
+>   reviewer whose rules are measured for precision, a check of the change against its task, and a
+>   list of open pull requests that collide;
+> - **goals that outlive a chat** (`aegis.py goal`): tasks with checks and a budget, worked on by a
+>   lead and the subagents it briefs, with the whole agent tree inside the guard;
+> - **Qwen4-35B-A3B as tier 1** on the 12 GB profile, and an optional tier 2 for the work tier 1
+>   keeps failing;
+> - the GitHub upstream with a real read-only token, and the OpenCode desktop app with each chat's
+>   Aegis status.
 >
-> Chats now keep their guard state across restarts, the breaker refuses one call instead of
-> locking a chat, and IDEs can connect over ACP (`aegis.py acp`). Aegis now runs with OpenCode 2.x
-> only (checked on 2.4.4).
+> An approval now belongs to its chat, so it outlives closing and reopening OpenCode. Aegis runs
+> with OpenCode 2.x only (checked on 2.4.4).
 >
 > What was verified, on which hardware, is listed in the [release notes](CHANGELOG.md) and
 > [docs/PLATFORMS.md](docs/PLATFORMS.md#verified-configurations). Configuration and APIs may
@@ -75,7 +78,7 @@ build for your GPU, and [OpenCode](https://github.com/anomalyco/opencode/release
 2.4.4. Platform details are in [docs/PLATFORMS.md](docs/PLATFORMS.md).
 
 ```bash
-git clone --branch v0.5.0 https://github.com/madkatomega-sys/aegis-local.git
+git clone --branch v0.6.0 https://github.com/madkatomega-sys/aegis-local.git
 cd aegis-local
 cp .env.example .env            # then set AEGIS_LLAMA_SERVER
 python aegis.py models suggest  # detects your GPU and picks a profile
