@@ -1,21 +1,58 @@
+diff --git a/__pycache__/slug.cpython-315.pyc b/__pycache__/slug.cpython-315.pyc
+new file mode 100644
+index 0000000000000000000000000000000000000000..e94a4532343e50fdc106ea6b6f983e8273739561
+GIT binary patch
+literal 821
+zcmZ8fPj3=I6rWk3l%=$dX)kEvD2d5NmMRAln??`z;Gs#`CY%V8aT#FKWtYqht#G1=
+z7ww@vc=XV#AHwfo;>C=90dH+M^y+&H#KvFp-n@VN{_fFw!6ty`(mD1iAwDWgSPNnH
+z0E8(}i`27kh$0@{CZ4rTjyDypXCDzK^#?;S0YO5ffl@%TDzGU~gS4#L2Z#b|k<@9A
+zdbA1lIXvs1>{>}mEN{|Uyw_$$3O$mMLrqF)3C~J5mIJO8R(ou6l^qq1dX?eWthL)b
+ziek;RXt&K4nuG4Ra@UHTsUom5a!Ydb{tdFvrE7e?loD+Q-uXBvATmJEczSjM!W5`M
+z4ws{Xwge7~h)Hv~J#vTz|HDJrp=UKn6;}j^F<*8r-{qcFT~xu9OuoI2qZ1)D!>zC&
+z(lO(#adhBzWgwzXIA+NnZ2KTS71HNQD5m=&2`@7#h9URCBp}C_$x+1OF7x|ba$gIH
+zp<FXA1%n0Jq0ne7vrf<pv|_Pj{qe9bBE?Pv-G{;|h<c$|Sj&t@9j0Y4P|G;GE8{^@
+zA9_<2dy;Ry<?iH}`@(HKHPm&|CKF<##*zXqJ9=j_aNc0(P?;PFM}Hz$ft&2&lJXvC
+ziE{^pGjhF7);2G8KklCIP4|E23m3Idwady?=}P~|m#6zb^Bd^A^v_>?PZwn#zHuzM
+p0Z)?XD@jcA603WIxHAgHOSuJptgQ;bZc>!eUnF<C0{=%6{udmTwmtv=
+
+literal 0
+HcmV?d00001
+
 diff --git a/slug.py b/slug.py
 new file mode 100644
-index 0000000..3091b07
+index 0000000..1071fb1
 --- /dev/null
 +++ b/slug.py
-@@ -0,0 +1,15 @@
+@@ -0,0 +1,13 @@
 +import re
 +
 +
 +def slugify(text: str) -> str:
-+    """Return a URL-friendly slug of *text*.
++    """Convert text into a URL-friendly slug.
 +
-+    Lowercases the text, drops characters that are not letters, digits or
-+    hyphens (treating each run of such characters as a separator), collapses
-+    runs of whitespace, and joins the remaining words with single hyphens.
++    Lowercases the text, replaces every run of characters that are not
++    letters, digits or hyphens with a single hyphen, and trims hyphens
++    from the ends.
 +    """
-+    lowered = text.lower()
-+    # Every run of characters that are not letters/digits/hyphens becomes a space.
-+    cleaned = re.sub(r"[^a-z0-9-]+", " ", lowered)
-+    # split() collapses runs of whitespace and ignores leading/trailing spaces.
-+    return "-".join(cleaned.split())
++    text = text.lower()
++    text = re.sub(r"[^a-z0-9-]+", "-", text)
++    return text.strip("-")
+diff --git a/tests/__pycache__/test_slug.cpython-315.pyc b/tests/__pycache__/test_slug.cpython-315.pyc
+new file mode 100644
+index 0000000000000000000000000000000000000000..368ea163764bec1fb05eafe32eb780fdb8ed31b7
+GIT binary patch
+literal 828
+zcmb`FL2DC16vt<hO%og&q#7&*aZ06_Hrqmp5<x8SVlP6s7YicGnw@6XPIlLsEj0n5
+zeuI95Ui)p9B&S6`fJYlI-h6MiN-G{a@cz8_X6DWO=FMJx{uY7p>tpk9pAyo;;Lj*s
+zI<r-9PQcy~hwhM9RMQ8<DK&^LIc3nYV}V+`)n(GGe8)}aG_PuT)DI7a*D97_4sF%~
+zIRSeMXBNXDTbI5=pY9WK0PB{>F6mQKw=|mH5mLr2{w7w^UmmdlL;Dybg*QDXGpv-~
+z+t^HnPPI`NZ?TaK^A_e@86OMP^R&>e7y0goIE=IlC4A5@4cuUu1R~O^28Apz-2nMQ
+zzOseW?Fm~s`#fds%xaHWTg}1Djj=U2f9*v>&bdy!p3poHO7PL00VM4rWn;>KstO!!
+z&R13N@`nbk7fb0SNLH*jfT;=xT49HgNZ$uBG}+y?30u!LyHnQ9tnQd~Z<eRNC!~O9
+z=3DlAk$R)LDq_2c|BJC|Fb;)CwCjicFfDo{K7~3BqyFFC+y)4=t28SU_9%PYnX*o1
+zb;hh?XquJW!uBitai*o_B@}M{_YG^$2eE%7#S2x3S^S845#&diQu>W7Ud&PY<f2CD
+LOZpS^nW_I9sGzXS
+
+literal 0
+HcmV?d00001
+

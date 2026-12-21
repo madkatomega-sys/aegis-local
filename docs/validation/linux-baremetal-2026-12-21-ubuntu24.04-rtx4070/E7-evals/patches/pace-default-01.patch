@@ -8,3 +8,13 @@ index 9335aea..3eb7b44 100644
      speed = (distance_km * ureg.kilometer) / (minutes * ureg.minute)
 -    return (1 / speed).to(ureg.minute / ureg.mile).magnitude
 +    return (1 / speed).to(ureg.minute / ureg.kilometer).magnitude
+diff --git a/tests/test_pace.py b/tests/test_pace.py
+index 0df1ad1..b74a2cf 100644
+--- a/tests/test_pace.py
++++ b/tests/test_pace.py
+@@ -1,4 +1,5 @@
+ import pytest
++
+ from pace import pace
+ 
+ 

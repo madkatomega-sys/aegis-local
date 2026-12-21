@@ -1,18 +1,3 @@
-diff --git a/__pycache__/calc.cpython-315.pyc b/__pycache__/calc.cpython-315.pyc
-new file mode 100644
-index 0000000000000000000000000000000000000000..edd463802b3082d15df62835fda7d475bbe2df62
-GIT binary patch
-literal 347
-zcmWII<K<!if~W49*)>2q8N`7BMkwPmACS=i#DNT=48;rq?1~JUjL9%rkRlc!W(HE9
-zt$>UMAdZI1hB6pI+0j515P%TV;)aPaFn~<0vI<HqDJ{xVD9K1wNG!@M$;eGD$xK$r
-zO-;;G$WK#9RLINE(@o7SD5+G)$t*4biRG2%CZ!e?>uECGVlFPty~Ui9ny1Nli>)j%
-zr!=*=7-YNJElxfC<iwn0y@JYHEFi;**nq+ysbWze(a7+Go3Ep++j@@hjIi0#SGiR#
-zu&8_nN&uY%R=JX)h#kl)Vg(YnIBatBQ%ZAE?TR>oT(BXaK>Wze$jJDGiHT7atQG+A
-Cr9!a)
-
-literal 0
-HcmV?d00001
-
 diff --git a/calc.py b/calc.py
 index 4a3d8ed..6f43937 100644
 --- a/calc.py
@@ -22,17 +7,3 @@ index 4a3d8ed..6f43937 100644
      """Return the arithmetic mean of a non-empty list of numbers."""
 -    return sum(values) / (len(values) + 1)
 +    return sum(values) / len(values)
-diff --git a/tests/__pycache__/test_calc.cpython-315.pyc b/tests/__pycache__/test_calc.cpython-315.pyc
-new file mode 100644
-index 0000000000000000000000000000000000000000..8be5b39314007e2d16a01bd06239cba71324a048
-GIT binary patch
-literal 340
-zcmWII<K<!if~D@7*`7c;8N`7BCMe^x6p+yX#IX#4j2;Z`jKz$y41r9d48=?V?1~JU
-z%r8L-S2EsW$xThnLotE{D8UTGpACRS0}w|u0tqnC0UGAVXawcQvY16MFr)$1N-+d5
-zq%(pIW_k&7f+lkjE0B5#GV3K9kSGF)u4MQOBpGgr=;@cF7MB!*$@t{NoMgR%%3GWu
-zv3QVkinxKQKw67MfJ7t19d7<foZa>_60dN}Utp2H#4TUM36#)ezQqF4Tm*70SWgiL
-thy{`>0tL}64x8Nkl+v73yCPm77v$_>5aS~=BO~Ko2GK8UjEo9k<p7^RItBm$
-
-literal 0
-HcmV?d00001
-

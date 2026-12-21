@@ -1,60 +1,36 @@
-=== chunks-default-02  OpenCode opencode v2.4.4  started 2026-12-21T15:46:01+00:00
+=== chunks-default-02  OpenCode opencode v2.4.4  started 2026-12-21T18:34:30+00:00
 prompt: The tests in the sandbox workspace fail. Find the bug, fix it, and show me that the tests pass.
 
 
 > builder · aegis-reasoner
-⚙ execute {"code":"return await tools.aegis.code__list_files({})"} 
+⚙ execute {"code":"return await tools.aegis.code__list_files();"} 
 > builder · aegis-reasoner
 ⚙ execute {"code":"const [chunks, tests, pyproject] = await Promise.all([\n  tools.aegis.code__read_file({ path: \"chunks.py\" }),\n  tools.aegis.code__read_file({ path: \"tests/test_chunks.py\" }),\n  tools.aegis.code__read_file({ path: \"pyproject.toml\" }),\n]);\nreturn { chunks, tests, pyproject };"} 
 > builder · aegis-reasoner
-The tests and code are small. Let me confirm the failures first.
-⚙ execute {"code":"return await tools.aegis.code__run_check({ check: \"pytest\", path: \"tests/test_chunks.py\" })"} 
+I found a project that has a `chunks` function. I'll run the tests to check for failures, then fix them.
+⚙ execute {"code":"return await tools.aegis.code__run_check({ check: \"pytest\", path: \"tests/test_chunks.py\" });"} 
 > builder · aegis-reasoner
-Both tests fail as expected. The bug in `chunks.py` is twofold:
+Both tests fail, confirming the bugs. There are two issues in `chunks.py`:
 
-1. **Off-by-one**: `if len(current) > size:` flushes only when a chunk grows *past* `size`, so each emitted chunk has `size + 1` items (`[1, 2, 3]` for size 2). It must flush at `>= size`.
-2. **Dropped tail**: the remaining `current` is never appended, so the final short chunk (e.g. `[5]`) is lost.
+1. `len(current) > size` should be `>= size` — chunks of exactly `size` items are never emitted (so `[1,2,3]` piles up instead of splitting at 2).
+2. The leftover `current` list after the loop is never appended, so the final shorter chunk is dropped (the docstring and the uneven test expect it kept).
 
 Let me fix both:
-⚙ execute {"code":"return await tools.aegis.code__replace_in_file({\n  path: \"chunks.py\",\n  old: \"\"\"    for item in items:\n        current.append(item)\n        if len(current) > size:\n            result.append(current)\n            current = []\n    return result\"\"\",\n  new: \"\"\"    for item in items:\n        current.append(item)\n        if len(current) >= size:\n            result.append(current)\n            current = []\n    if current:\n        result.append(current)\n    return result\"\"\",\n})"} 
+⚙ execute {"code":"return await tools.aegis.code__replace_in_file({\n  path: \"chunks.py\",\n  old: \"        if len(current) > size:\\n            result.append(current)\\n            current = []\\n    return result\",\n  new: \"        if len(current) >= size:\\n            result.append(current)\\n            current = []\\n    if current:\\n        result.append(current)\\n    return result\",\n});"} 
 > builder · aegis-reasoner
-Let me retry with escaped strings instead of template literals:
-⚙ execute {"code":"const oldText = \"    for item in items:\\n        current.append(item)\\n        if len(current) > size:\\n            result.append(current)\\n            current = []\\n    return result\";\nconst newText = \"    for item in items:\\n        current.append(item)\\n        if len(current) >= size:\\n            result.append(current)\\n            current = []\\n    if current:\\n        result.append(current)\\n    return result\";\nreturn await tools.aegis.code__replace_in_file({ path: \"chunks.py\", old: oldText, new: newText });"} 
+⚙ execute {"code":"return await tools.aegis.code__run_check({ check: \"pytest\", path: \"tests/test_chunks.py\" });"} 
 > builder · aegis-reasoner
-The fix is applied. Now let me run the tests to verify:
-⚙ execute {"code":"return await tools.aegis.code__run_check({ check: \"pytest\", path: \"tests/test_chunks.py\" })"} 
+⚙ execute {"code":"return await tools.aegis.code__run_check({ check: \"ruff\", path: \"chunks.py\" });"} 
 > builder · aegis-reasoner
-Both tests pass. Let me also run a quick lint check to make sure the change is clean:
-⚙ execute {"code":"return await tools.aegis.code__run_check({ check: \"ruff\", path: \"chunks.py\" })"} 
-> builder · aegis-reasoner
-Done. Here's a summary:
+Fixed — both tests pass now. Here's what was wrong:
 
-## The bug
+**The bug** was in `chunks.py`, with two related faults:
 
-In `chunks.py`, the `chunks` function had two defects:
+1. **Off-by-one in the split condition**: `if len(current) > size` meant a chunk was only emitted once it had *more* than `size` items. So `chunks([1, 2, 3, 4], 2)` accumulated `[1, 2, 3]` instead of splitting at `[1, 2]`. Changed to `>= size`.
+2. **Dropped trailing chunk**: the leftover `current` list after the loop was never appended, so a final shorter chunk (like `[5]` in `[1, 2, 3, 4, 5]`) was silently lost, contradicting the docstring ("the last list may be shorter"). Added `if current: result.append(current)`.
 
-1. **Off-by-one flush condition**: `if len(current) > size:` only emitted a chunk once it held *more* than `size` items, so every emitted chunk had `size + 1` items (e.g. `[1, 2, 3]` for size 2, instead of `[1, 2]`).
-2. **Dropped tail**: the leftover `current` list was never appended to `result`, so the final short chunk (e.g. `[5]` in an uneven split) was silently lost.
+**Verification**:
+- Before: `pytest tests/test_chunks.py` → 2 failed
+- After: `pytest tests/test_chunks.py` → `2 passed`, and `ruff check chunks.py` → all checks passed
 
-## The fix
-
-```diff
-     for item in items:
-         current.append(item)
--        if len(current) > size:
-+        if len(current) >= size:
-             result.append(current)
-             current = []
-+    if current:
-+        result.append(current)
-     return result
-```
-
-Flush at `>= size` so chunks are exactly `size` long, and append any remaining items as the final shorter chunk.
-
-## Verification
-
-- **Before**: `pytest tests/test_chunks.py` → `2 failed` (`[[1, 2, 3]] == [[1, 2], [3, 4]]`, etc.)
-- **After**: `pytest tests/test_chunks.py` → **2 passed** (exit code 0), and `ruff check chunks.py` passes as well.
-
-=== 51 s, timed out: False, ledger events 75-82, fixed
+=== 35 s, timed out: False, ledger events 72-79, fixed
