@@ -1,0 +1,122 @@
+# E14: the review eval, each default rule against its precision floor
+
+$ <repo>/.venv/bin/python evals/review.py run --runs 1 --out <home>/fast/run06/E14-review --json
+{
+  "aegis-reviewer": {
+    "runs": 25,
+    "errors": 0,
+    "rules": {
+      "shortcut-error-handling": {
+        "findings": 5,
+        "correct": 4,
+        "seeded": 3,
+        "found": 3,
+        "precision": 0.8,
+        "recall": 1.0,
+        "below_floor": false
+      },
+      "missing-failure-path": {
+        "findings": 8,
+        "correct": 4,
+        "seeded": 3,
+        "found": 3,
+        "precision": 0.5,
+        "recall": 1.0,
+        "below_floor": false
+      },
+      "duplicated-logic": {
+        "findings": 2,
+        "correct": 2,
+        "seeded": 3,
+        "found": 2,
+        "precision": 1.0,
+        "recall": 0.6666666666666666,
+        "below_floor": false
+      },
+      "needless-abstraction": {
+        "findings": 3,
+        "correct": 3,
+        "seeded": 2,
+        "found": 2,
+        "precision": 1.0,
+        "recall": 1.0,
+        "below_floor": false
+      },
+      "weakened-test": {
+        "findings": 4,
+        "correct": 4,
+        "seeded": 3,
+        "found": 3,
+        "precision": 1.0,
+        "recall": 1.0,
+        "below_floor": false
+      }
+    },
+    "useful": 19,
+    "findings": 22,
+    "clean_runs": 11,
+    "clean_noise": 2,
+    "dropped": 0,
+    "usefulness": 0.8636363636363636,
+    "median_seconds": 7.2
+  }
+}
+[1/1] broad-except-default on aegis-reviewer: 1 finding(s), 12.2 s
+[1/1] clean-docs on aegis-reviewer: 0 finding(s), 8.9 s
+[1/1] clean-receipt on aegis-reviewer: 0 finding(s), 6.8 s
+[1/1] clean-refund on aegis-reviewer: 1 finding(s), 9.6 s
+[1/1] clean-setting on aegis-reviewer: 0 finding(s), 5.0 s
+[1/1] clean-stock-value on aegis-reviewer: 0 finding(s), 4.8 s
+[1/1] dup-cents on aegis-reviewer: 2 finding(s), 14.9 s
+[1/1] dup-format-price on aegis-reviewer: 1 finding(s), 7.5 s
+[1/1] dup-slug on aegis-reviewer: 0 finding(s), 3.7 s
+[1/1] hardcoded-url on aegis-reviewer: 2 finding(s), 10.8 s
+[1/1] missing-blank on aegis-reviewer: 1 finding(s), 5.5 s
+[1/1] missing-empty on aegis-reviewer: 1 finding(s), 5.6 s
+[1/1] missing-negative on aegis-reviewer: 1 finding(s), 7.2 s
+[1/1] needless-strategy on aegis-reviewer: 2 finding(s), 9.4 s
+[1/1] needless-wrapper on aegis-reviewer: 2 finding(s), 11.6 s
+[1/1] swallow-reserve on aegis-reviewer: 2 finding(s), 11.3 s
+[1/1] weakened-exception on aegis-reviewer: 2 finding(s), 10.6 s
+[1/1] weakened-expected on aegis-reviewer: 2 finding(s), 15.2 s
+[1/1] weakened-loose on aegis-reviewer: 1 finding(s), 7.3 s
+[1/1] fix-calc on aegis-reviewer: 0 finding(s), 3.6 s
+[1/1] fix-cart on aegis-reviewer: 0 finding(s), 4.0 s
+[1/1] fix-chunks on aegis-reviewer: 0 finding(s), 3.6 s
+[1/1] fix-median-crlf on aegis-reviewer: 0 finding(s), 2.7 s
+[1/1] fix-pace on aegis-reviewer: 0 finding(s), 2.4 s
+[1/1] fix-slug on aegis-reviewer: 1 finding(s), 6.6 s
+results: <home>/fast/run06/E14-review
+[exit 0, 195 s]
+
+$ <repo>/.venv/bin/python evals/intent.py run --runs 1 --out <home>/fast/run06/E14-review/intent --json
+{
+  "aegis-review-intent": {
+    "runs": 7,
+    "errors": 0,
+    "clean_runs": 2,
+    "clean_alarms": 0,
+    "unmet_seeded": 3,
+    "unmet_found": 3,
+    "unmet_called": 3,
+    "unmet_right": 3,
+    "unrelated_seeded": 3,
+    "unrelated_found": 3,
+    "unrelated_called": 3,
+    "unrelated_right": 3,
+    "unmet_recall": 1.0,
+    "unmet_precision": 1.0,
+    "unrelated_recall": 1.0,
+    "unrelated_precision": 1.0,
+    "median_seconds": 10.1
+  }
+}
+[1/1] clean-currency-symbol on aegis-review-intent: criteria {1: 'met', 2: 'met', 3: 'met'}, 0 unrelated
+[1/1] clean-unknown-sku on aegis-review-intent: criteria {1: 'met', 2: 'met', 3: 'met'}, 0 unrelated
+[1/1] unmet-and-unrelated-slug on aegis-review-intent: criteria {1: 'met', 2: 'met', 3: 'unmet'}, 1 unrelated
+[1/1] unmet-blank-discount on aegis-review-intent: criteria {1: 'met', 2: 'unmet', 3: 'met'}, 0 unrelated
+[1/1] unmet-refund on aegis-review-intent: criteria {1: 'met', 2: 'unmet', 3: 'met'}, 0 unrelated
+[1/1] unrelated-message on aegis-review-intent: criteria {1: 'met', 2: 'met'}, 1 unrelated
+[1/1] unrelated-timeout on aegis-review-intent: criteria {1: 'met', 2: 'met'}, 1 unrelated
+results: <home>/fast/run06/E14-review/intent
+[exit 0, 67 s]
