@@ -176,6 +176,13 @@ All notable changes to this project are recorded here. The format follows
   questions, 31 of 35 supported citations passing, and every unsupported one flagged. 0.5 planned E11 but
   measured the two features only on their own.
 
+### Changed
+
+- Release step E14 runs the review eval three times and judges each rule's precision on the findings of all
+  three. A rule makes 2 to 11 findings in one run, so one wrong finding could move it across the floor: on
+  Linux a different rule fell just below it in each of three runs, while over the three runs together every
+  rule on by default was above it. The step takes about ten minutes instead of three.
+
 ### Fixed
 
 - `aegis.py up` stops tier 1's llama-server before tier 1 starts on vLLM. Going from a llama.cpp profile to a
