@@ -178,6 +178,14 @@ All notable changes to this project are recorded here. The format follows
 
 ### Fixed
 
+- `aegis.py up` stops tier 1's llama-server before tier 1 starts on vLLM. Going from a llama.cpp profile to a
+  vLLM one, the vLLM container started while llama-server still held the GPU; on Linux vLLM then stopped out of
+  memory. `up` waits up to 60 s for the llama-server it started to exit
+  ([evidence](docs/validation/linux-baremetal-2026-12-21-ubuntu24.04-rtx4070/README.md)).
+- The release check's model helper step (E9) handles a model in parts, such as `nvidia-12gb`'s tier 1. It
+  stopped with `KeyError: 'path'`; it now links and checks each part where `models get` puts it.
+- The release check reads the review evals' summaries past their progress lines (E14), and refuses a run
+  folder outside the repository, where OpenCode doesn't load the Aegis plugins and every chat shares one budget.
 - An approval belongs to its chat, not to the connection it was asked on. Closing OpenCode after approving a
   call, and continuing the chat later, lost the approval, and the same call was held again each time. It is
   still for that exact call, once, and for a day at most; that limit is now checked when the call is made, where
