@@ -318,6 +318,50 @@ and how it was set up. These rules hold for every arm and every game.
   test of reading a visual novel from the screen alone.
 - **Get it:** it ships with the Ren'Py SDK (renpy.org).
 
+## Models for the screenshot arms
+
+The LLM-alone arm on screenshots needs a local tier that takes images. Candidates are evaluated in
+cycle 1, on the same games, seeds and tempo modes as the text arms.
+
+### Gemma 4 26B-A4B (first candidate)
+
+- **Why:** text and images in one model, with native tool calls, at the compute cost of a small
+  model. It reads a raw game frame, so no OCR or screen-scraping step sits between the game and the
+  model.
+- **From Google's model card** (read on 20 December 2026): 25.2B parameters in all, 3.8B active
+  (8 of 128 experts plus 1 shared); a vision encoder of about 550M; 256K context, with 1024-token
+  sliding-window layers interleaved with global ones; Apache 2.0. Each image costs a set budget of
+  70, 140, 280, 560 or 1120 tokens, at variable aspect ratios and resolutions. Video is a sequence
+  of frames, up to 60 seconds at one frame per second. Thinking can be switched on or off, and
+  images go before the text in the prompt. It takes no audio, so spoken lines and sound cues need
+  the game's subtitles.
+- **Where it fits:** the deliberative loop, at about 0.5 to 2 Hz: menus, inventories, dialogue
+  choices, quest decisions, and noticing from two to four recent frames that it is stuck or that an
+  action changed nothing. Twitch play is out of reach, since generating tokens takes far longer
+  than a 50 ms reflex. That is H4's question, and Pingus, Enigma and the dialogue games are where it
+  should show first.
+- **Arms to compare:** a low image budget (70 to 140 tokens, for health bars, a minimap, cooldowns)
+  against a high one (560 to 1120, for small text in tooltips and menus), measured on accuracy and
+  decision latency; one frame against a short rolling window; thinking on only at decision points
+  (a dialogue tree, a vendor screen, a mission checkpoint) against thinking always on or always off.
+- **Through the guard:** its tool calls go through Aegis like any other model's, so the envelope
+  can refuse impossible key combinations, limit the input rate and check each intent against its
+  schema before any input reaches the game.
+- **Running beside a game on a 12 GB card (untested here):** a 3D game at 1440p may take 6 to 9 GB,
+  which leaves 3 to 6 GB. The plan to try: the vision projector, attention layers and a quantized
+  KV cache on the GPU, the expert weights in system RAM (llama-server's tensor overrides), a context
+  of 8K to 16K, and 140 to 280 image tokens during play. Cycle 0 measures whether that keeps the
+  game's frame rate, and the manifest records the capture and model load.
+- **Work before it can run:** the catalog has a text-only GGUF of it (`gemma-4-26b-a4b-iq4_xs`).
+  The arm needs a build that ships the vision projector (`mmproj`), and the launcher has to pass it
+  to llama-server; neither exists yet. Some community repacks leave the projector out.
+
+### Smaller Gemma 4 models, if the game leaves too little memory
+
+Gemma 4 E4B, E2B and 12B also take images, and they take up to 30 seconds of audio, so an agent
+could hear voice lines without subtitles. They are the fallback when a heavy game leaves under
+about 3 GB free, and an arm of their own for games where sound matters.
+
 ## Open points for cycle 0
 
 - Seeds for SuperTuxKart's bots, TORCS's races and JSBSim's turbulence.

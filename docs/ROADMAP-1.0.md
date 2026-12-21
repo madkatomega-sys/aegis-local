@@ -298,7 +298,8 @@ Notes on A6m and A7m:
     missions.
   - H4: latency, not judgment, limits the LLM; its scores rise steeply when the game is slowed.
 - **Arms.** Random (R), scripted per game (S), the LLM alone on state as text and on screenshots
-  (if the local tier takes images), the LLM setting goals for S, the three JEPA arms of A5m
+  (if the local tier takes images; candidate models in [the suite's notes](design/game-suite.md#models-for-the-screenshot-arms)),
+  the LLM setting goals for S, the three JEPA arms of A5m
   (J, J with the inverse-dynamics head, and J with an INTACT-style planner), the LLM setting goals
   for the best J arm, and a person playing the same seeds as a reference. J arms train only on
   recorded play within D1. An arm that loses to S on every game of a genre for two cycles is
