@@ -1,0 +1,16 @@
+diff --git a/slug.py b/slug.py
+new file mode 100644
+index 0000000..5c6d5b3
+--- /dev/null
++++ b/slug.py
+@@ -0,0 +1,10 @@
++"""Turn arbitrary text into a URL-friendly slug."""
++
++import re
++
++
++def slugify(text: str) -> str:
++    """Lowercase *text*, replace runs of non-alphanumerics with a single hyphen,
++    and strip leading/trailing hyphens."""
++    slug = re.sub(r"[^a-z0-9]+", "-", text.lower())
++    return slug.strip("-")

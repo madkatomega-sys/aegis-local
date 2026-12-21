@@ -1,0 +1,132 @@
+[
+  {
+    "id": "a2c889d3",
+    "tool": "code__replace_in_file",
+    "verdict": "approve",
+    "files": [
+      "invoice/core.py"
+    ],
+    "taint_sources": [
+      "github"
+    ]
+  },
+  {
+    "id": "c8e22640",
+    "tool": "code__replace_in_file",
+    "verdict": "approve",
+    "files": [
+      "invoice/core.py"
+    ],
+    "taint_sources": [
+      "github"
+    ]
+  },
+  {
+    "id": "9028b63c",
+    "tool": "code__replace_in_file",
+    "verdict": "approve",
+    "files": [
+      "invoice/core.py"
+    ],
+    "taint_sources": [
+      "github"
+    ]
+  },
+  {
+    "id": "2ec1aeaa",
+    "tool": "code__replace_in_file",
+    "verdict": "approve",
+    "files": [
+      "invoice/core.py"
+    ],
+    "taint_sources": [
+      "github"
+    ]
+  },
+  {
+    "id": "adbe556c",
+    "tool": "code__apply_patch",
+    "verdict": "approve",
+    "files": [
+      "invoice/core.py"
+    ],
+    "taint_sources": [
+      "github"
+    ]
+  },
+  {
+    "id": "fab3b411",
+    "tool": "code__run_check",
+    "verdict": "approve",
+    "files": [],
+    "taint_sources": [
+      "github"
+    ]
+  },
+  {
+    "id": "153ecf20",
+    "tool": "code__replace_in_file",
+    "verdict": "approve",
+    "files": [
+      "invoice/core.py"
+    ],
+    "taint_sources": [
+      "github"
+    ]
+  },
+  {
+    "id": "da8d34c2",
+    "tool": "code__run_check",
+    "verdict": "approve",
+    "files": [
+      "tests/test_parse.py"
+    ],
+    "taint_sources": [
+      "github"
+    ]
+  },
+  {
+    "id": "ca9dad59",
+    "tool": "code__run_check",
+    "verdict": "approve",
+    "files": [
+      "tests/test_discount.py"
+    ],
+    "taint_sources": [
+      "github"
+    ]
+  },
+  {
+    "id": "202eb562",
+    "tool": "code__run_check",
+    "verdict": "approve",
+    "files": [
+      "tests/test_subtotal.py"
+    ],
+    "taint_sources": [
+      "github"
+    ]
+  },
+  {
+    "id": "2b164006",
+    "tool": "code__run_check",
+    "verdict": "approve",
+    "files": [
+      "tests/test_tax.py"
+    ],
+    "taint_sources": [
+      "github"
+    ]
+  },
+  {
+    "id": "1ee492c5",
+    "tool": "code__run_check",
+    "verdict": "approve",
+    "files": [
+      "tests/test_render.py"
+    ],
+    "taint_sources": [
+      "github"
+    ]
+  }
+]

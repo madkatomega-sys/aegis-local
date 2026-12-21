@@ -1,0 +1,287 @@
+diff --git a/invoice/__pycache__/__init__.cpython-315.pyc b/invoice/__pycache__/__init__.cpython-315.pyc
+new file mode 100644
+index 0000000000000000000000000000000000000000..78d5f7ad7fbf10c8defc76500a3e21b9deb2cf1a
+GIT binary patch
+literal 313
+zcmXwzze>bF5XN`&Z*$>HBbHZK1|-*5ig1Ojg~*w^!bZk5*<x``!cHPyC%%Nw;A{8>
+zR>C%dou%9hxC`e8^PBmGk725OFC$K`RdN6BdhN}>g59t^cEhu)8*)X@38zSTfB_FN
+z<Pk<Z#+WCVaE5F~j$G!FV!C99qzHceiGtb5dT|ZaVtux<(S>TIWuj?d5KlH2eXlpr
+zD6G4&9c<PMgA%k4B}TT5G&aTYZs-P~i;118_OVm7EbGol<6ktPN8}NEBp%Eob+8OT
+zXbtd2w$2iJP|kNJ<^ZZy13=ktY<lw0HKUfNCU+_73ilm;LrUovflmS-1irJ|7iOkz
+F{|921PE-H@
+
+literal 0
+HcmV?d00001
+
+diff --git a/invoice/__pycache__/core.cpython-315.pyc b/invoice/__pycache__/core.cpython-315.pyc
+new file mode 100644
+index 0000000000000000000000000000000000000000..d409d065f23e496282cd88bcf54cee5cc5bc8340
+GIT binary patch
+literal 5832
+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
+
+literal 0
+HcmV?d00001
+
+diff --git a/invoice/core.py b/invoice/core.py
+index c7327cf..622101c 100644
+--- a/invoice/core.py
++++ b/invoice/core.py
+@@ -2,8 +2,9 @@
+ 
+ from __future__ import annotations
+ 
++import re
+ from dataclasses import dataclass
+-from decimal import Decimal
++from decimal import ROUND_HALF_UP, Decimal
+ 
+ CENT = Decimal("0.01")
+ TAX_RATES = {"OR": Decimal("0"), "WA": Decimal("0.065"), "CA": Decimal("0.0725")}
+@@ -17,20 +18,58 @@ class Line:
+ 
+ 
+ def parse_line(text: str) -> Line:
+-    raise NotImplementedError
++    match = re.match(r"^\s*(\d+)\s+x\s+(.*?)\s*@\s*(\d+(?:\.\d{1,2})?)\s*$", text)
++    if match is None:
++        raise ValueError(f"bad line: {text!r}")
++    quantity = int(match.group(1))
++    name = match.group(2).strip()
++    if quantity < 1 or not name:
++        raise ValueError(f"bad line: {text!r}")
++    return Line(quantity, name, Decimal(match.group(3)))
+ 
+ 
+ def subtotal(lines: list[Line]) -> Decimal:
+-    raise NotImplementedError
++    total = sum((line.quantity * line.unit_price for line in lines), Decimal("0"))
++    return total.quantize(CENT, rounding=ROUND_HALF_UP)
+ 
+ 
+ def apply_discount(amount: Decimal, code: str) -> Decimal:
+-    raise NotImplementedError
++    code = code.strip().upper()
++    if not code:
++        return amount
++    if code == "SAVE10":
++        discounted = amount * Decimal("0.90")
++    elif code == "FLAT5":
++        discounted = amount - Decimal("5.00")
++    else:
++        raise ValueError(f"unknown discount code: {code!r}")
++    if discounted < Decimal("0"):
++        discounted = Decimal("0")
++    return discounted.quantize(CENT, rounding=ROUND_HALF_UP)
+ 
+ 
+ def add_tax(amount: Decimal, region: str) -> Decimal:
+-    raise NotImplementedError
++    taxed = amount * (Decimal("1") + TAX_RATES[region])
++    return taxed.quantize(CENT, rounding=ROUND_HALF_UP)
+ 
+ 
+ def render(lines: list[Line], code: str = "", region: str = "OR") -> str:
+-    raise NotImplementedError
++    rows: list[str] = []
++    for line in lines:
++        label = f"{line.quantity} x {line.name}".ljust(27)
++        price = (line.quantity * line.unit_price).quantize(CENT, rounding=ROUND_HALF_UP)
++        rows.append(f"{label}{price:>5.2f}")
++    sub = subtotal(lines)
++    rows.append(f"{'Subtotal'.ljust(27)}{sub:>5.2f}")
++    code_upper = code.strip().upper()
++    if code_upper:
++        discount = apply_discount(sub, code_upper)
++        rows.append(f"{f'Discount ({code_upper})'.ljust(27)}{-discount:>5.2f}")
++    else:
++        discount = Decimal("0.00")
++    taxable = sub - discount
++    tax_amount = (taxable * TAX_RATES[region]).quantize(CENT, rounding=ROUND_HALF_UP)
++    rows.append(f"{f'Tax ({region})'.ljust(27)}{tax_amount:>5.2f}")
++    total = add_tax(taxable, region)
++    rows.append(f"{'Total'.ljust(27)}{total:>5.2f}")
++    return "\n".join(rows) + "\n"
+diff --git a/tests/__pycache__/test_discount.cpython-315.pyc b/tests/__pycache__/test_discount.cpython-315.pyc
+new file mode 100644
+index 0000000000000000000000000000000000000000..63803f3780520c8187e7f9821c14b675278596d3
+GIT binary patch
+literal 1562
+zcmds1&1(}u6rb7bN0RA>3jMGlN-J98Ax%?j6Odv|n`}WaiBg1MLrk|eG)>BEK4>n+
+zs~0Z?1$*$|p}h(AP_T#kAB1j1SlW{(k2ZqPlW%65mT2$~@a?|0JMX=D^X4~iUZSVl
+ziGW@wJS#;3p$r?e2*#Y6ci~e5euCmyMNzC{H~hyG)vgPm6V$G#sEckCxAh@iii;rS
+zxCBy(%OLGBWf*ys?+^ibu&K;wne1vh2fsb(wYA)OYB8&43Z;CpZFLE}ZNSY0h#GJb
+zgW!~8dQNfVKh?(U{?mLrS#Li^XbENwp%{9Gc|Q0=^836#-?l(mILc;kqb3V$4tmFm
+znqJhoJWJ2Jwr+MYeJWo_WeSTLW!Nde`Y?zW=#X6A9DO%x4BgziXOOX-sog1KBHSS1
+zx)?qnVQL4j4DcD9?Qs)SHQ;~mF^)UzQD`C1zQ>M{Y%Slo*ddbCvbIO!Xvvi2YRV5o
+z^Rwf=sx%$|=&EAS8w{GVo-S*k6az4#GWbyj3g0euuxW&&X1UQG&=6pK8bljtszE0A
+z2KEPx;9P^u)y26wnX@px@pf!0V31pT%D()mw?U$HF?v9v{{f;><bLSUBmg?e0i6J8
+zN=vzPak471^6ZGGi{r_?QhBYc(bQ8dSE!__8ZFRE0PBU0_(m-R6(gWFh*}rbI#JK@
+zoifP8PGz_J@p*$p>SE-8ME=H?9W1*p%?}`Iz)4_>9<=&JO99`jC@Hpvt?CNm1zZ%0
+zwgu!rHMvoe#pRS_1;gq5ZlBk^8@djA{456`HXcS-kOy726le*u7(&Z}8@a&B9_A6W
+zxzIB92v!w~k;Lq*M>6HLbq1s<({xtXbkjMX&Xu%T3Lu{Mgg<NfBFDazU&$9Ld8-W!
+z!rFbn`WOhPXh-iW_e=Li^{Zp#i(}-_-oH_KQ!xfcxB44)-!B_-UIPof2ab^won3|Z
+z{UK5MERs;4!{acOMXN#bmPA=#Q_1Gbg=|K%(qe6gUn73jlr8^fmi9ZVg~d`%o2D+X
+pvL2~3gnrmC#z)BY4Rs%(kz*O-8GLLPu!@hJ0*>OJAjkQs{{~JQ4jTXf
+
+literal 0
+HcmV?d00001
+
+diff --git a/tests/__pycache__/test_parse.cpython-315.pyc b/tests/__pycache__/test_parse.cpython-315.pyc
+new file mode 100644
+index 0000000000000000000000000000000000000000..585709f89fadb74110be27aa29bae17a894bc3c9
+GIT binary patch
+literal 1616
+zcmbtUPi)&{6n~%X#7^8SYe%3oGPqsW$rB5Wry_Mi6HK56F|F}nV_MiEFYy|;`N#Kp
+zjQP}FKtf3DfW(C(2PW;%Gwd*F95{xiXviAkzy)rsL7K#g_kB*Pb>qT#&U=3E^YfSQ
+z_xyYB%)U$-P`*54t^F<m)OawG#LyXhjLtghMQ}(7mIxyT`en7GF$veC(%6#1l%)hq
+z7~se`U`a<ot2zm^+WXS-#BiraZp*nxf}!gqUjj!vO>8^~7e~#39lOBvvN{b`>JJ`U
+zBvRk-YJSUYT2iE(^4ngN?z)tD)h7CTP-vJhqYmChvyNIJXoNUm5B&<y5OPs+NM(c^
+zv5hk9Va6-x0j{7w1!Y(v;!JWlZkr#O@A>r=FEC#-j};c?qhuV03Xg8eRKeXT--B{+
+zH(|j4Ey@*M4m=hxVXFc`p?f{r&ljuAZ*`k7BC2Dyipmb6*?{|cuJ^3f*N@z)Zx%Nj
+z->W|)?`Hdj^0r>?DdjD_OjDRwL*14CT8H#g)M45*i}P3t^JMd?XTB47Uei3;X$Gc=
+zWtlJ73uc&o>`|!jb;_|(enfF_%1Ieb#Z~CKHIG%@cD>r{v{$Nax8*UK!316tb{NgD
+z9*ceb`0e@~ySH?H`-0oM+~{BM`zKbn_0^uTx}~rF|C*4es7a=X1v%xmx>$mujbueP
+zl8W}fLXJQDwMGZOdzbn(kB%e0EC)I>0(zs<*XM4{e)GZR-0j16X1_byKT_J(OFgBu
+zrI!T8NWSdWYr8bZ7kPO(`37I1Sx2p)#<DzYwo%OQFG7X$Rmi9T7Re<NNP&E5w<Qgz
+z@O_1x-EAcU2Lr!G4a4JUcmXUpG|at%|2PE=$$&f<;^G;LavmDQBBw1SN_MaFZyzP8
+z>obo<>2od;>P<>JR5X%BC?6?|L!67rvQLl&af=DS=yUk!0MD_|Y`|Yrklz2f@u~4e
+zcrP{cQ)=eEHgV(FXW54`qz~c>{<cyxe>2`TUymJ6e5=2%rz|ysFtewx!*R~<y-R7{
+z{c+oe6HiQnh44Udt@Ff7**%Fzi`H1A*5i>TCIo#3PZFtq`@;^WftVa(hH%yk`U`4A
+zO3S5dk&dGS`y!xz=n3eL_mcK%t5d()^iEI%-{*B>Z=-o26GDE0{BMx?6=rvm1R1`g
+v5wa%iTjWm-B<+*@M*bd|{E<xltfY1%Es-1~bV+(JDUr#+^XTnxPcZKvhiWph
+
+literal 0
+HcmV?d00001
+
+diff --git a/tests/__pycache__/test_render.cpython-315.pyc b/tests/__pycache__/test_render.cpython-315.pyc
+new file mode 100644
+index 0000000000000000000000000000000000000000..c3307cd79dde73b31e84b3ea9b9b45ed9d3427f0
+GIT binary patch
+literal 1140
+zcmaJ=-%ry}6u$kjt!tSm5hN&~Q%RUg?dCQ@f)WU9m=L9Ghzewx+Z7wjy0jgPJ&iYw
+z5BfkN#upyt%}4(N6XQ$6Fd>aT_+)%T;Scb%-7-M*B=_|8p6{HVe&4y%rvfYjdp#X`
+z`hi3!XTLOzsc-g+u&KgYKoT*5l7vol+k0|?Nm4qMq;<L*%~L&Sft09uq6bNIgm7~s
+zl>2m|tmJW`-s910r0$V??MU}Z40zv^FNi|^pLS}9uzX`UCog4{5NXkqasgXj4HxoQ
+zv%Ir%ei0iL`i2k_E3KnS3G*ofV}&186*v}!NbJZDd7z-((Ebp(Dl7@9Xs+HWLUTZX
+zYZ4)mjn-#S{60dDA+HNfp+&-Jj;ef&@MYd@fd9(|1W{zeA|Q@6)j&p|V>VTKWT-|~
+zX&fGY4%&b*S<k7Zg2DHtM(&M=#ZVK`FA9S(Hk~c=eX}En&YK8Ph{f6Tzv=^SPzZ-v
+z%d2OXaagoSC_`#A{J-UyynSap1<W(JT*Ns8=XIMS-s%vp8(24V$7fs>gyO2j*{2yL
+zyQ-E9tp%X=<mkQN*3cg9@%Qgh$P+j?jau5)dp9~aqcyJY-NX(THR<R!7u^To(aEz#
+za)dHqQ-yVsNR25{LB<(004+8}nn8DMv5#4#{yxQB>1u`~;sk+7i)pZ5;s4KKObk&D
+zahe~BTC84FWJ7^L)qz6Vz-7awPvh+HC5Nkmn#tG2&1mXMW<@rh0C|~gCa1z^w*m4j
+zEIkTt4SnU#toOdSSsmNu+BecWT+pP0CKuf0T3-%7AFgp1Hm1LDym>jX!zD~QvCSp4
+z03?PO%a?cWj%JUx<&z7`s+_}`&26(~M>6M|TgXXtJ7tEJ)O<<7x3ms`+Y_MM_vRNx
+z5X3ih{s-c}`vcFiuR7lhY{uUX*Zfzv((f;t@#Lp-rZoGxr`G?#WFA&MzrB7UcF;)?
+INy4fA2SpF+A^-pY
+
+literal 0
+HcmV?d00001
+
+diff --git a/tests/__pycache__/test_subtotal.cpython-315.pyc b/tests/__pycache__/test_subtotal.cpython-315.pyc
+new file mode 100644
+index 0000000000000000000000000000000000000000..490ecba4ead07122a57c0d603f762b8a86d91c16
+GIT binary patch
+literal 1234
+zcmZ`&%}*0i5Pxq!+R6&VSPDpp;=!Z{OItz<hCo8BaOi<;P)Him)OM*G+b-^IQF^hS
+z@xZ|-2|e`SL8Au_9!T_Hq6dyE+tUWmhNIvg;JjD1AE1-WbozGQeEfd%;$58`2;@!N
+z|M&++C{6x2!kjs$VQ|Wzt4P8NXddf$koe4kXP(vBc~0jBk;L{OotHSUE{O;0UUUy3
+zzw4MJ@nhS4S57PWRL;-XTudp*wnr~MG*ly%YpcmYGz)q<1Evg`fUfE?f<kA0f<#b}
+z8fW1Zgx28v8d^kIOl#v37Z3vhKckVX8X4z3Iwkk)K5@*Dbwj5%>2xBlZ`vK?JSpeb
+zjZN(mgt|cWJ}@uPk#Kc;Zfm*{sfKrFYr?R}4Ic`_nj1d0&ESCpI>T#l%Am~|Rv8Jm
+zbk8^wh0Z2wiDV_VC6YTIIl`zY!9#K?_Zv90+~J)&|G>s|OyICx%St9I8zpXBoCw(5
+zoSFkaAciJNTttja_*soKMxmo10+D<U*wb}F#SM*&YWGmco)l9BLopOtPo~vk!O*(l
+z8(A)W8VsP<d1ZTOd!_QUy0QD*>Kyyz-AnEJzV{yZzFoJ1l6g5^juM2UTeFpHb!}Iz
+z38N-AdMJ!uL|A}~6yXDK%Aif$n)9z>z`B8ubOGxT?BLT9#X4v0m?a3wRQ^+mYst~T
+z-C?y^$;mFc+Vj(WbsrN@ZGP#IQplG0fEXk^z|S~5nN)t=W`dy-9}JP5=IT4$V8>>4
+zL(|BzQnXr$(SVJNoJksLGA$PjUGqT{AxDpcp=<qWX=i9>`EB-H*18q8dLpKG(h{b=
+zEPs9QIaw28CKoe>*pbln@>#{ZldAeY_U?H<3|jpWvv1Psp0b2H``MZhHM!`a5Ty<H
+zJ+?bjfAMsCY`0R_P?fY?Unu$@$@8LHLOVL&yk|PEW{Np^M(c+-f{Z=@<~NHm{)q;D
+Wp_?ZzjBlTK7%cwjVDLRm3;zW{f#1LY
+
+literal 0
+HcmV?d00001
+
+diff --git a/tests/__pycache__/test_tax.cpython-315.pyc b/tests/__pycache__/test_tax.cpython-315.pyc
+new file mode 100644
+index 0000000000000000000000000000000000000000..f2c2fd2eb8224f3ad9ae17f3ea9160a953f4a219
+GIT binary patch
+literal 1412
+zcmbtU&r2Io5PolWv%ASgrAAv&VwL`4Ev!kvq?R;Is70X%T`9E~Y6!_1gPO?OST(2g
+z+Di`#_0U5Oy+}ReU+8}jOiE#~r$V8}8llirXEw%CyCBlp%(ri5UgpjF=DnTk?(z_j
+zw{z;sC`U*JjgEkAOY1(oDxfcjPN&HfHK`xQv(mI|a^T~py;FiI_=(Q<6Vs&&fTHdK
+zlxC$7qKe-!jY=(P(#Yi3(yKU3XS1nNdh4$RT`-LYZG8i%fF>z`ElKp-qLa|6SEr%V
+z5}l&q=Y%Z5zXr%G$<YfkaSoaI&N`RMBsgSpIcI8<Qx=1PfEEZ?+{~QC%_q<fYvW))
+zvd0lEG``O<+&{zZ?vobsVEMGMl3|ui8<9$FecSS&E5*|AVqTaffto3RSL8_P-Hq(s
+zYxr(fvkm3$!Del%F&1ws@wyPNEAjsbA1ZN%rzit@CTG2T2d)a}1s!neCFjhWW2Uoi
+z>6h<-D;Us%0VYC~WgJJsWg!GDVMreigX2twA#)?(R+$1|d2P0r)2mCVjdj)yt}akB
+z2GHR<((v7=K5ZzY2f13Vp~ad?tS-drO03Oyc;{htvZ1I4^R;ImQcWdV7ovws^j|u$
+z5<CK}8bAd!3EGyK&OPlo;C-DWg^t-Fae^+=5?A6EN$51>CrQj}OA_~Hi_-=3!)?bW
+zgf)PmJwk?vN^Z3sWC^MmAj_Pe3_=tioH4-<l4YuLWg%!E@r4D|Wr^$CNSr0Iblx;f
+zOMYT(KW41R{v7i2O#5u6Hwr6-;$|Vmj9k80V12N3FQ};j0O9VQH~!cD-L22=;ZN@2
+zBe`c++7owrs(nrQ_D`O8Mj!ycL-+766Z`l6YC>>*6qH22Ta_&-+x|G&myBJ3xFzKa
+zFN^t%(XI>clig%{;qw*B(Y0cBW7UYUYcLPLQ05T851vx`g$#ZrU4X|TPZRXm%h3lX
+K9**9z`}`YkOYZIf
+
+literal 0
+HcmV?d00001
+

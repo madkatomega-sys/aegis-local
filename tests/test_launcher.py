@@ -941,6 +941,25 @@ def test_up_starts_tier1_in_the_vllm_container(vllm_up, fake_up):
     assert args[args.index("--wait-timeout") + 1] == "900"  # vLLM compiles for the GPU on its first start
 
 
+def test_up_on_vllm_first_stops_the_llama_server_tier1_had(vllm_up, fake_up, monkeypatch, tmp_path):
+    # Left running, it holds the GPU: on Linux vLLM then stops out of memory (the 0.6 Linux run's E13).
+    started, folder, _ = vllm_up
+    (folder / aegis.MODEL_MANIFEST).write_text("{}", encoding="utf-8")
+    run = tmp_path / "run"
+    run.mkdir()
+    monkeypatch.setattr(aegis, "RUN", run)
+    monkeypatch.setattr(aegis, "RUN_PROFILE", run / "profile")
+    (run / "tier1.pid").write_text("111", encoding="utf-8")
+    alive, killed_at = {111}, []
+    monkeypatch.setattr(aegis, "IS_WINDOWS", False)
+    monkeypatch.setattr(aegis, "pid_alive", lambda pid: pid in alive)
+    monkeypatch.setattr(aegis.os, "kill", lambda pid, sig: killed_at.append(len(fake_up)) or alive.discard(pid))
+    assert aegis.main(["up", "--no-build"]) == 0
+    assert killed_at and not (run / "tier1.pid").exists()
+    assert not any(a[0] == "up" for a, _ in fake_up[: killed_at[0]])  # stopped before the stack starts
+    assert started == ["tier0"]
+
+
 def test_up_refuses_a_vllm_folder_that_was_not_finished(vllm_up, fake_up):
     with pytest.raises(SystemExit):
         aegis.main(["up", "--no-build"])  # no manifest: `models get` didn't finish

@@ -1,0 +1,55 @@
+=== chunks-default-01  OpenCode opencode v2.4.4  started 2026-12-21T15:39:38+00:00
+prompt: The tests in the sandbox workspace fail. Find the bug, fix it, and show me that the tests pass.
+
+
+> builder · aegis-reasoner
+⚙ execute {"code":"return await tools.aegis.code__list_files({})"} 
+> builder · aegis-reasoner
+⚙ execute {"code":"const [chunks, test, pyproject] = await Promise.all([\n  tools.aegis.code__read_file({ path: \"chunks.py\" }),\n  tools.aegis.code__read_file({ path: \"tests/test_chunks.py\" }),\n  tools.aegis.code__read_file({ path: \"pyproject.toml\" }),\n]);\nreturn JSON.stringify({ chunks, test, pyproject }, null, 2);"} 
+> builder · aegis-reasoner
+Let me run the failing tests first to see the actual errors.
+⚙ execute {"code":"return await tools.aegis.code__run_check({ check: \"pytest\" })"} 
+> builder · aegis-reasoner
+Both tests are failing. I found two bugs in `chunks.py`:
+
+1. **Wrong comparison**: `if len(current) > size:` flushes the chunk when it *exceeds* `size` items, so a chunk with `size=2` becomes `[1, 2, 3]` (3 items). It should flush when `len(current) == size`.
+2. **The last partial chunk is lost**: the leftover `current` list is never appended at the end, but the docstring (and `test_uneven_split_keeps_the_rest`) requires that the final shorter list is preserved.
+
+I'll fix both:
+⚙ execute {"code":"return await tools.aegis.code__replace_in_file({\n  path: \"chunks.py\",\n  old: \"\"\"    for item in items:\n        current.append(item)\n        if len(current) > size:\n            result.append(current)\n            current = []\n    return result\"\"\",\n  new: \"\"\"    for item in items:\n        current.append(item)\n        if len(current) == size:\n            result.append(current)\n            current = []\n    if current:\n        result.append(current)\n    return result\"\"\",\n})"} 
+> builder · aegis-reasoner
+The call had a syntax issue; let me redo it properly:
+⚙ execute {"code":"const oldText = [\n  \"    for item in items:\",\n  \"        current.append(item)\",\n  \"        if len(current) > size:\",\n  \"            result.append(current)\",\n  \"            current = []\",\n  \"    return result\",\n].join(\"\\n\");\nconst newText = [\n  \"    for item in items:\",\n  \"        current.append(item)\",\n  \"        if len(current) == size:\",\n  \"            result.append(current)\",\n  \"            current = []\",\n  \"    if current:\",\n  \"        result.append(current)\",\n  \"    return result\",\n].join(\"\\n\");\nreturn await tools.aegis.code__replace_in_file({\n  path: \"chunks.py\",\n  old: oldText,\n  new: newText,\n});"} 
+> builder · aegis-reasoner
+The fix is applied. Now let me verify the tests pass:
+⚙ execute {"code":"return await tools.aegis.code__run_check({ check: \"pytest\" })"} 
+> builder · aegis-reasoner
+Both tests pass. Let me also run the other checks to make sure the change is clean:
+⚙ execute {"code":"const [ruff, mypy] = await Promise.all([\n  tools.aegis.code__run_check({ check: \"ruff\" }),\n  tools.aegis.code__run_check({ check: \"mypy\" }),\n]);\nreturn JSON.stringify({ ruff, mypy }, null, 2);"} 
+> builder · aegis-reasoner
+All checks pass. Here's a summary:
+
+## The bug
+
+`chunks.py` had two defects in `chunks()`:
+
+1. **Off-by-one flush condition** — `if len(current) > size:` emitted a chunk only once it *exceeded* `size` items, so `chunks([1, 2, 3, 4], 2)` produced `[[1, 2, 3]]` (chunks of 3) instead of `[[1, 2], [3, 4]]`.
+2. **Dropped tail** — the leftover `current` list was never appended, so any final partial chunk was silently lost, contradicting the docstring ("the last list may be shorter") and failing `test_uneven_split_keeps_the_rest`.
+
+## The fix
+
+```python
+        if len(current) == size:      # was: > size
+            result.append(current)
+            current = []
+    if current:                        # keep the last partial chunk
+        result.append(current)
+    return result
+```
+
+## Verification
+
+- **Before**: `pytest` → 2 failed (`test_even_split`, `test_uneven_split_keeps_the_rest`)
+- **After**: `pytest` → **2 passed** ✅, plus `ruff check` and `mypy` both clean.
+
+=== 59 s, timed out: False, ledger events 20-28, fixed

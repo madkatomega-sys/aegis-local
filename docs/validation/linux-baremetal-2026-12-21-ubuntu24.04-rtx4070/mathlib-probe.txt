@@ -1,0 +1,16 @@
+# Mathlib in the Lean worker's image, at its 8 GB limit, from a cold start (workerprobe)
+
+## On the USB hard disk (Docker's volume), stopped by hand after 11 minutes
+lean8g: at 14:50, 11 minutes in: 3.58 GiB of 8 GiB, CPU 0.40%; no result yet (docker stats)
+
+## On the NVMe (the same files, a bind volume under the same name)
+lean8g-nvme limit=8g exit=0 wall=74s peak_MiB=2596 memory.events:max 0
+{"run": 1, "proved": true, "seconds": 68.51, "errors": []}
+{"run": 2, "proved": true, "seconds": 2.29, "errors": []}
+
+## The move: the volume copied with cp -a, then compared
+COPY-OK
+copy took 478s
+src files=147496 links=1 dirs=4201 bytes=7291110721
+dst files=147496 links=1 dirs=4201 bytes=7291110721
+LISTS MATCH (path size owner mode)
