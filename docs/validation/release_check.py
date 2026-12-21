@@ -18,7 +18,7 @@ Each step writes a transcript to `--out` (by default `.aegis/release-check/<vers
 | E8 | The browser interface behind the origin proxy (`web_check.py`) |
 | E10 | Live: the web reader's isolation, control text through the router, and two long essay chats |
 | E11 | The writing auditor's search by meaning and citation check, offline in its image, against 0.5's numbers |
-| E14 | The review evals: each default rule meets its floor; the task check finds what was seeded |
+| E14 | The review evals: each default rule meets its floor over three runs; the task check finds what was seeded |
 | E15 | A five-task goal finished through the guard, with a prompt injection in one task's issue (`goal_check.py`) |
 | E12 | The Lean worker's proofs, offline in its image under its memory limit; Mathlib if it was fetched |
 | E13 | Tier 1 on vLLM: the stack on `--vllm-profile`, then `vllm_check.py`; then back to `--profile` |
@@ -613,15 +613,22 @@ def json_summary(text: str) -> dict:
     raise ValueError("the eval printed no JSON summary")
 
 
+# A rule makes 2 to 11 findings in one pass over the cases, so one wrong finding can move it across the floor
+# (the Linux validation, 2026-12-21). Its precision is judged over this many passes together.
+REVIEW_RUNS = 3
+
+
 def e14_review(check: Check) -> None:
     """The reviewer (R2) through the router, on the review eval's cases (R3): each rule that is on by
-    default must meet the precision floor in config/review.toml, or be turned off there. Then the task
+    default must meet the precision floor in config/review.toml over REVIEW_RUNS passes, counted together,
+    or be turned off there. Then the task
     check (R4) on its cases: it must find a seeded unmet criterion and a seeded unrelated change."""
     import aegis_reviewer
 
     t = check.transcript("E14-review", "E14: the review eval, each default rule against its precision floor")
     out = check.out / "E14-review"
-    code, text = t.run([PY, "evals/review.py", "run", "--runs", "1", "--out", str(out), "--json"], timeout=3600)
+    code, text = t.run([PY, "evals/review.py", "run", "--runs", str(REVIEW_RUNS), "--out", str(out), "--json"],
+                       timeout=3600)  # fmt: skip
     if code != 0:
         check.expect("E14", code, "the review eval")
         return
@@ -632,7 +639,10 @@ def e14_review(check: Check) -> None:
     for name, rule in aegis_reviewer.load_rules().items():
         precision = summary["rules"].get(name, {}).get("precision")
         if rule.on and precision is not None and precision < floor:
-            check.fail("E14", f"{name} is on by default at {precision:.0%} precision, below {floor:.0%}")
+            check.fail(
+                "E14",
+                f"{name} is on by default at {precision:.0%} precision over {REVIEW_RUNS} runs, below {floor:.0%}",
+            )
 
     import aegis_intent
 

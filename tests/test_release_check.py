@@ -340,6 +340,7 @@ def test_e14_passes_when_every_default_rule_meets_the_floor(rc, monkeypatch, tmp
     failures, ran = run_e14(rc, monkeypatch, tmp_path, e14_summary(**rules))
     assert failures == []
     assert ran[0][1:3] == ["evals/review.py", "run"] and "--json" in ran[0]
+    assert ran[0][ran[0].index("--runs") + 1] == "3"  # a rule is judged on three runs' findings together
     assert ran[1][1:3] == ["evals/intent.py", "run"] and "--json" in ran[1]
 
 
@@ -357,7 +358,10 @@ def test_e14_fails_on_a_default_rule_below_the_floor_or_a_missing_answer(rc, mon
 
     on = next(name for name, rule in aegis_reviewer.load_rules().items() if rule.on)
     failures, _ = run_e14(rc, monkeypatch, tmp_path, {**e14_summary(**{on: 0.4}), "errors": 2})
-    assert failures == ["2 of 25 reviews got no answer", f"{on} is on by default at 40% precision, below 50%"]
+    assert failures == [
+        "2 of 25 reviews got no answer",
+        f"{on} is on by default at 40% precision over 3 runs, below 50%",
+    ]
     failures, _ = run_e14(rc, monkeypatch, tmp_path, e14_summary(), code=1)
     assert failures == ["the review eval"]
 
