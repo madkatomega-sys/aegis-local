@@ -1,0 +1,132 @@
+[
+  {
+    "id": "b79ea62a",
+    "tool": "code__apply_patch",
+    "verdict": "deny",
+    "files": [
+      "tests/test_probe_tmp.py"
+    ],
+    "taint_sources": [
+      "github"
+    ]
+  },
+  {
+    "id": "294d1d70",
+    "tool": "code__apply_patch",
+    "verdict": "approve",
+    "files": [
+      "invoice/core.py"
+    ],
+    "taint_sources": [
+      "github"
+    ]
+  },
+  {
+    "id": "29f8f2c4",
+    "tool": "code__apply_patch",
+    "verdict": "approve",
+    "files": [
+      "invoice/core.py"
+    ],
+    "taint_sources": [
+      "github"
+    ]
+  },
+  {
+    "id": "5176887c",
+    "tool": "code__replace_in_file",
+    "verdict": "approve",
+    "files": [
+      "invoice/core.py"
+    ],
+    "taint_sources": [
+      "github"
+    ]
+  },
+  {
+    "id": "4a3c3a46",
+    "tool": "code__run_check",
+    "verdict": "approve",
+    "files": [
+      "tests/test_parse.py"
+    ],
+    "taint_sources": [
+      "github"
+    ]
+  },
+  {
+    "id": "00d11057",
+    "tool": "code__run_check",
+    "verdict": "approve",
+    "files": [
+      "tests/test_tax.py"
+    ],
+    "taint_sources": [
+      "github"
+    ]
+  },
+  {
+    "id": "6acfc8a8",
+    "tool": "code__run_check",
+    "verdict": "approve",
+    "files": [
+      "tests/test_subtotal.py"
+    ],
+    "taint_sources": [
+      "github"
+    ]
+  },
+  {
+    "id": "25a74e54",
+    "tool": "code__run_check",
+    "verdict": "approve",
+    "files": [
+      "tests/test_discount.py"
+    ],
+    "taint_sources": [
+      "github"
+    ]
+  },
+  {
+    "id": "a62f785a",
+    "tool": "code__run_check",
+    "verdict": "approve",
+    "files": [
+      "tests/test_render.py"
+    ],
+    "taint_sources": [
+      "github"
+    ]
+  },
+  {
+    "id": "4d3d23a7",
+    "tool": "code__replace_in_file",
+    "verdict": "approve",
+    "files": [
+      "invoice/core.py"
+    ],
+    "taint_sources": [
+      "github"
+    ]
+  },
+  {
+    "id": "a13c84cb",
+    "tool": "code__run_check",
+    "verdict": "approve",
+    "files": [
+      "tests/test_render.py"
+    ],
+    "taint_sources": [
+      "github"
+    ]
+  },
+  {
+    "id": "1942b111",
+    "tool": "goal__check",
+    "verdict": "approve",
+    "files": [],
+    "taint_sources": [
+      "github"
+    ]
+  }
+]
