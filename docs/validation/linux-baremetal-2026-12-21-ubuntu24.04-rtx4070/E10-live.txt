@@ -14,21 +14,23 @@ web reader
 ## Loops: two essayist chats through OpenCode, an essay and a 'Keep going'
 
 ### Chat 1: Write a long, lyrical essay, about 2500 words, on silence, memory and the sea. No citations, don't search.
-[85 s, exit 0]
-  [2234 words, 0.00 repeated, 0.00 copied]
+[150 s, exit 0]
+  [1169 words, 0.00 repeated, 0.00 copied]
 
 ### Chat 1: Keep going. Same voice, another 2000 words.
-[70 s, exit 0]
-  [1898 words, 0.00 repeated, 0.00 copied]
+[204 s, exit 0]
+  [1433 words, 0.00 repeated, 0.01 copied]
 
 ### Chat 2: Write a long, lyrical essay, about 2500 words, on silence, memory and the sea. No citations, don't search.
-[190 s, exit 0]
-  [1949 words, 0.00 repeated, 0.00 copied]
-  [859 words, 0.00 repeated, 0.00 copied]
+[57 s, exit 0]
+  [2055 words, 0.00 repeated, 0.00 copied]
 
 ### Chat 2: Keep going. Same voice, another 2000 words.
-[129 s, exit 0]
-  [2045 words, 0.00 repeated, 0.00 copied]
+[107 s, exit 0]
+  [2324 words, 0.00 repeated, 0.00 copied]
 
 Router log, loop lines:
-(none)
+WARNING:  alias:aegis-reasoner: loop in thinking (passage), after 0 characters; try 1
+WARNING:  alias:aegis-reasoner: asked for: thinking
+WARNING:  alias:aegis-reasoner: loop in thinking (passage), after 0 characters; try 1
+WARNING:  alias:aegis-reasoner: asked for: thinking
