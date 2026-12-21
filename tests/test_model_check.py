@@ -108,3 +108,32 @@ def test_files_behind_hard_links_survive_the_cleanup(model_check, monkeypatch, t
     assert code == 2
     assert not (tmp_path / "m").exists()  # the folder this run made is gone
     assert (have / "small.gguf").read_bytes() == b"0123456789"  # the linked-to file is not
+
+
+def test_a_split_gguf_is_linked_part_by_part_where_models_get_puts_it(model_check, monkeypatch, tmp_path):
+    # The 0.6 default profile's tier 1 comes in parts; E9 stopped with KeyError: 'path' on it.
+    module, calls = model_check
+    split = {
+        "repo": "org/r", "revision": "abc", "name": "q", "license": "x",
+        "parts": [
+            {"path": "Q/Model-Q-00001-of-00002.gguf", "size": 4, "sha256": "2" * 64},
+            {"path": "Q/Model-Q-00002-of-00002.gguf", "size": 6, "sha256": "3" * 64},
+        ],
+    }  # fmt: skip
+    catalog = {**module.aegis.load_catalog(), "split": split}
+    monkeypatch.setattr(module.aegis, "load_catalog", lambda: catalog)
+    profile = {"profile": {"name": "p"}, "tiers": {"tier0": {"download": "small"}, "tier1": {"download": "split"}}}
+    monkeypatch.setattr(module.aegis, "load_profile", lambda name: profile)
+    have = tmp_path / "have"
+    (have / "Model-Q").mkdir(parents=True)
+    (have / "small.gguf").write_bytes(b"0123456789")
+    (have / "Model-Q" / "Model-Q-00001-of-00002.gguf").write_bytes(b"0123")
+    (have / "Model-Q" / "Model-Q-00002-of-00002.gguf").write_bytes(b"012345")
+    out = tmp_path / "out.txt"
+    run_main(module, monkeypatch, "--profile", "p", "--max-gb", "0", "--dir", str(tmp_path / "m"),
+             "--link-from", str(have), "--out", str(out))  # fmt: skip
+    text = out.read_text(encoding="utf-8")
+    assert "[ ok ] hard link to the existing Model-Q/Model-Q-00001-of-00002.gguf" in text
+    assert "[ ok ] hard link to the existing Model-Q/Model-Q-00002-of-00002.gguf" in text
+    assert "files to download: 0.00 GB" in text and "[ ok ] that is within --max-gb 0" in text
+    assert helper_calls(calls)  # past setup, to the helper itself

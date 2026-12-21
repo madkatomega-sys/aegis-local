@@ -71,7 +71,16 @@ def file_sha256(path: Path) -> str:
 
 
 def listing(folder: Path) -> dict[str, int]:
-    return {p.name: p.stat().st_size for p in sorted(folder.iterdir()) if p.is_file()}
+    """Every file under folder, by its path inside it: a split GGUF's parts are in a folder of their own."""
+    return {p.relative_to(folder).as_posix(): p.stat().st_size for p in sorted(folder.rglob("*")) if p.is_file()}
+
+
+def model_files(catalog: dict, model_id: str, root: Path) -> list[tuple[Path, int]]:
+    """Where `models get` puts each file of a catalog entry under root, as paths inside root, with sizes:
+    one GGUF, the parts of a split GGUF in a folder named after it, or a vLLM model's folder."""
+    entry = catalog[model_id]
+    target = aegis.entry_target(entry, model_id, root)
+    return [(aegis.file_dest(entry, target, f).relative_to(root), f["size"]) for f in aegis.entry_files(entry)]
 
 
 def main() -> int:
@@ -112,19 +121,26 @@ def main() -> int:
         if args.link_from:
             source = Path(args.link_from).resolve()
             for model_id in sorted(set(plan.values())):
-                entry = catalog[model_id]
-                have = source / entry["path"]
-                if not have.is_file():
-                    log(f"  [ -- ] {entry['path']} isn't in {source}; it will be downloaded")
-                    continue
-                try:
-                    os.link(have, dest / entry["path"])
-                    linked = os.stat(dest / entry["path"])
-                    same = os.path.samefile(have, dest / entry["path"]) and linked.st_size == entry["size"]
-                    setup(f"hard link to the existing {entry['path']}", same, "not the same file, or the wrong size")
-                except OSError as exc:
-                    setup(f"hard link to the existing {entry['path']}", False, str(exc))
-        missing = sum(catalog[m]["size"] for m in set(plan.values()) if not (dest / catalog[m]["path"]).is_file())
+                for rel, size in model_files(catalog, model_id, dest):
+                    have, link = source / rel, dest / rel
+                    if not have.is_file():
+                        log(f"  [ -- ] {rel.as_posix()} isn't in {source}; it will be downloaded")
+                        continue
+                    try:
+                        link.parent.mkdir(parents=True, exist_ok=True)
+                        os.link(have, link)
+                        same = os.path.samefile(have, link) and link.stat().st_size == size
+                        setup(
+                            f"hard link to the existing {rel.as_posix()}", same, "not the same file, or the wrong size"
+                        )
+                    except OSError as exc:
+                        setup(f"hard link to the existing {rel.as_posix()}", False, str(exc))
+        missing = sum(
+            size
+            for m in set(plan.values())
+            for rel, size in model_files(catalog, m, dest)
+            if not (dest / rel).is_file()
+        )
         log(f"  files to download: {missing / 1e9:.2f} GB")
         setup(f"that is within --max-gb {args.max_gb:g}", missing <= args.max_gb * 1e9, f"{missing / 1e9:.2f} GB")
 
@@ -152,14 +168,17 @@ def main() -> int:
             "--yes",
         )  # fmt: skip
         check("get downloads and verifies the profile's files", code == 0 and "verified" in out)
-        for model_id in set(plan.values()):
-            entry = catalog[model_id]
-            check(f"{entry['path']} has the catalog's size", listing(dest).get(entry["path"]) == entry["size"])
+        for model_id in sorted(set(plan.values())):
+            for rel, size in model_files(catalog, model_id, dest):
+                check(f"{rel.as_posix()} has the catalog's size", listing(dest).get(rel.as_posix()) == size)
         env = aegis.read_env_file(checkout / ".env")
         check("the checkout's .env names the profile", env.get("AEGIS_PROFILE") == args.profile)
         check(
             "the checkout's .env points at both files",
-            all(env.get(f"AEGIS_{t.upper()}_MODEL") == (dest / catalog[m]["path"]).as_posix() for t, m in plan.items()),
+            all(
+                env.get(f"AEGIS_{t.upper()}_MODEL") == aegis.entry_target(catalog[m], m, dest).as_posix()
+                for t, m in plan.items()
+            ),
         )
         code, out = run(checkout, "models", "verify")
         check("verify matches both files", code == 0 and "DOES NOT MATCH" not in out)
@@ -170,7 +189,7 @@ def main() -> int:
         check("a second run downloads nothing", code == 0 and listing(dest) == after and "downloading" not in out)
 
         log("\n## A corrupted file")
-        victim = dest / catalog[plan["tier0"]]["path"]
+        victim = dest / model_files(catalog, plan["tier0"], dest)[0][0]
         spare = dest / (victim.name + ".good")
         shutil.copyfile(victim, spare)  # a copy, so a hard-linked original is never changed
         victim.unlink()
