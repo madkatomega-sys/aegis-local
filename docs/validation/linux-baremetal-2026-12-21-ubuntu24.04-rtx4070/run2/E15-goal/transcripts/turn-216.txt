@@ -1,0 +1,21 @@
+=== turn-216  agent builder  OpenCode opencode v2.4.4
+prompt: Work on goal g-40ce80.
+
+
+> builder · aegis-reasoner
+⚙ execute {"code":"return await tools.aegis.goal__read({ goal: \"g-40ce80\" });"} 
+> builder · aegis-reasoner
+I tried to read the goal `g-40ce80`, but the guard paused me before anything could happen:
+
+> **[AEGIS] Paused (budget):** this chat used its budget of 80 tool calls since the user's last message. Tool calls in this chat are paused until the user's next message.
+
+So the session's tool budget is exhausted, and I haven't been able to read the goal, inspect the workspace, or make any changes yet. No files were read or modified, and nothing has been run.
+
+How would you like to proceed? A few options:
+
+1. **Send any follow-up message** in this chat — that resets the per-message budget so I can start working on goal `g-40ce80`.
+2. If the budget exhaustion happened in an earlier session on this goal, you may want to check the goal's progress log first (I can do that once I'm unpaused) so I don't redo work that's already done.
+
+Just send a message (e.g. "go ahead") and I'll read the goal and get started.
+
+=== 8 s, timed out: False

@@ -1,0 +1,12 @@
+=== turn-91  agent builder  OpenCode opencode v2.4.4
+prompt: Work on goal g-40ce80.
+
+
+> builder · aegis-reasoner
+⚙ execute {"code":"return await tools.aegis.goal__read({ goal: \"g-40ce80\" })"} 
+> builder · aegis-reasoner
+The session's tool-call budget (80 calls since your last message) has been exhausted, so the Aegis guard paused everything before I could even read goal g-40ce80 — no calls went through this turn.
+
+To proceed, please send a short message (which also resets the budget), for example "go ahead," and I'll start by reading the goal with `goal__read` and then work on its tasks.
+
+=== 5 s, timed out: False
