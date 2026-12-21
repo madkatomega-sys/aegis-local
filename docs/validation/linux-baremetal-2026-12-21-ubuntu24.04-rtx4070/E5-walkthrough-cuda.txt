@@ -1,4 +1,4 @@
-# Walkthrough (cuda) on profile nvidia-12gb, commit bc05264
+# Walkthrough (cuda) on profile nvidia-12gb, commit e7deaad
 llama-server: <home>/fast/opt/llama.cpp-b13333/bin/llama-b13333/llama-server
 tier0 model: <repo>/models/Qwen3-4B-Q4_K_M.gguf
 tier1 model: <repo>/models/Qwen4-35B-A3B-UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf
@@ -17,36 +17,34 @@ Aegis-Local doctor (Linux 7.0.0-44-generic, Python 3.12.3)
   [ ok ] tier1 model (llama-server): <repo>/models/Qwen4-35B-A3B-UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf
   [ ok ] guard tokens generated
 ready
-[exit 0, 2.2s]
+[exit 0, 0.5s]
 
 ## Start the tiers and the stack
 $ <repo>/.venv/bin/python aegis.py up --profile nvidia-12gb --no-build
-tier0: starting llama-server (pid 36510) on 172.17.0.1:8080; log in .aegis/logs/tier0.log
-tier1: starting llama-server (pid 36511) on 172.17.0.1:8081; log in .aegis/logs/tier1.log
+tier0: starting llama-server (pid 314589) on 172.17.0.1:8080; log in .aegis/logs/tier0.log
+tier1: starting llama-server (pid 314590) on 172.17.0.1:8081; log in .aegis/logs/tier1.log
 tier0: healthy
 tier1: healthy
 router: http://127.0.0.1:4000/v1    guard: http://127.0.0.1:4100/mcp
 next: python aegis.py opencode   (or run `python aegis.py env` and start opencode yourself)
- Network aegis-release_control  Creating
- Network aegis-release_control  Created
- Network aegis-release_sandbox-code  Creating
- Network aegis-release_sandbox-code  Created
- Network aegis-release_web-gateway  Creating
- Network aegis-release_web-gateway  Created
- Network aegis-release_web-out  Creating
- Network aegis-release_web-out  Created
+ Network aegis-release_sandbox-math  Creating
+ Network aegis-release_sandbox-math  Created
  Network aegis-release_tier-vllm  Creating
  Network aegis-release_tier-vllm  Created
  Network aegis-release_sandbox-lean  Creating
  Network aegis-release_sandbox-lean  Created
- Network aegis-release_sandbox-math  Creating
- Network aegis-release_sandbox-math  Created
+ Network aegis-release_sandbox-code  Creating
+ Network aegis-release_sandbox-code  Created
+ Network aegis-release_web-out  Creating
+ Network aegis-release_web-out  Created
  Network aegis-release_sandbox-writing  Creating
  Network aegis-release_sandbox-writing  Created
+ Network aegis-release_control  Creating
+ Network aegis-release_control  Created
  Network aegis-release_sandbox-web  Creating
  Network aegis-release_sandbox-web  Created
- Volume aegis-release_aegis-workspace  Creating
- Volume aegis-release_aegis-workspace  Created
+ Network aegis-release_web-gateway  Creating
+ Network aegis-release_web-gateway  Created
  Volume aegis-release_aegis-venv  Creating
  Volume aegis-release_aegis-venv  Created
  Volume aegis-release_guard-data  Creating
@@ -57,35 +55,37 @@ next: python aegis.py opencode   (or run `python aegis.py env` and start opencod
  Volume aegis-release_lean-mathlib  Created
  Volume aegis-release_writing-index  Creating
  Volume aegis-release_writing-index  Created
- Container aegis-release-writing-auditor-1  Creating
+ Volume aegis-release_aegis-workspace  Creating
+ Volume aegis-release_aegis-workspace  Created
  Container aegis-release-lean-worker-1  Creating
- Container aegis-release-model-router-1  Creating
- Container aegis-release-math-physics-mcp-1  Creating
- Container aegis-release-web-egress-1  Creating
  Container aegis-release-code-worker-1  Creating
+ Container aegis-release-math-physics-mcp-1  Creating
  Container aegis-release-qdrant-1  Creating
+ Container aegis-release-model-router-1  Creating
+ Container aegis-release-writing-auditor-1  Creating
+ Container aegis-release-web-egress-1  Creating
+ Container aegis-release-qdrant-1  Created
+ Container aegis-release-model-router-1  Created
  Container aegis-release-math-physics-mcp-1  Created
  Container aegis-release-code-worker-1  Created
- Container aegis-release-web-egress-1  Created
- Container aegis-release-web-reader-1  Creating
- Container aegis-release-model-router-1  Created
+ Container aegis-release-lean-worker-1  Created
  Container aegis-release-writing-auditor-1  Created
  Container aegis-release-mcp-guard-proxy-1  Creating
- Container aegis-release-lean-worker-1  Created
- Container aegis-release-qdrant-1  Created
- Container aegis-release-web-reader-1  Created
+ Container aegis-release-web-egress-1  Created
+ Container aegis-release-web-reader-1  Creating
  Container aegis-release-mcp-guard-proxy-1  Created
+ Container aegis-release-web-reader-1  Created
+ Container aegis-release-web-egress-1  Starting
+ Container aegis-release-math-physics-mcp-1  Starting
+ Container aegis-release-writing-auditor-1  Starting
  Container aegis-release-model-router-1  Starting
  Container aegis-release-qdrant-1  Starting
  Container aegis-release-lean-worker-1  Starting
- Container aegis-release-writing-auditor-1  Starting
  Container aegis-release-code-worker-1  Starting
- Container aegis-release-math-physics-mcp-1  Starting
- Container aegis-release-web-egress-1  Starting
- Container aegis-release-qdrant-1  Started
- Container aegis-release-math-physics-mcp-1  Started
  Container aegis-release-writing-auditor-1  Started
+ Container aegis-release-qdrant-1  Started
  Container aegis-release-lean-worker-1  Started
+ Container aegis-release-math-physics-mcp-1  Started
  Container aegis-release-code-worker-1  Started
  Container aegis-release-web-egress-1  Started
  Container aegis-release-web-reader-1  Starting
@@ -93,30 +93,30 @@ next: python aegis.py opencode   (or run `python aegis.py env` and start opencod
  Container aegis-release-mcp-guard-proxy-1  Starting
  Container aegis-release-web-reader-1  Started
  Container aegis-release-mcp-guard-proxy-1  Started
- Container aegis-release-model-router-1  Waiting
- Container aegis-release-mcp-guard-proxy-1  Waiting
- Container aegis-release-qdrant-1  Waiting
  Container aegis-release-writing-auditor-1  Waiting
- Container aegis-release-math-physics-mcp-1  Waiting
- Container aegis-release-lean-worker-1  Waiting
  Container aegis-release-web-reader-1  Waiting
  Container aegis-release-code-worker-1  Waiting
+ Container aegis-release-lean-worker-1  Waiting
+ Container aegis-release-model-router-1  Waiting
  Container aegis-release-web-egress-1  Waiting
+ Container aegis-release-mcp-guard-proxy-1  Waiting
+ Container aegis-release-math-physics-mcp-1  Waiting
+ Container aegis-release-qdrant-1  Waiting
  Container aegis-release-qdrant-1  Healthy
- Container aegis-release-web-egress-1  Healthy
- Container aegis-release-mcp-guard-proxy-1  Healthy
  Container aegis-release-lean-worker-1  Healthy
  Container aegis-release-code-worker-1  Healthy
+ Container aegis-release-math-physics-mcp-1  Healthy
+ Container aegis-release-web-egress-1  Healthy
  Container aegis-release-model-router-1  Healthy
  Container aegis-release-web-reader-1  Healthy
+ Container aegis-release-mcp-guard-proxy-1  Healthy
  Container aegis-release-writing-auditor-1  Healthy
- Container aegis-release-math-physics-mcp-1  Healthy
-[exit 0, 96.1s]
+[exit 0, 93.9s]
 
 ## Status
 $ <repo>/.venv/bin/python aegis.py status
-tier0: pid 36510 running
-tier1: pid 36511 running
+tier0: pid 314589 running
+tier1: pid 314590 running
 router: {
   "version": "0.5.0",
   "tiers": {
@@ -156,15 +156,15 @@ guard: {
   "sessions": {},
   "pending_approvals": 0
 }
-[exit 0, 1.0s]
+[exit 0, 2.0s]
 
 ## Add the untrusted GitHub fixture (smoke overlay)
 $ docker compose -f docker-compose.yml -f tests/smoke/compose.fixtures.yml up -d --no-build --wait
  Network aegis-release_sandbox-fixture  Creating
  Network aegis-release_sandbox-fixture  Created
  Container aegis-release-math-physics-mcp-1  Recreate
- Container aegis-release-model-router-1  Recreate
  Container aegis-release-code-worker-1  Running
+ Container aegis-release-model-router-1  Recreate
  Container aegis-release-writing-auditor-1  Running
  Container aegis-release-math-physics-mcp-1  Recreated
  Container aegis-release-fixture-github-1  Creating
@@ -172,27 +172,27 @@ $ docker compose -f docker-compose.yml -f tests/smoke/compose.fixtures.yml up -d
  Container aegis-release-fixture-github-1  Created
  Container aegis-release-mcp-guard-proxy-1  Recreate
  Container aegis-release-mcp-guard-proxy-1  Recreated
- Container aegis-release-math-physics-mcp-1  Starting
  Container aegis-release-model-router-1  Starting
+ Container aegis-release-math-physics-mcp-1  Starting
  Container aegis-release-math-physics-mcp-1  Started
  Container aegis-release-fixture-github-1  Starting
  Container aegis-release-model-router-1  Started
  Container aegis-release-fixture-github-1  Started
  Container aegis-release-mcp-guard-proxy-1  Starting
  Container aegis-release-mcp-guard-proxy-1  Started
+ Container aegis-release-math-physics-mcp-1  Waiting
  Container aegis-release-mcp-guard-proxy-1  Waiting
- Container aegis-release-model-router-1  Waiting
- Container aegis-release-writing-auditor-1  Waiting
  Container aegis-release-code-worker-1  Waiting
  Container aegis-release-fixture-github-1  Waiting
- Container aegis-release-math-physics-mcp-1  Waiting
- Container aegis-release-fixture-github-1  Healthy
- Container aegis-release-code-worker-1  Healthy
+ Container aegis-release-writing-auditor-1  Waiting
+ Container aegis-release-model-router-1  Waiting
  Container aegis-release-writing-auditor-1  Healthy
+ Container aegis-release-code-worker-1  Healthy
+ Container aegis-release-fixture-github-1  Healthy
  Container aegis-release-math-physics-mcp-1  Healthy
  Container aegis-release-model-router-1  Healthy
  Container aegis-release-mcp-guard-proxy-1  Healthy
-[exit 0, 43.4s]
+[exit 0, 40.8s]
 
 ## Smoke test against the live model
 router
@@ -200,9 +200,9 @@ router
   [ ok ] aegis-fast answers (via tier0)
   [ ok ] aegis-reasoner answers (via tier1)
   [ ok ] tiers healthy
-  [ ok ] aegis-extractor JSON valid 25/25 (83s)
+  [ ok ] aegis-extractor JSON valid 25/25 (114s)
     (live model: replies came from llama-server)
-  [ ok ] aegis-reasoner (tier1) JSON valid 25/25 (290s)
+  [ ok ] aegis-reasoner (tier1) JSON valid 25/25 (289s)
 guard
   [ ok ] rejects calls without a token
   [ ok ] admin API rejects the client token
@@ -211,7 +211,7 @@ guard
 math worker
   [ ok ] solves exactly
   [ ok ] converts units
-  [ ok ] stops a runaway computation (3.1s)
+  [ ok ] stops a runaway computation (3.2s)
   [ ok ] simplifies exactly
 lean worker
   [ ok ] proves a true statement
@@ -266,9 +266,9 @@ workspace prepare
   [ ok ] the worker can't change the prepared environment
 
 ## Measured generation speed (from llama-server logs)
-  tier0: median 12.4 tok/s over 90 requests (min 4.2, max 14.1)
-  tier1: median 59.5 tok/s over 433 requests (min 0.0, max 61.6)
-  GPU memory in use with both tiers loaded: 11252 MiB, 12282 MiB
+  tier0: median 7.7 tok/s over 423 requests (min 4.2, max 14.1)
+  tier1: median 49.5 tok/s over 1360 requests (min 0.0, max 61.6)
+  GPU memory in use with both tiers loaded: 11246 MiB, 12282 MiB
 
 ## Workspace round trip
 
@@ -276,8 +276,8 @@ workspace prepare
 $ <repo>/.venv/bin/python aegis.py workspace load <work>/sample
 loaded the committed HEAD of <work>/sample into the sandbox (uncommitted changes are not copied)
 if its tests need packages, run: python aegis.py workspace prepare
-time="2026-12-21T10:32:53-05:00" level=warning msg="Found orphan containers ([aegis-release-fixture-github-1]) for this project. If you removed or renamed this service in your compose file, you can run this command with the --remove-orphans flag to clean it up."
-[exit 0, 9.4s]
+time="2026-12-21T13:21:09-05:00" level=warning msg="Found orphan containers ([aegis-release-fixture-github-1]) for this project. If you removed or renamed this service in your compose file, you can run this command with the --remove-orphans flag to clean it up."
+[exit 0, 4.8s]
   [ ok ] sandbox lists the loaded files
   [ ok ] the failing test fails in the sandbox
     Error executing tool run_check: $ python -m pytest -q -p no:cacheprovider
@@ -294,7 +294,7 @@ time="2026-12-21T10:32:53-05:00" level=warning msg="Found orphan containers ([ae
     test_calc.py:5: AssertionError
     =========================== short test summary info ============================
     FAILED test_calc.py::test_add - assert -1 == 5
-    1 failed in 0.02s
+    1 failed in 0.01s
     
     In /venv/lib/python3.15/site-packages/aegis-workspace.pth: /workspace/repo/src does not exist; skipping sys.path append
   [ ok ] the fix applies in the sandbox
@@ -303,9 +303,9 @@ time="2026-12-21T10:32:53-05:00" level=warning msg="Found orphan containers ([ae
 
 ## Export the sandbox's changes
 $ <repo>/.venv/bin/python aegis.py workspace export
-wrote <repo>/exports/aegis-20261221-103322.patch
-review it, then: git -C <your repo> apply <repo>/exports/aegis-20261221-103322.patch
-[exit 0, 10.0s]
+wrote <repo>/exports/aegis-20261221-132122.patch
+review it, then: git -C <your repo> apply <repo>/exports/aegis-20261221-132122.patch
+[exit 0, 3.1s]
 diff --git a/calc.py b/calc.py
 index 12ee743..4693ad3 100644
 --- a/calc.py
@@ -317,7 +317,7 @@ index 12ee743..4693ad3 100644
 
 
 ## The exported patch applies to the original checkout
-$ git -C <work>/sample apply --check <repo>/exports/aegis-20261221-103322.patch
+$ git -C <work>/sample apply --check <repo>/exports/aegis-20261221-132122.patch
 
 [exit 0, 0.0s]
 
@@ -326,13 +326,13 @@ $ git -C <work>/sample apply --check <repo>/exports/aegis-20261221-103322.patch
 
 ## List what is waiting
 $ <repo>/.venv/bin/python aegis.py pending
-[835d976d] code__apply_patch  (session b02ce3bf, waiting 1 min)
+[245b3893] code__apply_patch  (session 259549ee, waiting under a minute)
     why held: code__apply_patch changes state and this session has read untrusted content from: github
     session read untrusted content from: github
     arguments: {
       "diff": "--- a/x\n+++ b/x\n"
     }
-[80962d7e] code__apply_patch  (session 7f16bd61, waiting under a minute)
+[32cbb25d] code__apply_patch  (session 8dd59279, waiting under a minute)
     why held: code__apply_patch changes state and this session has read untrusted content from: github
     session read untrusted content from: github
     arguments: {
@@ -341,15 +341,15 @@ $ <repo>/.venv/bin/python aegis.py pending
 [exit 0, 0.1s]
 
 ## Approve it
-$ <repo>/.venv/bin/python aegis.py approve 80962d7e
-80962d7e: approved
-[exit 0, 0.2s]
+$ <repo>/.venv/bin/python aegis.py approve 32cbb25d
+32cbb25d: approved
+[exit 0, 0.1s]
   [ ok ] the approved patch goes through once
 
 ## Deny a different held call
-$ <repo>/.venv/bin/python aegis.py deny 1f8b55f9
-1f8b55f9: denied
-[exit 0, 0.2s]
+$ <repo>/.venv/bin/python aegis.py deny 9fade4ab
+9fade4ab: denied
+[exit 0, 0.1s]
   [ ok ] a denied call stays held
   [ ok ] breaker refuses a repeated failing call
   [ ok ] the session's other calls still run, with no reset
@@ -368,83 +368,83 @@ $ docker compose -f docker-compose.yml -f tests/smoke/compose.fixtures.yml down 
  Container aegis-release-mcp-guard-proxy-1  Stopped
  Container aegis-release-mcp-guard-proxy-1  Removing
  Container aegis-release-mcp-guard-proxy-1  Removed
- Container aegis-release-writing-auditor-1  Stopping
- Container aegis-release-model-router-1  Stopping
- Container aegis-release-code-worker-1  Stopping
  Container aegis-release-fixture-github-1  Stopping
+ Container aegis-release-code-worker-1  Stopping
+ Container aegis-release-model-router-1  Stopping
+ Container aegis-release-writing-auditor-1  Stopping
  Container aegis-release-fixture-github-1  Stopped
  Container aegis-release-fixture-github-1  Removing
  Container aegis-release-code-worker-1  Stopped
  Container aegis-release-code-worker-1  Removing
- Container aegis-release-fixture-github-1  Removed
- Container aegis-release-math-physics-mcp-1  Stopping
  Container aegis-release-writing-auditor-1  Stopped
  Container aegis-release-writing-auditor-1  Removing
+ Container aegis-release-model-router-1  Stopped
+ Container aegis-release-model-router-1  Removing
+ Container aegis-release-fixture-github-1  Removed
+ Container aegis-release-math-physics-mcp-1  Stopping
+ Container aegis-release-model-router-1  Removed
  Container aegis-release-code-worker-1  Removed
  Container aegis-release-writing-auditor-1  Removed
  Container aegis-release-math-physics-mcp-1  Stopped
  Container aegis-release-math-physics-mcp-1  Removing
  Container aegis-release-math-physics-mcp-1  Removed
- Container aegis-release-model-router-1  Stopped
- Container aegis-release-model-router-1  Removing
- Container aegis-release-model-router-1  Removed
- Volume aegis-release_writing-index  Removing
  Volume aegis-release_aegis-venv  Removing
- Network aegis-release_sandbox-math  Removing
  Volume aegis-release_guard-data  Removing
- Network aegis-release_sandbox-code  Removing
- Network aegis-release_sandbox-web  Removing
- Network aegis-release_sandbox-lean  Removing
+ Volume aegis-release_writing-index  Removing
+ Volume aegis-release_aegis-workspace  Removing
+ Network aegis-release_sandbox-writing  Removing
  Network aegis-release_control  Removing
  Network aegis-release_sandbox-fixture  Removing
- Volume aegis-release_aegis-workspace  Removing
+ Network aegis-release_sandbox-code  Removing
  Network aegis-release_tier-vllm  Removing
- Network aegis-release_sandbox-writing  Removing
- Network aegis-release_sandbox-lean  Resource is still in use
+ Network aegis-release_sandbox-web  Removing
+ Network aegis-release_sandbox-lean  Removing
+ Network aegis-release_sandbox-math  Removing
  Network aegis-release_sandbox-web  Resource is still in use
+ Network aegis-release_sandbox-lean  Resource is still in use
  Network aegis-release_sandbox-writing  Resource is still in use
- Network aegis-release_sandbox-fixture  Removed
- Network aegis-release_control  Removed
  Volume aegis-release_aegis-venv  Removed
- Volume aegis-release_writing-index  Removed
  Volume aegis-release_guard-data  Removed
+ Volume aegis-release_writing-index  Removed
  Volume aegis-release_aegis-workspace  Removed
- Network aegis-release_tier-vllm  Removed
+ Network aegis-release_sandbox-fixture  Removed
  Network aegis-release_sandbox-code  Removed
+ Network aegis-release_control  Removed
+ Network aegis-release_tier-vllm  Removed
  Network aegis-release_sandbox-math  Removed
-[exit 0, 23.4s]
+[exit 0, 15.3s]
 
 ## Stop everything
 $ <repo>/.venv/bin/python aegis.py down
-stopped tier0 (pid 36510)
-stopped tier1 (pid 36511)
+stopped tier0 (pid 314589)
+stopped tier1 (pid 314590)
+ Container aegis-release-web-reader-1  Stopping
  Container aegis-release-lean-worker-1  Stopping
  Container aegis-release-qdrant-1  Stopping
- Container aegis-release-web-reader-1  Stopping
  Container aegis-release-qdrant-1  Stopped
  Container aegis-release-qdrant-1  Removing
- Container aegis-release-lean-worker-1  Stopped
- Container aegis-release-lean-worker-1  Removing
+ Container aegis-release-qdrant-1  Removed
  Container aegis-release-web-reader-1  Stopped
  Container aegis-release-web-reader-1  Removing
- Container aegis-release-qdrant-1  Removed
- Container aegis-release-lean-worker-1  Removed
+ Container aegis-release-lean-worker-1  Stopped
+ Container aegis-release-lean-worker-1  Removing
  Container aegis-release-web-reader-1  Removed
  Container aegis-release-web-egress-1  Stopping
+ Container aegis-release-lean-worker-1  Removed
  Container aegis-release-web-egress-1  Stopped
  Container aegis-release-web-egress-1  Removing
  Container aegis-release-web-egress-1  Removed
- Network aegis-release_sandbox-web  Removing
  Network aegis-release_web-out  Removing
- Network aegis-release_sandbox-lean  Removing
  Network aegis-release_web-gateway  Removing
+ Network aegis-release_sandbox-web  Removing
  Network aegis-release_sandbox-writing  Removing
+ Network aegis-release_sandbox-lean  Removing
  Network aegis-release_web-out  Removed
- Network aegis-release_sandbox-web  Removed
- Network aegis-release_sandbox-writing  Removed
- Network aegis-release_sandbox-lean  Removed
  Network aegis-release_web-gateway  Removed
-[exit 0, 21.8s]
+ Network aegis-release_sandbox-writing  Removed
+ Network aegis-release_sandbox-web  Removed
+ Network aegis-release_sandbox-lean  Removed
+[exit 0, 22.3s]
   [ ok ] all ports closed after down
 
 all walkthrough checks passed
