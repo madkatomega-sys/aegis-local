@@ -1,0 +1,37 @@
+name: Social posts
+
+# Opens an issue for each post in docs/social/posts/ that is due, with its text and a compose link.
+# It never posts: it holds no X credentials, and a person presses Post. See docs/social/README.md.
+#
+# A release's post waits for the release. The release is published with GITHUB_TOKEN, which starts
+# no `release` workflows, so this one follows the Release workflow instead.
+
+on:
+  push:
+    branches: [main]
+    paths: ["docs/social/posts/**"]
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: social  # two runs at once could open the same issue twice
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: Open issues for due posts
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+      - run: python .github/scripts/social.py sync
+        env:
+          GH_TOKEN: ${{ github.token }}
