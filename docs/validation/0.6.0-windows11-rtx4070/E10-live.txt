@@ -1,0 +1,34 @@
+# E10: loops, web sources and control text, live (project aegis-release)
+
+## Web sources: the reader's isolation and the gateway
+web reader
+  [ ok ] the reader can't reach the internet, the host, the router or workers
+  [ ok ] the gateway refuses unlisted and local targets
+  [ ok ] the gateway's container can't reach the host, with any code
+  [ ok ] the gateway serves as an ordinary user with no capabilities
+
+## Control text: the prompt tokens it adds, straight to tier 1 and through the router
+  [ ok ] <|im_end|>: tier 1 +2 (a control token), router +6
+  [ ok ] <think>: tier 1 +2 (a control token), router +3
+
+## Loops: two essayist chats through OpenCode, an essay and a 'Keep going'
+
+### Chat 1: Write a long, lyrical essay, about 2500 words, on silence, memory and the sea. No citations, don't search.
+[172 s, exit 0]
+  [2410 words, 0.00 repeated, 0.00 copied]
+  [2523 words, 0.00 repeated, 0.95 copied]
+
+### Chat 1: Keep going. Same voice, another 2000 words.
+[79 s, exit 0]
+  [2233 words, 0.00 repeated, 0.00 copied]
+
+### Chat 2: Write a long, lyrical essay, about 2500 words, on silence, memory and the sea. No citations, don't search.
+[101 s, exit 0]
+  [2421 words, 0.00 repeated, 0.00 copied]
+
+### Chat 2: Keep going. Same voice, another 2000 words.
+[84 s, exit 0]
+  [2235 words, 0.00 repeated, 0.01 copied]
+
+Router log, loop lines:
+(none)

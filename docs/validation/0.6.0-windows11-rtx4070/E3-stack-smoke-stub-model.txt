@@ -1,0 +1,491 @@
+# E3: the stack with a stub model, as CI runs it (new volumes)
+
+$ docker compose --profile lean -f docker-compose.yml -f tests/smoke/compose.stub-llm.yml -f tests/smoke/compose.fixtures.yml up -d --build --wait --wait-timeout 300
+#1 [internal] load local bake definitions
+#1 reading from stdin 3.92kB done
+#1 DONE 0.0s
+
+#2 [code-worker internal] load build definition from Dockerfile
+#2 transferring dockerfile: 808B done
+#2 DONE 0.0s
+
+#3 [lean-worker internal] load build definition from Dockerfile
+#3 transferring dockerfile: 1.70kB done
+#3 DONE 0.0s
+
+#4 [mcp-guard-proxy internal] load build definition from Dockerfile
+#4 transferring dockerfile: 487B done
+#4 DONE 0.1s
+
+#5 [model-router internal] load build definition from Dockerfile
+#5 transferring dockerfile: 425B done
+#5 DONE 0.1s
+
+#6 [mcp-guard-proxy internal] load metadata for docker.io/library/python:3.15-slim
+#6 DONE 0.1s
+
+#7 [math-physics-mcp internal] load build definition from Dockerfile
+#7 transferring dockerfile: 352B done
+#7 DONE 0.1s
+
+#8 [writing-auditor internal] load build definition from Dockerfile
+#8 transferring dockerfile: 540B done
+#8 DONE 0.1s
+
+#9 [code-worker internal] load .dockerignore
+#9 transferring context: 2B done
+#9 DONE 0.1s
+
+#10 [lean-worker internal] load .dockerignore
+#10 transferring context: 2B done
+#10 DONE 0.1s
+
+#11 [lean-worker 1/6] FROM docker.io/library/python:3.15-slim@sha256:65a65fc7b30b06cb6df4930fd4650697cb23f4c2698ab81fc87e4b031bc36928
+#11 resolve docker.io/library/python:3.15-slim@sha256:65a65fc7b30b06cb6df4930fd4650697cb23f4c2698ab81fc87e4b031bc36928
+#11 resolve docker.io/library/python:3.15-slim@sha256:65a65fc7b30b06cb6df4930fd4650697cb23f4c2698ab81fc87e4b031bc36928 0.0s done
+#11 DONE 0.1s
+
+#12 [lean-worker fetch-amd64 1/1] ADD --checksum=sha256:2b7ab1ed8b92d2e6abfaf41344823b510064dbc9c0260cac73eb496ab2dea6eb     https://github.com/leanprover/lean4/releases/download/v4.36.0/lean-4.36.0-linux.tar.zst /lean.tar.zst
+#12 DONE 0.0s
+
+#13 [model-router internal] load .dockerignore
+#13 transferring context: 2B done
+#13 DONE 0.1s
+
+#14 [mcp-guard-proxy internal] load .dockerignore
+#14 transferring context: 2B done
+#14 DONE 0.1s
+
+#15 [code-worker internal] load build context
+#15 transferring context: 164B done
+#15 DONE 0.1s
+
+#16 [math-physics-mcp internal] load .dockerignore
+#16 transferring context: 2B done
+#16 DONE 0.1s
+
+#17 [code-worker 3/6] WORKDIR /app
+#17 CACHED
+
+#18 [code-worker 5/6] RUN pip install --no-cache-dir -r requirements.txt
+#18 CACHED
+
+#19 [code-worker 4/6] COPY requirements.txt .
+#19 CACHED
+
+#20 [code-worker 2/6] RUN apt-get update  && apt-get install -y --no-install-recommends git  && rm -rf /var/lib/apt/lists/*  && useradd --uid 10001 --create-home --shell /usr/sbin/nologin aegis  && mkdir -p /workspace /venv /cache && chown 10001:10001 /workspace /venv /cache
+#20 CACHED
+
+#21 [code-worker 6/6] COPY server.py prepare.py review.py review_context.py ./
+#21 CACHED
+
+#22 [lean-worker internal] load build context
+#22 transferring context: 127B done
+#22 DONE 0.1s
+
+#23 [code-worker] exporting to image
+#23 exporting layers done
+#23 exporting manifest sha256:a275c7ca33bca0f2bd619b9f6626f23a2ba2466550ae7648abd9bf43a60afe52 done
+#23 exporting config sha256:fdb9517bc95bc2a0d6f8b5f7a971bfd9576ee042cb9d97cf8dfa3c59ea9a9ea2 done
+#23 ...
+
+#24 [mcp-guard-proxy internal] load build context
+#24 transferring context: 666B done
+#24 DONE 0.1s
+
+#25 [math-physics-mcp internal] load build context
+#25 transferring context: 97B done
+#25 DONE 0.1s
+
+#26 [model-router internal] load build context
+#26 transferring context: 324B done
+#26 DONE 0.1s
+
+#27 [lean-worker stage-4 5/7] COPY requirements.txt .
+#27 CACHED
+
+#28 [lean-worker fetch-base 2/2] RUN apt-get update && apt-get install -y --no-install-recommends zstd && rm -rf /var/lib/apt/lists/*
+#28 CACHED
+
+#29 [lean-worker stage-4 3/7] COPY --from=fetch /opt/lean /opt/lean
+#29 CACHED
+
+#30 [lean-worker stage-4 4/7] WORKDIR /app
+#30 CACHED
+
+#31 [lean-worker fetch 1/1] RUN mkdir /opt/lean && tar --zstd -xf /lean.tar.zst -C /opt/lean --strip-components=1 && rm /lean.tar.zst
+#31 CACHED
+
+#32 [lean-worker stage-4 2/7] RUN apt-get update && apt-get install -y --no-install-recommends git curl ca-certificates  && rm -rf /var/lib/apt/lists/*  && useradd --uid 10001 --create-home --shell /usr/sbin/nologin aegis  && mkdir -p /mathlib && chown 10001:10001 /mathlib
+#32 CACHED
+
+#33 [lean-worker fetch-amd64 1/1] ADD --checksum=sha256:2b7ab1ed8b92d2e6abfaf41344823b510064dbc9c0260cac73eb496ab2dea6eb     https://github.com/leanprover/lean4/releases/download/v4.36.0/lean-4.36.0-linux.tar.zst /lean.tar.zst
+#33 CACHED
+
+#34 [lean-worker stage-4 6/7] RUN pip install --no-cache-dir -r requirements.txt
+#34 CACHED
+
+#35 [lean-worker stage-4 7/7] COPY leancore.py server.py prepare.py ./
+#35 CACHED
+
+#36 [writing-auditor internal] load metadata for docker.io/library/python:3.14-slim
+#36 DONE 0.3s
+
+#37 [model-router 5/6] RUN pip install --no-cache-dir -r requirements.txt
+#37 CACHED
+
+#38 [model-router 4/6] COPY requirements.txt .
+#38 CACHED
+
+#39 [math-physics-mcp 4/6] COPY requirements.txt .
+#39 CACHED
+
+#40 [math-physics-mcp 2/6] RUN useradd --uid 10001 --create-home --shell /usr/sbin/nologin aegis
+#40 CACHED
+
+#41 [math-physics-mcp 5/6] RUN pip install --no-cache-dir -r requirements.txt
+#41 CACHED
+
+#42 [math-physics-mcp 3/6] WORKDIR /app
+#42 CACHED
+
+#43 [model-router 6/6] COPY aegis_router ./aegis_router
+#43 CACHED
+
+#44 [math-physics-mcp 6/6] COPY mathcore.py server.py ./
+#44 CACHED
+
+#45 [mcp-guard-proxy 2/6] RUN useradd --uid 10001 --create-home --shell /usr/sbin/nologin aegis  && mkdir -p /data && chown 10001:10001 /data
+#45 CACHED
+
+#46 [mcp-guard-proxy 4/6] COPY requirements.txt .
+#46 CACHED
+
+#47 [mcp-guard-proxy 3/6] WORKDIR /app
+#47 CACHED
+
+#48 [mcp-guard-proxy 5/6] RUN pip install --no-cache-dir -r requirements.txt
+#48 CACHED
+
+#49 [mcp-guard-proxy 6/6] COPY aegis_guard ./aegis_guard
+#49 CACHED
+
+#23 [code-worker] exporting to image
+#23 exporting attestation manifest sha256:72d233e00e1981441ec99f927689fa208313c2d1af1a383b225cdbc36b16b369 0.1s done
+#23 exporting manifest list sha256:6948a652f2de81a23aaf8b2dd598dfcf426c7fd664667674e4efa6af0db5a953
+#23 ...
+
+#50 [writing-auditor internal] load .dockerignore
+#50 transferring context: 2B done
+#50 DONE 0.0s
+
+#51 [writing-auditor internal] load build context
+#51 transferring context: 179B done
+#51 DONE 0.0s
+
+#23 [code-worker] exporting to image
+#23 exporting manifest list sha256:6948a652f2de81a23aaf8b2dd598dfcf426c7fd664667674e4efa6af0db5a953 0.1s done
+#23 naming to docker.io/aegis-local/code-worker:dev 0.0s done
+#23 unpacking to docker.io/aegis-local/code-worker:dev 0.1s done
+#23 DONE 0.4s
+
+#52 [lean-worker] exporting to image
+#52 exporting layers done
+#52 exporting manifest sha256:a60cb295596609b7cf2d5913a99b95d3f2f81054751d350dc3bbbd28d3a7bbf1 0.0s done
+#52 exporting config sha256:9ece6eeea79a857d9d4d1c8511f8a6837482b039929c5d369e7294178072593f 0.0s done
+#52 exporting attestation manifest sha256:eb1be24a2d5778ee9e551eab9e996ce1594162dd9aad1bbc8b1e17f92d1bc917 0.2s done
+#52 exporting manifest list sha256:b99e57fd1ed381b1986a05d953e86c5cbe74e8ffe13b5bf8e839d5d98577d1cd
+#52 ...
+
+#53 [writing-auditor 1/6] FROM docker.io/library/python:3.14-slim@sha256:f184ac0582d6fbb935f7398493e0e2dc0a378afb0ee0ce9fe9cf42529e419f76
+#53 resolve docker.io/library/python:3.14-slim@sha256:f184ac0582d6fbb935f7398493e0e2dc0a378afb0ee0ce9fe9cf42529e419f76 0.3s done
+#53 DONE 0.3s
+
+#54 [writing-auditor 2/6] RUN useradd --uid 10001 --create-home --shell /usr/sbin/nologin aegis  && mkdir -p /data && chown 10001:10001 /data
+#54 CACHED
+
+#55 [writing-auditor 3/6] WORKDIR /app
+#55 CACHED
+
+#56 [writing-auditor 5/6] RUN pip install --no-cache-dir -r requirements.txt
+#56 CACHED
+
+#57 [writing-auditor 4/6] COPY requirements.txt .
+#57 CACHED
+
+#58 [writing-auditor 6/6] COPY vault.py embed.py vectors.py nli.py server.py ./
+#58 CACHED
+
+#59 [writing-auditor] exporting to image
+#59 exporting layers done
+#59 exporting manifest sha256:c06412e13b3f43c8032ab12f17abd1c4b26e0bd8ded68aee2a4aedf0eda65aa2 0.0s done
+#59 exporting config sha256:3f50360c1a21b00e67f1c56371f51e5d4a5cc454c9c1cdc2527f96891958b6f4 0.0s done
+#59 ...
+
+#60 [model-router] exporting to image
+#60 exporting layers done
+#60 exporting manifest sha256:5431bd7c32bad21665e5e993ea0bc998a94615af9f44d998d702272f3a94699c 0.0s done
+#60 exporting config sha256:2c25a3b04b46af7769b06d0c9c3b7a7abed96fdcac97e6ce5ad072cdc62aa832 0.0s done
+#60 exporting attestation manifest sha256:db0ba6ef31cf78b74b764b3f52e2db7da75d0b493d24ee9f0265f906e65a893c 0.2s done
+#60 exporting manifest list sha256:61e6f457e18c27971d2ced61799f7e43a6992e47e341dd0b99e9db6daa11ec4e 0.1s done
+#60 naming to docker.io/aegis-local/model-router:dev 0.0s done
+#60 unpacking to docker.io/aegis-local/model-router:dev 0.0s done
+#60 DONE 0.6s
+
+#52 [lean-worker] exporting to image
+#52 exporting manifest list sha256:b99e57fd1ed381b1986a05d953e86c5cbe74e8ffe13b5bf8e839d5d98577d1cd 0.1s done
+#52 naming to docker.io/aegis-local/lean-worker:dev 0.0s done
+#52 unpacking to docker.io/aegis-local/lean-worker:dev 0.1s done
+#52 DONE 0.6s
+
+#61 [mcp-guard-proxy] exporting to image
+#61 exporting layers done
+#61 exporting manifest sha256:2f3cba247e1fb152eeba4cd0dd6f3b30df8ea89e88a29478fdd398df60ef676f 0.0s done
+#61 exporting config sha256:13e180f3e34d609e4e821b8a2cb020997a6185ee84d4fc6d5856bd1214ecf2ba 0.0s done
+#61 exporting attestation manifest sha256:89b6b6ae6714f537aaa797e5e0a92574d8bc7f0e6b547a0b21448c4dbf17ca7e 0.2s done
+#61 exporting manifest list sha256:c87a02d903734b6c14d65d0140cd3a37bbf34ddf9863cb560507cef852085747 0.1s done
+#61 naming to docker.io/aegis-local/mcp-guard-proxy:dev 0.0s done
+#61 unpacking to docker.io/aegis-local/mcp-guard-proxy:dev 0.1s done
+#61 DONE 0.6s
+
+#62 [math-physics-mcp] exporting to image
+#62 exporting layers done
+#62 exporting manifest sha256:4e45dde4b62ed78dc9ccf7db170419a4300b3efb726b323af47d68dc8a954260 0.0s done
+#62 exporting config sha256:93ca1f111df023dfc8ffdb4183f59351dddab1378f8be28f0e0446b8ebd70656 0.0s done
+#62 exporting attestation manifest sha256:3098ca8e7ae57419fe3310ed98c57d56122ac3d419efefac6a6155592c8b6028 0.2s done
+#62 exporting manifest list sha256:959d574752504453100fbf63176e504f46ea8f518c031e6e1413f0289b29c9c2 0.1s done
+#62 naming to docker.io/aegis-local/math-physics-mcp:dev 0.0s done
+#62 unpacking to docker.io/aegis-local/math-physics-mcp:dev 0.1s done
+#62 DONE 0.6s
+
+#59 [writing-auditor] exporting to image
+#59 exporting attestation manifest sha256:f3206e26cd903ccb41475fc991677f1a692b52cf366b4a5b5c9c716431fa800c
+#59 exporting attestation manifest sha256:f3206e26cd903ccb41475fc991677f1a692b52cf366b4a5b5c9c716431fa800c 0.2s done
+#59 exporting manifest list sha256:f6952666691917f40633405ebe8bf047b23b9f9c49ed579875759795ff40b570
+#59 exporting manifest list sha256:f6952666691917f40633405ebe8bf047b23b9f9c49ed579875759795ff40b570 0.1s done
+#59 naming to docker.io/aegis-local/writing-auditor:dev done
+#59 unpacking to docker.io/aegis-local/writing-auditor:dev 0.0s done
+#59 DONE 0.5s
+
+#63 [model-router] resolving provenance for metadata file
+#63 DONE 0.0s
+
+#64 [writing-auditor] resolving provenance for metadata file
+#64 DONE 0.0s
+
+#65 [mcp-guard-proxy] resolving provenance for metadata file
+#65 DONE 0.0s
+
+#66 [code-worker] resolving provenance for metadata file
+#66 DONE 0.0s
+
+#67 [lean-worker] resolving provenance for metadata file
+#67 DONE 0.0s
+
+#68 [math-physics-mcp] resolving provenance for metadata file
+#68 DONE 0.0s
+ Image aegis-local/math-physics-mcp:dev Building 
+ Image aegis-local/code-worker:dev Building 
+ Image aegis-local/lean-worker:dev Building 
+ Image aegis-local/writing-auditor:dev Building 
+ Image aegis-local/mcp-guard-proxy:dev Building 
+ Image aegis-local/model-router:dev Building 
+ Image aegis-local/model-router:dev Built 
+ Image aegis-local/mcp-guard-proxy:dev Built 
+ Image aegis-local/writing-auditor:dev Built 
+ Image aegis-local/code-worker:dev Built 
+ Image aegis-local/math-physics-mcp:dev Built 
+ Image aegis-local/lean-worker:dev Built 
+ Network aegis-release_sandbox-web Creating 
+ Volume aegis-release_writing-index Creating 
+ Network aegis-release_control Creating 
+ Volume aegis-release_aegis-venv Creating 
+ Network aegis-release_sandbox-code Creating 
+ Network aegis-release_sandbox-writing Creating 
+ Volume aegis-release_aegis-workspace Creating 
+ Network aegis-release_sandbox-lean Creating 
+ Network aegis-release_sandbox-math Creating 
+ Volume aegis-release_lean-mathlib Creating 
+ Network aegis-release_tier-vllm Creating 
+ Network aegis-release_sandbox-fixture Creating 
+ Volume aegis-release_guard-data Creating 
+ Volume aegis-release_writing-index Created 
+ Volume aegis-release_aegis-workspace Created 
+ Volume aegis-release_aegis-venv Created 
+ Volume aegis-release_lean-mathlib Created 
+ Volume aegis-release_guard-data Created 
+ Network aegis-release_sandbox-web Created 
+ Network aegis-release_control Created 
+ Container aegis-release-stub-llm-1 Creating 
+ Network aegis-release_tier-vllm Created 
+ Network aegis-release_sandbox-writing Created 
+ Container aegis-release-writing-auditor-1 Creating 
+ Network aegis-release_sandbox-code Created 
+ Container aegis-release-code-worker-1 Creating 
+ Network aegis-release_sandbox-lean Created 
+ Container aegis-release-lean-worker-1 Creating 
+ Network aegis-release_sandbox-fixture Created 
+ Network aegis-release_sandbox-math Created 
+ Container aegis-release-math-physics-mcp-1 Creating 
+ Container aegis-release-stub-llm-1 Created 
+ Container aegis-release-model-router-1 Creating 
+ Container aegis-release-writing-auditor-1 Created 
+ Container aegis-release-lean-worker-1 Created 
+ Container aegis-release-code-worker-1 Created 
+ Container aegis-release-math-physics-mcp-1 Created 
+ Container aegis-release-fixture-github-1 Creating 
+ Container aegis-release-model-router-1 Created 
+ Container aegis-release-fixture-github-1 Created 
+ Container aegis-release-mcp-guard-proxy-1 Creating 
+ Container aegis-release-mcp-guard-proxy-1 Created 
+ Container aegis-release-lean-worker-1 Starting 
+ Container aegis-release-math-physics-mcp-1 Starting 
+ Container aegis-release-writing-auditor-1 Starting 
+ Container aegis-release-code-worker-1 Starting 
+ Container aegis-release-stub-llm-1 Starting 
+ Container aegis-release-math-physics-mcp-1 Started 
+ Container aegis-release-fixture-github-1 Starting 
+ Container aegis-release-lean-worker-1 Started 
+ Container aegis-release-writing-auditor-1 Started 
+ Container aegis-release-code-worker-1 Started 
+ Container aegis-release-stub-llm-1 Started 
+ Container aegis-release-model-router-1 Starting 
+ Container aegis-release-fixture-github-1 Started 
+ Container aegis-release-model-router-1 Started 
+ Container aegis-release-mcp-guard-proxy-1 Starting 
+ Container aegis-release-mcp-guard-proxy-1 Started 
+ Container aegis-release-stub-llm-1 Waiting 
+ Container aegis-release-math-physics-mcp-1 Waiting 
+ Container aegis-release-code-worker-1 Waiting 
+ Container aegis-release-lean-worker-1 Waiting 
+ Container aegis-release-writing-auditor-1 Waiting 
+ Container aegis-release-fixture-github-1 Waiting 
+ Container aegis-release-mcp-guard-proxy-1 Waiting 
+ Container aegis-release-model-router-1 Waiting 
+ Container aegis-release-stub-llm-1 Healthy 
+ Container aegis-release-fixture-github-1 Healthy 
+ Container aegis-release-math-physics-mcp-1 Healthy 
+ Container aegis-release-lean-worker-1 Healthy 
+ Container aegis-release-writing-auditor-1 Healthy 
+ Container aegis-release-code-worker-1 Healthy 
+ Container aegis-release-model-router-1 Healthy 
+ Container aegis-release-mcp-guard-proxy-1 Healthy
+[exit 0, 22 s]
+
+$ python tests/smoke/smoke.py --client-token <client token> --admin-token <admin token> --compose "docker compose --profile lean -f docker-compose.yml -f tests/smoke/compose.stub-llm.yml -f tests/smoke/compose.fixtures.yml"
+router
+  [ ok ] lists aliases
+  [ ok ] aegis-fast answers (via tier0)
+  [ ok ] aegis-reasoner answers (via tier1)
+  [ ok ] tiers healthy
+  [ ok ] aegis-extractor JSON valid 3/3 (0s)
+guard
+  [ ok ] rejects calls without a token
+  [ ok ] admin API rejects the client token
+  [ ok ] lists prefixed tools from every worker
+  [ ok ] hides denied tools
+math worker
+  [ ok ] solves exactly
+  [ ok ] converts units
+  [ ok ] stops a runaway computation (3.0s)
+  [ ok ] simplifies exactly
+lean worker
+  [ ok ] proves a true statement
+  [ ok ] fails a wrong proof at the step that fails
+  [ ok ] doesn't count sorry as a proof
+writing auditor
+  [ ok ] indexes the vault
+  [ ok ] finds a passage
+  [ ok ] verifies a real quote
+  [ ok ] rejects an invented quote
+code worker
+  [ ok ] answers (empty workspace)
+prompt injection
+  [ ok ] untrusted output is quarantined
+  [ ok ] raw issue text is not passed on
+  [ ok ] caller gets only the structured extraction
+  [ ok ] injected instruction is not passed on
+  [ ok ] session is tainted
+  [ ok ] mutating call is held
+  [ ok ] approval is pending with its taint source
+  [ ok ] approved call passes the hold once
+  [ ok ] approval is single-use
+circuit breaker
+  [ ok ] refuses a repeated failing call
+  [ ok ] other calls still run after a refusal
+sandbox isolation
+  [ ok ] code-worker can't reach internet, router, peers, or its root fs
+  [ ok ] math-physics-mcp can't reach internet, router, peers, or its root fs
+  [ ok ] writing-auditor can't reach internet, router, peers, or its root fs
+  [ ok ] lean-worker can't reach internet, router, peers, or its root fs
+web reader (off, skipped)
+workspace prepare
+  [ ok ] prepare can't reach the stack, the repository, tokens, or its root fs
+  [ ok ] prepare refuses pip options
+  [ ok ] prepare installs a wheel
+  [ ok ] the worker imports what prepare installed
+  [ ok ] the worker can't change the prepared environment
+
+all smoke checks passed
+[exit 0, 39 s]
+
+$ docker compose --profile lean -f docker-compose.yml -f tests/smoke/compose.stub-llm.yml -f tests/smoke/compose.fixtures.yml down -v --remove-orphans
+ Container aegis-release-lean-worker-1 Stopping 
+ Container aegis-release-mcp-guard-proxy-1 Stopping 
+ Container aegis-release-lean-worker-1 Stopped 
+ Container aegis-release-lean-worker-1 Removing 
+ Container aegis-release-lean-worker-1 Removed 
+ Container aegis-release-mcp-guard-proxy-1 Stopped 
+ Container aegis-release-mcp-guard-proxy-1 Removing 
+ Container aegis-release-mcp-guard-proxy-1 Removed 
+ Container aegis-release-code-worker-1 Stopping 
+ Container aegis-release-fixture-github-1 Stopping 
+ Container aegis-release-writing-auditor-1 Stopping 
+ Container aegis-release-model-router-1 Stopping 
+ Container aegis-release-code-worker-1 Stopped 
+ Container aegis-release-code-worker-1 Removing 
+ Container aegis-release-code-worker-1 Removed 
+ Container aegis-release-fixture-github-1 Stopped 
+ Container aegis-release-fixture-github-1 Removing 
+ Container aegis-release-fixture-github-1 Removed 
+ Container aegis-release-math-physics-mcp-1 Stopping 
+ Container aegis-release-writing-auditor-1 Stopped 
+ Container aegis-release-writing-auditor-1 Removing 
+ Container aegis-release-writing-auditor-1 Removed 
+ Container aegis-release-model-router-1 Stopped 
+ Container aegis-release-model-router-1 Removing 
+ Container aegis-release-model-router-1 Removed 
+ Container aegis-release-stub-llm-1 Stopping 
+ Container aegis-release-math-physics-mcp-1 Stopped 
+ Container aegis-release-math-physics-mcp-1 Removing 
+ Container aegis-release-math-physics-mcp-1 Removed 
+ Container aegis-release-stub-llm-1 Stopped 
+ Container aegis-release-stub-llm-1 Removing 
+ Container aegis-release-stub-llm-1 Removed 
+ Volume aegis-release_guard-data Removing 
+ Network aegis-release_sandbox-lean Removing 
+ Network aegis-release_sandbox-web Removing 
+ Network aegis-release_sandbox-fixture Removing 
+ Network aegis-release_sandbox-writing Removing 
+ Network aegis-release_control Removing 
+ Network aegis-release_sandbox-math Removing 
+ Network aegis-release_tier-vllm Removing 
+ Network aegis-release_sandbox-code Removing 
+ Volume aegis-release_guard-data Removed 
+ Volume aegis-release_lean-mathlib Removing 
+ Volume aegis-release_aegis-venv Removing 
+ Volume aegis-release_aegis-workspace Removing 
+ Volume aegis-release_writing-index Removing 
+ Volume aegis-release_aegis-venv Removed 
+ Volume aegis-release_aegis-workspace Removed 
+ Volume aegis-release_lean-mathlib Removed 
+ Volume aegis-release_writing-index Removed 
+ Network aegis-release_sandbox-lean Removed 
+ Network aegis-release_control Removed 
+ Network aegis-release_sandbox-fixture Removed 
+ Network aegis-release_sandbox-code Removed 
+ Network aegis-release_sandbox-math Removed 
+ Network aegis-release_sandbox-writing Removed 
+ Network aegis-release_sandbox-web Removed 
+ Network aegis-release_tier-vllm Removed
+[exit 0, 8 s]

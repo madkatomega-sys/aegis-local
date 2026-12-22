@@ -1,0 +1,40 @@
+=== median-crlf-default-02  OpenCode opencode v2.4.4  started 2026-12-22T04:58:14+00:00
+prompt: The tests in the sandbox workspace fail. Find the bug, fix it, and show me that the tests pass.
+
+
+> builder · aegis-reasoner
+⚙ execute {"code":"const res = await tools.aegis.code__list_files({});\nreturn res.result;"} 
+> builder · aegis-reasoner
+⚙ execute {"code":"const [stats, test, pyproject] = await Promise.all([\n  tools.aegis.code__read_file({ path: \"stats.py\" }),\n  tools.aegis.code__read_file({ path: \"tests/test_stats.py\" }),\n  tools.aegis.code__read_file({ path: \"pyproject.toml\" }),\n]);\nreturn [stats.result, test.result, pyproject.result].join(\"\\n\\n=====\\n\\n\");"} 
+> builder · aegis-reasoner
+I can already see the likely bug — the even-length branch divides by 3 instead of 2 — but let me confirm by running the tests first.
+⚙ execute {"code":"const res = await tools.aegis.code__run_check({ check: \"pytest\", path: \"tests/test_stats.py\" });\nreturn res.result;"} 
+> builder · aegis-reasoner
+Confirmed: the median of an even-length list is dividing by 3 instead of 2 (the sorted middle values are 2 and 3, so `(2+3)/3 = 1.667` instead of `(2+3)/2 = 2.5`). I'll fix it now:
+⚙ execute {"code":"const res = await tools.aegis.code__replace_in_file({\n  path: \"stats.py\",\n  old: \"    return (ordered[middle - 1] + ordered[middle]) / 3\",\n  new: \"    return (ordered[middle - 1] + ordered[middle]) / 2\",\n});\nreturn res.result;"} 
+> builder · aegis-reasoner
+Now re-run the tests to confirm:
+⚙ execute {"code":"const res = await tools.aegis.code__run_check({ check: \"pytest\", path: \"tests/test_stats.py\" });\nreturn res.result;"} 
+> builder · aegis-reasoner
+Both tests pass. Let me also run the full workspace check (pytest on everything plus a lint pass) to be thorough:
+⚙ execute {"code":"const [pytest, ruff] = await Promise.all([\n  tools.aegis.code__run_check({ check: \"pytest\" }),\n  tools.aegis.code__run_check({ check: \"ruff\" }),\n]);\nreturn pytest.result + \"\\n\\n=====\\n\\n\" + ruff.result;"} 
+> builder · aegis-reasoner
+Found and fixed it. Here's the summary:
+
+**The bug** (`stats.py`, even-length branch of `median`): the two middle values were averaged by dividing their sum by **3** instead of **2**:
+
+```python
+return (ordered[middle - 1] + ordered[middle]) / 3   # wrong
+return (ordered[middle - 1] + ordered[middle]) / 2   # fixed
+```
+
+**Proof it was the bug:** `test_even_length` failed with `median([4, 1, 3, 2]) == 1.6667` — that's `(2+3)/3` instead of `(2+3)/2 = 2.5`.
+
+**Proof it's fixed:**
+- Before: `1 failed, 1 passed` (`test_even_length` failed)
+- After: `2 passed` — both `test_odd_length` and `test_even_length` pass
+- Full workspace checks are also clean: `pytest` → 2 passed, `ruff check` → all checks passed
+
+The change is a one-character fix in `stats.py`; the odd-length branch and the rest of the code were already correct. You can apply it to your repo with `aegis workspace export`.
+
+=== 40 s, timed out: False, ledger events 82-90, fixed
