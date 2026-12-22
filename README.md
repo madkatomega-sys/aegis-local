@@ -56,8 +56,10 @@ coprocessor, and make every decision that matters in deterministic code outside 
 | **MCP guard proxy** (`:4100/mcp`) | The only tool server your IDE sees. Hashes every call, trips circuit breakers on loops, labels and quarantines untrusted content, holds risky actions for your approval | Safety enforced out of process, where neither the model nor the IDE can bypass it |
 | **Web sources** (off by default) | Headlines, searches and pages from a fixed list of sites, kept apart from your code and notes | Current information without opening the sandbox to the internet |
 | **Sandboxed verifiers** | `code-worker` (tests, types, lint), `math-physics-mcp` (SymPy, pint, SciPy), `writing-auditor` (citation hashes; optional search by meaning and citation checks), `lean-worker` (Lean 4 proofs with Mathlib, optional) | Answers are checked by compilers, algebra systems, and source hashes rather than taken on trust |
-| **OpenCode integration** | Drop-in config, least-privilege agents, and the terminal or browser interface. A plugin sends per-chat status toasts, which the browser page doesn't show | A comfortable daily workflow with diffs, LSP, and GitHub |
-| **Model helper** (`aegis.py models`) | Detects your GPU, suggests a profile, downloads its two models from Hugging Face, and checks each file against a pinned SHA-256 | Get the right files for your card without hand-searching, and refuse a file that changed upstream |
+| **OpenCode integration** | Drop-in config, least-privilege agents, and the terminal, browser or desktop app interface. A plugin shows each chat's Aegis status in the terminal and the desktop app; the browser page has none | A comfortable daily workflow with diffs, LSP, and GitHub |
+| **Review** (`aegis.py review`) | Checks a change before a pull request: rule checks without a model, then a local reviewer whose rules are measured for precision, and a check of the change against its task | Catch shortcuts and unmet requirements before anyone else reads the change |
+| **Goals** (`aegis.py goal`) | Tasks with checks and a budget that outlive a chat, worked on by a lead and the subagents it briefs, all inside the guard | Longer work is finished when its checks pass, not when the model says so |
+| **Model helper** (`aegis.py models`) | Detects your GPU, suggests a profile, downloads its models from Hugging Face, and checks each file against a pinned SHA-256 | Get the right files for your card without hand-searching, and refuse a file that changed upstream |
 
 ```text
 OpenCode ──► model-router :4000 ──► llama-server (native GPU, one per tier)
@@ -117,8 +119,10 @@ requirements.
 | `intel-arc-12gb`, `intel-arc-16gb` | Arc B580, A770 |
 
 See [docs/MODEL-LOADOUTS.md](docs/MODEL-LOADOUTS.md) for the reasoning behind each one. Each
-profile names two files from [config/models.toml](config/models.toml), pinned by SHA-256, which
-`python aegis.py models get` downloads and checks.
+profile names a model for each tier from [config/models.toml](config/models.toml), every file
+pinned by SHA-256, which `python aegis.py models get` downloads and checks. `nvidia-12gb` runs
+Qwen4-35B-A3B on tier 1; `nvidia-12gb-9b` runs Qwen3.5-9B there, for 12 GB cards with less RAM,
+with Qwen 4 as an optional tier 2.
 
 ## Repository layout
 
@@ -134,20 +138,22 @@ aegis-local/
 │   ├── mcp-servers.yaml      Upstream tool servers and their trust levels
 │   ├── opencode.json         Drop-in OpenCode configuration
 │   ├── models.toml           Model files by repository, size and SHA-256
-│   ├── agents/               planner, builder, verifier, essayist prompts
+│   ├── agents/               planner, builder, verifier, reviewer, researcher, essayist prompts
 │   └── profiles/*.toml       GPU and model loadouts
 ├── services/
 │   ├── model-router/         OpenAI-compatible tier router (FastAPI)
 │   ├── mcp-guard-proxy/      MCP gateway: breaker, taint, quarantine, approvals, audit log
+│   ├── qdrant/               Vector store for the writing auditor's search by meaning
 │   └── sandboxes/
 │       ├── code-worker/      Git worktree, pytest, ruff, pyright
 │       ├── math-physics-mcp/ SymPy, pint, SciPy
 │       ├── lean-worker/      Lean 4 proof checks (optional), Mathlib if fetched
+│       ├── web-reader/       Web sources from a fixed list, and the gateway they go through
 │       └── writing-auditor/  Vault index and citation checks
 ├── .opencode/plugins/        status display, and chat tags for per-chat guard sessions
 ├── vault-example/            sample notes for the writing auditor
 ├── docs/                     Plan, threat model, platforms, model loadouts
-├── evals/                    Fixtures and runner that score the builder agent end to end
+├── evals/                    Fixtures and runners that score the agents, goals and reviewer end to end
 └── tests/                    Unit tests for the control plane
 ```
 
@@ -157,7 +163,7 @@ aegis-local/
 - [Threat model](docs/THREAT-MODEL.md): what the harness defends against, and what it doesn't
 - [Platform setup](docs/PLATFORMS.md): Windows 11 and Linux
 - [Model loadouts](docs/MODEL-LOADOUTS.md): picking models and quantizations for your GPU
-- [Evals](evals/README.md): measuring how often the builder agent actually fixes a broken project
+- [Evals](evals/README.md): measuring how often the agents actually fix a broken project, and how precise the reviewer is
 - [Setup guide](docs/GUIDE.md): from a fresh machine to OpenCode's browser interface
 
 ## Contributing
@@ -165,7 +171,7 @@ aegis-local/
 Contributions are welcome, from bug reports to new sandboxes. Good places to start:
 
 - **GPU profiles**: test a profile on your hardware and submit measured numbers.
-- **Sandboxes**: a Lean 4 prover, a Rust/C++ build worker, a LaTeX checker.
+- **Sandboxes**: a Rust/C++ build worker, a LaTeX checker.
 - **Cross-OS testing**: Podman on Windows, rootless Podman on Linux, unusual distributions.
 - **Agent definitions**: least-privilege OpenCode agents for scientific computing, auditing, and
   technical writing.
