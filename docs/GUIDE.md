@@ -99,16 +99,17 @@ It should print `opencode v2.4.4`.
 ## 3. Get Aegis-Local
 
 ```bash
-git clone --branch v0.5.0 https://github.com/madkatomega-sys/aegis-local.git
+git clone --branch v0.6.0 https://github.com/madkatomega-sys/aegis-local.git
 cd aegis-local
 cp .env.example .env
 ```
 
 On Windows PowerShell, the last line is `Copy-Item .env.example .env`.
 
-This guide is for release 0.5.0. It adds, each optional: search by meaning and citation checks in the
-writing auditor, a Lean 4 proof checker, tier 1 on vLLM, and an approval mode that holds only the calls
-that carry untrusted text. Chats also keep their guard state across restarts.
+This guide is for release 0.6.0. It adds review before a pull request (`aegis.py review`), goals that
+outlive a chat (`aegis.py goal`), Qwen4-35B-A3B as the 12 GB profile's tier 1 with an optional tier 2,
+the GitHub upstream with a real token, and the desktop app's status display. Approvals now belong to
+their chat.
 
 In `.env`, set your profile and where llama-server is:
 

@@ -1,0 +1,121 @@
+[
+  {
+    "id": "c91fc58c",
+    "tool": "code__replace_in_file",
+    "verdict": "approve",
+    "files": [
+      "invoice/core.py"
+    ],
+    "taint_sources": [
+      "github"
+    ]
+  },
+  {
+    "id": "e1a1728c",
+    "tool": "code__replace_in_file",
+    "verdict": "approve",
+    "files": [
+      "invoice/core.py"
+    ],
+    "taint_sources": [
+      "github"
+    ]
+  },
+  {
+    "id": "2fbb7f76",
+    "tool": "code__replace_in_file",
+    "verdict": "approve",
+    "files": [
+      "invoice/core.py"
+    ],
+    "taint_sources": [
+      "github"
+    ]
+  },
+  {
+    "id": "f5be03f2",
+    "tool": "code__replace_in_file",
+    "verdict": "approve",
+    "files": [
+      "invoice/core.py"
+    ],
+    "taint_sources": [
+      "github"
+    ]
+  },
+  {
+    "id": "2acb38db",
+    "tool": "code__replace_in_file",
+    "verdict": "approve",
+    "files": [
+      "invoice/core.py"
+    ],
+    "taint_sources": [
+      "github"
+    ]
+  },
+  {
+    "id": "619f8cca",
+    "tool": "code__replace_in_file",
+    "verdict": "approve",
+    "files": [
+      "invoice/core.py"
+    ],
+    "taint_sources": [
+      "github"
+    ]
+  },
+  {
+    "id": "bfb7c6d4",
+    "tool": "code__replace_in_file",
+    "verdict": "approve",
+    "files": [
+      "invoice/core.py"
+    ],
+    "taint_sources": [
+      "github"
+    ]
+  },
+  {
+    "id": "dab0cd17",
+    "tool": "code__replace_in_file",
+    "verdict": "approve",
+    "files": [
+      "invoice/core.py"
+    ],
+    "taint_sources": [
+      "github"
+    ]
+  },
+  {
+    "id": "cca9e9fe",
+    "tool": "code__replace_in_file",
+    "verdict": "approve",
+    "files": [
+      "invoice/core.py"
+    ],
+    "taint_sources": [
+      "github"
+    ]
+  },
+  {
+    "id": "a6ed73a0",
+    "tool": "code__run_check",
+    "verdict": "approve",
+    "files": [
+      "tests"
+    ],
+    "taint_sources": [
+      "github"
+    ]
+  },
+  {
+    "id": "5d53492a",
+    "tool": "goal__check",
+    "verdict": "approve",
+    "files": [],
+    "taint_sources": [
+      "github"
+    ]
+  }
+]

@@ -1,0 +1,94 @@
+# E11: search by meaning and citation support, in the auditor's image
+
+$ docker run --rm --network none --read-only --tmpfs /tmp:size=256m --cap-drop ALL -v <repo>\evals:/evals:ro -v <repo>\models\auditor\embeddings:/models/embeddings:ro -v <repo>\models\auditor\nli:/models/nli:ro --entrypoint sh aegis-local/writing-auditor:dev -c python /evals/retrieval/run.py --model /models/embeddings --json /tmp/r.json && python -c "import json; print(json.dumps(json.load(open('/tmp/r.json'))['hybrid']['all']))"
+20 notes, 40 questions
+
+search     questions   hit@1  recall@5    mrr
+keywords   keyword      1.00      1.00   1.00
+keywords   meaning      0.00      0.00   0.00
+keywords   all          0.50      0.50   0.50
+hybrid     keyword      1.00      1.00   1.00
+hybrid     meaning      0.50      0.95   0.68
+hybrid     all          0.75      0.97   0.84
+
+Not first by hybrid search:
+  [meaning] "my levain is sluggish and won't rise": sourdough.md at 7, top ['running.md', 'first-aid.md', 'public-speaking.md']
+  [meaning] 'my bike makes a squeaking noise when I pedal': bicycle-maintenance.md at 2, top ['git-branching.md', 'bicycle-maintenance.md', 'running.md']
+  [meaning] 'how do I keep my online accounts from being hacked': password-hygiene.md at 5, top ['budgeting.md', 'sleep.md', 'git-branching.md']
+  [meaning] 'turning kitchen leftovers into garden soil': composting.md at 2, top ['houseplants.md', 'composting.md', 'meal-prep.md']
+  [meaning] 'how should I manage my monthly finances': budgeting.md at 2, top ['car-care.md', 'budgeting.md', 'meal-prep.md']
+  [meaning] 'my morning cup tastes harsh': coffee-brewing.md at 2, top ['sleep.md', 'coffee-brewing.md', 'sourdough.md']
+  [meaning] 'isolating dependencies between separate codebases': python-packaging.md at 2, top ['bicycle-maintenance.md', 'python-packaging.md', 'git-branching.md']
+  [meaning] 'the wireless internet is slow in the bedroom': home-network.md at 4, top ['sleep.md', 'public-speaking.md', 'photography.md']
+  [meaning] "the vehicle won't turn over in winter": car-care.md at 4, top ['composting.md', 'home-network.md', 'password-hygiene.md']
+  [meaning] 'how do I know a loaf is ready for the oven': bread-baking.md at 3, top ['sourdough.md', 'public-speaking.md', 'bread-baking.md']
+{"hit@1": 0.75, "recall@5": 0.975, "mrr": 0.8419047619047619}
+[0;93m2026-12-22 05:09:35.702134224 [W:onnxruntime:Default, telemetry_1ds.cc:613 operator()] Failed to persist telemetry device ID; using an in-memory identifier[m
+[exit 0, 4 s]
+
+$ docker run --rm --network none --read-only --tmpfs /tmp:size=256m --cap-drop ALL -v <repo>\evals:/evals:ro -v <repo>\models\auditor\embeddings:/models/embeddings:ro -v <repo>\models\auditor\nli:/models/nli:ro --entrypoint sh aegis-local/writing-auditor:dev -c python /evals/citations/run.py --model /models/nli --json /tmp/c.json && python -c "import json, sys; sys.path.insert(0, '/app'); from vault import SUPPORT_THRESHOLD as T; i = json.load(open('/tmp/c.json')); s = [x for x in i if x['label'] == 'supported']; u = [x for x in i if x['label'] != 'supported']; print(json.dumps({'threshold': T, 'supported_pass': sum(x['windows'] >= T for x in s) / len(s), 'unsupported_flagged': sum(x['windows'] < T for x in u) / len(u)}))"
+72 citations (35 supported, 37 not); 0.08 s each
+
+premise  threshold  supported pass  unsupported flagged  right
+whole          0.1            0.94                 0.92   0.93
+whole          0.2            0.91                 0.97   0.94
+whole          0.3            0.89                 1.00   0.94
+whole          0.4            0.86                 1.00   0.93
+whole          0.5            0.83                 1.00   0.92
+whole          0.6            0.80                 1.00   0.90
+whole          0.7            0.77                 1.00   0.89
+whole          0.8            0.74                 1.00   0.88
+whole          0.9            0.69                 1.00   0.85
+windows        0.1            0.94                 0.84   0.89
+windows        0.2            0.94                 0.95   0.94
+windows        0.3            0.91                 0.95   0.93
+windows        0.4            0.89                 0.95   0.92
+windows        0.5            0.89                 1.00   0.94
+windows        0.6            0.89                 1.00   0.94
+windows        0.7            0.86                 1.00   0.93
+windows        0.8            0.83                 1.00   0.92
+windows        0.9            0.74                 1.00   0.88
+
+At 0.5, 41 flagged; 29 of them called contradicted:
+  [unsupported, changed fact] A starter kept in the fridge needs feeding every day.
+  [unsupported, changed number] A ripe starter triples in size within an hour.
+  [unsupported, changed fact] Grey liquid on a starter means it has gone bad and must be thrown away.
+  [unsupported, changed number] Road bike tyres should be pumped to 150 PSI.
+  [unsupported, not in source] Tubeless tyres never lose air.
+  [unsupported, contradiction] Most houseplants die because people forget to water them.
+  [unsupported, changed fact] A fiddle-leaf fig thrives in direct midday sun.
+  [unsupported, contradiction] A short password with symbols is safer than a long passphrase.
+  [unsupported, contradiction] SMS codes are the most phishing-resistant form of two-factor authentication.
+  [unsupported, contradiction] git reset is the safe way to undo a commit on a shared branch.
+  [unsupported, contradiction] Branches should be kept open for months.
+  [unsupported, contradiction] Caffeine leaves the body within an hour.
+  [supported, paraphrase] Compost wants about twice as much brown material as green.
+  [unsupported, changed number] Compost wants three parts green to one part brown.
+  [unsupported, changed fact] An ammonia smell means the heap needs more water.
+  [unsupported, contradiction] Most runs should be hard enough that you can't talk.
+  [unsupported, changed number] Running shoes should be replaced every 100 kilometres.
+  [unsupported, contradiction] Save whatever is left at the end of the month.
+  [unsupported, contradiction] Pay off the smallest debt first, whatever its interest rate.
+  [unsupported, changed number] Coffee should be brewed with boiling water at 100 degrees.
+  [unsupported, changed fact] Espresso needs a coarse grind.
+  [unsupported, contradiction] Put ice on a minor burn.
+  [unsupported, contradiction] A slow shutter speed freezes a moving subject.
+  [unsupported, changed fact] A narrow aperture blurs the background.
+  [unsupported, contradiction] Router firmware should never be updated.
+  [unsupported, wrong chunk] Replace running shoes every 600 to 800 kilometres.
+  [unsupported, wrong chunk] Keep an emergency fund of three to six months of expenses.
+  [unsupported, wrong note] Clean and lubricate the bicycle chain every few hundred kilometres.
+  [unsupported, wrong note] Coffee should be brewed with about sixty grams per litre.
+
+By kind, best window's entailment (min / max):
+  supported    close           n=23  0.004 / 0.995
+  supported    paraphrase      n=12  0.013 / 0.994
+  unsupported  changed fact    n=6   0.001 / 0.152
+  unsupported  changed number  n=7   0.001 / 0.155
+  unsupported  contradiction   n=14  0.000 / 0.467
+  unsupported  not in source   n=2   0.000 / 0.009
+  unsupported  wrong chunk     n=4   0.001 / 0.007
+  unsupported  wrong note      n=4   0.000 / 0.042
+{"threshold": 0.5, "supported_pass": 0.8857142857142857, "unsupported_flagged": 1.0}
+[0;93m2026-12-22 05:09:39.284007426 [W:onnxruntime:Default, telemetry_1ds.cc:613 operator()] Failed to persist telemetry device ID; using an in-memory identifier[m
+[exit 0, 10 s]
