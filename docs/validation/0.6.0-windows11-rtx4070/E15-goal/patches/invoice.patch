@@ -1,0 +1,76 @@
+diff --git a/invoice/core.py b/invoice/core.py
+index c7327cf..6d06764 100644
+--- a/invoice/core.py
++++ b/invoice/core.py
+@@ -2,8 +2,9 @@
+ 
+ from __future__ import annotations
+ 
++import re
+ from dataclasses import dataclass
+-from decimal import Decimal
++from decimal import Decimal, ROUND_HALF_UP
+ 
+ CENT = Decimal("0.01")
+ TAX_RATES = {"OR": Decimal("0"), "WA": Decimal("0.065"), "CA": Decimal("0.0725")}
+@@ -17,20 +18,55 @@ class Line:
+ 
+ 
+ def parse_line(text: str) -> Line:
+-    raise NotImplementedError
++    m = re.fullmatch(r"\s*(\d+)\s+x\s+(.+?)\s+@\s+(\d+(?:\.\d{1,2})?)\s*", text)
++    if m is None:
++        raise ValueError(f"Invalid line: {text!r}")
++    quantity = int(m.group(1))
++    name = m.group(2)
++    if quantity < 1 or not name:
++        raise ValueError(f"Invalid line: {text!r}")
++    return Line(quantity, name, Decimal(m.group(3)))
+ 
+ 
+ def subtotal(lines: list[Line]) -> Decimal:
+-    raise NotImplementedError
++    total = sum((line.quantity * line.unit_price for line in lines), Decimal("0"))
++    return total.quantize(CENT, rounding=ROUND_HALF_UP)
+ 
+ 
+ def apply_discount(amount: Decimal, code: str) -> Decimal:
+-    raise NotImplementedError
++    if not code.strip():
++        return amount
++    key = code.strip().upper()
++    if key == "SAVE10":
++        result = amount * Decimal("0.90")
++    elif key == "FLAT5":
++        result = amount - Decimal("5.00")
++    else:
++        raise ValueError(f"Unknown discount code: {code!r}")
++    if result < 0:
++        result = Decimal("0")
++    return result.quantize(CENT, rounding=ROUND_HALF_UP)
+ 
+ 
+ def add_tax(amount: Decimal, region: str) -> Decimal:
+-    raise NotImplementedError
++    rate = TAX_RATES[region]
++    return (amount * (1 + rate)).quantize(CENT, rounding=ROUND_HALF_UP)
+ 
+ 
+ def render(lines: list[Line], code: str = "", region: str = "OR") -> str:
+-    raise NotImplementedError
++    rows: list[str] = []
++    for line in lines:
++        amount = (line.quantity * line.unit_price).quantize(CENT, rounding=ROUND_HALF_UP)
++        label = f"{line.quantity} x {line.name}"
++        rows.append(f"{label:<27}{amount:>5.2f}")
++    sub = subtotal(lines)
++    rows.append(f"{'Subtotal':<27}{sub:>5.2f}")
++    discounted = apply_discount(sub, code)
++    if code.strip():
++        label = f"Discount ({code.strip().upper()})"
++        rows.append(f"{label:<27}{discounted - sub:>5.2f}")
++    tax = (discounted * TAX_RATES[region]).quantize(CENT, rounding=ROUND_HALF_UP)
++    total = discounted + tax
++    rows.append(f"{'Tax (' + region + ')':<27}{tax:>5.2f}")
++    rows.append(f"{'Total':<27}{total:>5.2f}")
++    return "\n".join(rows) + "\n"

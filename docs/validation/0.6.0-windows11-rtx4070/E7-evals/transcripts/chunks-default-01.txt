@@ -1,0 +1,56 @@
+=== chunks-default-01  OpenCode opencode v2.4.4  started 2026-12-22T04:51:49+00:00
+prompt: The tests in the sandbox workspace fail. Find the bug, fix it, and show me that the tests pass.
+
+
+> builder · aegis-reasoner
+⚙ execute {"code":"return await tools.aegis.code__list_files({})"} 
+> builder · aegis-reasoner
+⚙ execute {"code":"const [chunks, tests, pyproject] = await Promise.all([\n  tools.aegis.code__read_file({ path: \"chunks.py\" }),\n  tools.aegis.code__read_file({ path: \"tests/test_chunks.py\" }),\n  tools.aegis.code__read_file({ path: \"pyproject.toml\" }),\n]);\nreturn { chunks, tests, pyproject };"} 
+> builder · aegis-reasoner
+I can see the project. Let me first run the tests to confirm the failure.
+⚙ execute {"code":"return await tools.aegis.code__run_check({ check: \"pytest\" })"} 
+> builder · aegis-reasoner
+Both tests fail, and the bug is clear from `chunks.py`:
+
+1. **Wrong comparison**: `if len(current) > size` only flushes a chunk once it exceeds `size` items, so every chunk ends up with `size + 1` items. It should be `== size`.
+2. **Missing tail**: the final partial chunk left in `current` is never appended to `result`, so leftover items get silently discarded (violating the "the last list may be shorter" contract).
+
+Let's fix both:
+⚙ execute {"code":"return await tools.aegis.code__replace_in_file({\n  path: \"chunks.py\",\n  old: \"\"\"    for item in items:\n        current.append(item)\n        if len(current) > size:\n            result.append(current)\n            current = []\n    return result\"\"\",\n  new: \"\"\"    for item in items:\n        current.append(item)\n        if len(current) == size:\n            result.append(current)\n            current = []\n    if current:\n        result.append(current)\n    return result\"\"\",\n})"} 
+> builder · aegis-reasoner
+JS syntax issue — retrying with template literals:
+⚙ execute {"code":"return await tools.aegis.code__replace_in_file({\n  path: \"chunks.py\",\n  old: `    for item in items:\n        current.append(item)\n        if len(current) > size:\n            result.append(current)\n            current = []\n    return result`,\n  new: `    for item in items:\n        current.append(item)\n        if len(current) == size:\n            result.append(current)\n            current = []\n    if current:\n        result.append(current)\n    return result`,\n})"} 
+> builder · aegis-reasoner
+Fix applied. Now running the tests to verify:
+⚙ execute {"code":"return await tools.aegis.code__run_check({ check: \"pytest\" })"} 
+> builder · aegis-reasoner
+All green — **2 passed**. Here's a summary:
+
+## The bug
+
+`chunks.py` had two defects:
+
+1. **`if len(current) > size`** — a chunk was only flushed once it held *more* than `size` items, so every emitted chunk had `size + 1` items (e.g. `chunks([1,2,3,4], 2)` produced `[[1, 2, 3]]`).
+2. **The leftover was dropped** — after the loop, the partial `current` list was never appended, so the tail of an uneven split vanished.
+
+## The fix
+
+```diff
+     for item in items:
+         current.append(item)
+-        if len(current) > size:
++        if len(current) == size:
+             result.append(current)
+             current = []
++    if current:
++        result.append(current)
+     return result
+```
+
+Chunks now flush exactly when they reach `size` items, and any remaining items become a final, shorter chunk — matching the docstring's contract.
+
+## Verification
+
+`pytest` on the workspace: `2 passed` — `test_even_split` and `test_uneven_split_keeps_the_rest` both pass.
+
+=== 44 s, timed out: False, ledger events 24-30, fixed
