@@ -1,7 +1,7 @@
 # Aegis-Local: the road to 1.0
 
 This document takes the extension notes (a shared kernel with three swappable modules, and a
-four-layer "world-model harness") and sets them against what Aegis-Local is and what 0.6 builds.
+four-layer "world-model harness") and sets them against what Aegis-Local is and what 0.6 built.
 It ends in phases from 0.7 to 1.0, each item with a test that says when it is done, in the same
 form as [PLAN.md §9](PLAN.md#9-milestones-and-acceptance-criteria).
 
@@ -65,8 +65,8 @@ are a coding and proof workbench sitting on the kernel. Porting it onto the modu
 ### Where the notes don't fit as written
 
 1. **The guard can't sit in a 30 to 100 Hz loop.** It is an HTTP proxy that writes SQLite for
-   every call, and the 9B tier runs at a few tokens a second per decision, not 50 decisions a
-   second. In module A the airlock has to gate the executive's *intents* (a waypoint, a mission
+   every call, and a tier-1 decision takes seconds of generation (Qwen4-35B-A3B runs at about 46
+   tokens a second on the reference machine), not 50 decisions a second. In module A the airlock has to gate the executive's *intents* (a waypoint, a mission
    leg, a game objective) at a low rate. The reflex loop needs a deterministic envelope inside the
    module, and for the drone the flight controller's own failsafes must stay the authority: geofence,
    altitude limit, return on low battery. The guard is defence in depth there, never the last line.
@@ -86,8 +86,8 @@ are a coding and proof workbench sitting on the kernel. Porting it onto the modu
 4. **A private cloud node is a non-goal too.** §VI's edge/cloud split runs against goal 1 (one
    local machine) and the "multi-user or server" non-goal. A second machine on the user's own LAN
    might be acceptable. It reopens the loopback-only rule that G2 is testing now (decision D2).
-5. **Hot-swapping is bounded by VRAM.** On the reference machine (RTX 4070, 12 GB) the 9B tier
-   uses almost all of it. "Swapping in" a module means stopping one `llama-server` and starting
+5. **Hot-swapping is bounded by VRAM.** On the reference machine (RTX 4070, 12 GB) tier 1,
+   Qwen4-35B-A3B, fills it, with some of its experts in system RAM. "Swapping in" a module means stopping one `llama-server` and starting
    another, plus its workers. That takes seconds to tens of seconds, not milliseconds, and the
    kernel stays resident on the CPU tier. That is fine for B and C, and for A only between
    missions, never during one.
@@ -172,9 +172,10 @@ The sources found for them are at the end.
 IDs: **K** kernel, **W** workbench, **C** studio, **B** operator, **A** sensorimotor, **E** release
 validation. Sizes as in PLAN: S, M, L.
 
-### 0.6 (in progress): unchanged
+### 0.6: released
 
-Finish A5 and A6, the G items, and R5. Three of these matter for what follows:
+0.6.0 shipped A5 and A6, the G items and R5 ([validation](validation/0.6.0-windows11-rtx4070/README.md)).
+Three of these matter for what follows:
 - G7, the CaMeL design doc, is the basis for B's handling of web content.
 - A5's long-horizon fixtures are the model for every module's evals.
 - A6's playbooks become tier 2 (K8).
@@ -359,7 +360,7 @@ and the user's local rules for flying.
 | Swap time makes modules feel heavy | Measure it in K1. Keep tier 0 and the kernel resident on the CPU. Offer "pinned" modules for users with more VRAM |
 | Memory poisoning through tiers 2 and 3 | Provenance and taint on every entry. Writes to tier 2 only through a person. Graph nodes from untrusted input stay marked |
 | The operator's injection surface is far larger than GitHub issues | B5 (planner programs) before real accounts. Drafts only. An allowlist per goal |
-| A local 9B executive is too weak for long-horizon game or flight missions | A is experimental. Lumine 2 reports a 10B agent built on Qwen3.5-9B, the reference tier-1 model, but it was trained for play. Aegis's executive isn't, so A5m and A4m measure what an untrained executive can do |
+| A local executive is too weak for long-horizon game or flight missions | A is experimental. Lumine 2 reports a 10B agent built on Qwen3.5-9B, the reference tier-1 model before 0.6, but it was trained for play. Aegis's executive, now Qwen4-35B-A3B, isn't, so A5m and A4m measure what an untrained executive can do |
 | Scope: three modules on a one-maintainer project | One module a release. A can slip past 1.0 without blocking it (D3) |
 | Scope: eleven games on top of the drone | One game per genre first, the second only once the first gives clean results. Only cycles 0 and 1 count towards 1.0 (D7) |
 | The local LLM is too slow for anything but turn-based games | That is H4's question, and a slow result is still published. It points at distillation and generated controllers |
