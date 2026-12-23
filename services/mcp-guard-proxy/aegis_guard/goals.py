@@ -51,6 +51,7 @@ unnoticed.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import posixpath
 import re
@@ -582,12 +583,14 @@ class GoalServer:
         upstreams: dict[str, Any],
         roles: Any = dict,
         stopped: Callable[[str], bool] = lambda chat: False,
+        calling: Callable[[str], Any] = contextlib.nullcontext,
     ) -> None:
         self.spec = spec  # a trusted ServerSpec named "goal"
         self.store = store
         self.upstreams = upstreams  # the guard's servers, which run the checks
         self.roles = roles  # () -> the policy's subagent roles, by name
         self.stopped = stopped  # whether a chat is paused or has spent its calls, so can do no more
+        self.calling = calling  # around a check's call to a server, so unloading its module waits for it
         self.task_failures = 0  # failed checks after which a task moves to tier 2 (escalation.py); 0: never
 
     async def list_tools(self) -> list[dict[str, Any]]:
@@ -988,12 +991,14 @@ class GoalServer:
         try:
             if check["kind"] == "run_check":
                 args = {"check": check["check"], **({"path": check["path"]} if check.get("path") else {})}
-                result = await code.call_tool("run_check", args)
+                with self.calling("code"):
+                    result = await code.call_tool("run_check", args)
                 return not result.get("isError", False), _first_text(result), False
             lean = self.upstreams.get("lean")
             if lean is None:
                 return False, "the Lean worker isn't running (`python aegis.py lean enable`, then `up`)", False
-            read = await code.call_tool("read_file", {"path": check["path"], "end_line": 800})
+            with self.calling("code"):
+                read = await code.call_tool("read_file", {"path": check["path"], "end_line": 800})
             if read.get("isError"):
                 return False, _first_text(read), False
             numbered = _first_text(read, limit=10**6).split("\n")
@@ -1009,7 +1014,8 @@ class GoalServer:
             # Lean says which axioms each kept theorem rests on: sorry, native_decide and a new axiom show there.
             names = kept_theorems(source, keep)
             probe, first = axiom_probe(source, names)
-            result = _structured(await lean.call_tool("check_lean_file", {"source": probe}))
+            with self.calling("lean"):
+                result = _structured(await lean.call_tool("check_lean_file", {"source": probe}))
             messages = result.get("messages", [])
             ok = result.get("ok") is True and result.get("uses_sorry") is False
             head = f"Lean: ok={result.get('ok')}, uses_sorry={result.get('uses_sorry')}"

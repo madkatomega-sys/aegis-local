@@ -15,6 +15,10 @@ All notable changes to this project are recorded here. The format follows
   tools, loosens a rule in `config/policy.yaml`, goes below the default approvals, or turns off taint for its own
   untrusted server. On every call it keeps the stricter of the two decisions. `aegis.py policy show` prints the
   merged policy, and `policy show TOOL` one tool's.
+- The code, math and writing workers are a module, `workbench` (K3), which `aegis.py up` loads. Nothing changes
+  unless you unload it. `lean enable` now has `up` load the Lean module. A manifest can name several servers.
+  **If you edited `config/mcp-servers.yaml`,** take its `math`, `code`, `writing` and `lean` entries out. The code
+  server's `trust` is in `config/modules/workbench.toml`. Plain `docker compose up` no longer starts the workers.
 
 ## [0.6.0] - 2026-12-21
 

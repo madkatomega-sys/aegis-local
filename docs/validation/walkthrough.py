@@ -204,13 +204,14 @@ def main() -> int:
     log(f"# Walkthrough ({args.label}) on profile {args.profile}, commit {commit}")
     log(f"llama-server: {cfg.get('AEGIS_LLAMA_SERVER')}")
     log(f"tier0 model: {cfg.get('AEGIS_TIER0_MODEL')}\ntier1 model: {cfg.get('AEGIS_TIER1_MODEL')}")
+    compose = ["docker", "compose", "--profile", "workbench", "-f", "docker-compose.yml",
+               "-f", "tests/smoke/compose.fixtures.yml"]  # fmt: skip
     try:
         run("Doctor", [PY, "aegis.py", "doctor", "--profile", args.profile])
         run("Start the tiers and the stack", [PY, "aegis.py", "up", "--profile", args.profile, "--no-build"])
         run("Status", [PY, "aegis.py", "status"])
 
         tokens = aegis.read_env_file(aegis.TOKENS)
-        compose = ["docker", "compose", "-f", "docker-compose.yml", "-f", "tests/smoke/compose.fixtures.yml"]
         profile = aegis.load_profile(args.profile)
         env = {
             **tokens,
@@ -229,6 +230,7 @@ def main() -> int:
         if args.reasoner_schema_runs:
             smoke.check_reasoner_schema(aegis.ROUTER, args.reasoner_schema_runs)
         smoke.check_guard(guard)
+        smoke.check_unload(guard)
         smoke.check_isolation(compose)
         smoke.check_prepare(compose)
 
@@ -239,7 +241,7 @@ def main() -> int:
     finally:
         run(
             "Remove the stack and its volumes",
-            ["docker", "compose", "-f", "docker-compose.yml", "-f", "tests/smoke/compose.fixtures.yml", "down", "-v"],
+            [*compose, "down", "-v"],
             check_ok=False,
         )
         run("Stop everything", [PY, "aegis.py", "down"])

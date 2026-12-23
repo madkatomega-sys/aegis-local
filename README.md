@@ -135,7 +135,8 @@ aegis-local/
 ├── config/
 │   ├── router.yaml           Model aliases, tiers, routing rules, token caps
 │   ├── policy.yaml           Loop breaker, budgets, taint and approval rules
-│   ├── mcp-servers.yaml      Upstream tool servers and their trust levels
+│   ├── modules/*.toml        Tool servers that load and unload: the workbench, Lean
+│   ├── mcp-servers.yaml      The other tool servers (GitHub, web) and their trust levels
 │   ├── opencode.json         Drop-in OpenCode configuration
 │   ├── models.toml           Model files by repository, size and SHA-256
 │   ├── agents/               planner, builder, verifier, reviewer, researcher, essayist prompts

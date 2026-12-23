@@ -258,7 +258,7 @@ triggers. (The sandbox limits the damage such weights could do, but detecting th
   `--allow-source-builds` also runs each package's build script, with network access, in the
   install container.
 - **The code worker trusts its workspace by default.** Set the `code` server to `untrusted` in
-  `config/mcp-servers.yaml` when you load a repository you didn't write, so its file contents
+  `config/modules/workbench.toml` when you load a repository you didn't write, so its file contents
   and test output taint the session.
 - **The Linux network binding is checked from the machine itself, not from another one.** Under WSL2
   with Docker Desktop, `llama-server` listens on loopback and nothing answered on the LAN address

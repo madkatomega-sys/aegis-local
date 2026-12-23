@@ -1,6 +1,6 @@
-# Modules: loading and unloading on demand (K1)
+# Modules: loading and unloading on demand (K1 to K3)
 
-Status: **K1's design, with its first module, Lean.** [ROADMAP-1.0.md](../ROADMAP-1.0.md) says what modules
+Status: **built, with two modules: the workbench (code, math and writing) and Lean.** [ROADMAP-1.0.md](../ROADMAP-1.0.md) says what modules
 are for. This page says how one is loaded.
 
 ## What a module is
@@ -17,8 +17,9 @@ description = "Lean 4 proof checking."
 compose_profile = "lean"       # in docker-compose.yml, so `up` alone doesn't start them
 services = ["lean-worker"]
 vram_gb = 0                    # what the workers themselves add on the GPU
+# with_embeddings = ["qdrant"] # optional: started too when the writing auditor's embedding model is installed
 
-[tools]
+[[tools]]                      # one for each server
 namespace = "lean"             # the guard's prefix: lean__check_lean_file
 url = "http://lean-worker:8000/mcp"
 trust = "trusted"
@@ -52,6 +53,32 @@ refused, so a setting that does nothing can't look as if it does.
 5. **Loaded modules survive a restart of the guard**, which keeps their names in its data volume. `down`
    unloads everything. `up` on a running stack keeps what is loaded.
 6. **A failed load is undone,** in reverse order, back to the profile's own tier 1.
+
+## The workbench (K3)
+
+Today's stack is on this format too. `config/modules/workbench.toml` has the code, math and writing workers, and
+`up` loads it. To the user nothing changes; what does is that it can be taken away:
+
+```bash
+python aegis.py module unload workbench   # no code, math or writing tools, and no workers
+python aegis.py module load workbench
+```
+
+- **What `up` loads:** the workbench, and Lean if `lean enable` set it in `.env`. `module load` and
+  `module unload` change that until the next `down`, and an `up` in between keeps the change.
+- **A module's servers come and go together.** If one doesn't answer, none of the module's tools are offered.
+  Unloading waits for calls to all of them, and for a goal's own checks.
+- **The workbench's rules stay in `config/policy.yaml`.** They are the user's to loosen as well as to tighten:
+  `when_carrying` on patches, for example, or `never` for reindexing the vault, which is how it ships. A
+  module may only tighten, so a rule moved into a manifest would lose that. Lean's one rule did move.
+- **Trust is in the manifest.** For a repository you didn't write, set the `code` server to `untrusted` in
+  `workbench.toml` and run `up`. `up` restarts the guard when a manifest changes.
+- **Lean is a module of its own,** because its image is 4.5 GB and most people leave it off.
+- **`up` fails if a module can't load,** with the reason, rather than leaving a stack with no tools.
+- **Plain `docker compose up` starts no workers.** They have Compose profiles now. Use `aegis.py up`.
+
+If you changed `config/mcp-servers.yaml`, take its `math`, `code`, `writing` and `lean` entries out when you
+update. The guard refuses to load a module whose tools that file already offers.
 
 ## A module's policy (K2)
 
@@ -135,5 +162,3 @@ Bare-metal Linux hasn't been run.
 - **Check a rule against the truth.** If a manifest says a tool that changes things only reads, the guard
   believes it, as it believes `policy.yaml`. Read a manifest's rules before you load it.
 - **Work beside tier 2 or vLLM.** A module with a model is refused when the profile runs either one.
-- **Cover today's stack.** The workbench becomes a module in K3. Until then `lean enable` still works, and
-  a Lean turned on that way can't also be loaded as a module.

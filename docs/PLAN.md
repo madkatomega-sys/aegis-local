@@ -49,9 +49,10 @@ it doesn't make the harness unnecessary.
 1. Run entirely on one local machine (Windows 11 or Linux), with no cloud dependency required.
 2. Enforce safety and reliability *out of process*, at network and protocol boundaries the model
    and the IDE can't bypass.
-3. Make four kinds of work trustworthy: **coding, math, physics, and writing**, each paired with
-   a deterministic verifier.
-4. Stay model-agnostic. Any model that llama.cpp (or another OpenAI-compatible server) can serve
+3. Make each kind of work trustworthy. The kernel (the guard, the router and the ledger) gives every
+   module the same guarantees, and each module pairs its work with deterministic verifiers of its own and
+   says what they can't check. The workbench is the first: **coding, math, physics, and writing**.
+4. Stay model-agnostic, the modules included. Any model that llama.cpp (or another OpenAI-compatible server) can serve
    should work. GPU profiles are suggestions, not requirements.
 5. Stay IDE-agnostic at the core. OpenCode is the first-class frontend, but the router speaks the
    OpenAI API and the guard speaks standard MCP, so other clients can attach.
@@ -193,8 +194,8 @@ Each stage closes one failure mode. Stages are listed in dependency order.
     breaker. Near-identical is measured with deterministic text similarity; an embedding
     similarity is built and tested but not wired in ([design/embeddings.md](design/embeddings.md#the-breaker)).
   - **Budgets.** Hard caps on tool calls per session and on consecutive failures.
-  - **Taint labels.** Each upstream server has a trust level in `config/mcp-servers.yaml`. Output
-    from `untrusted` sources marks the session tainted (a high-water mark that never goes back
+  - **Taint labels.** Each upstream server has a trust level, in its module's manifest
+    (`config/modules`) or `config/mcp-servers.yaml`. Output from `untrusted` sources marks the session tainted (a high-water mark that never goes back
     down within a session).
   - **Quarantine.** Raw untrusted output is passed through the extractor (Tier 0 until 0.6, now Tier 1) with a fixed
     schema before it is returned, so a privileged model reads fields, not free text.

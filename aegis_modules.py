@@ -22,14 +22,19 @@ ADDRESS = re.compile(r"http://(?!localhost\b)[a-z][a-z0-9-]*(:\d+)?/\S*")  # a s
 # section -> key -> (type, required)
 KEYS: dict[str, dict[str, tuple[Any, bool]]] = {
     "module": {"format": (int, True), "name": (str, True), "description": (str, True)},
-    "workers": {"compose_profile": (str, True), "services": (list, True), "vram_gb": ((int, float), True)},
-    "tools": {
-        "namespace": (str, True),
-        "url": (str, True),
-        "trust": (str, True),
-        "extractor": (str, False),
-        "origins": (bool, False),
+    "workers": {
+        "compose_profile": (str, True),
+        "services": (list, True),
+        "with_embeddings": (list, False),  # started too when the writing auditor's embedding model is installed
+        "vram_gb": ((int, float), True),
     },
+}
+TOOL_KEYS: dict[str, tuple[Any, bool]] = {  # of each [[tools]], one per server
+    "namespace": (str, True),
+    "url": (str, True),
+    "trust": (str, True),
+    "extractor": (str, False),
+    "origins": (bool, False),
 }
 MODEL_KEYS: dict[str, tuple[Any, bool]] = {
     "model": (str, False),
@@ -58,9 +63,14 @@ def _check(where: str, table: Any, keys: dict[str, tuple[Any, bool]]) -> list[st
 
 def validate(manifest: dict[str, Any], stem: str, profiles: list[str]) -> list[str]:
     """What is wrong with a manifest; empty when nothing is. `stem` is its file's name."""
-    problems = [f"[{key}] isn't a section" for key in manifest if key not in (*KEYS, "model", "policy")]
+    problems = [f"[{key}] isn't a section" for key in manifest if key not in (*KEYS, "tools", "model", "policy")]
     for section, keys in KEYS.items():
         problems += _check(section, manifest.get(section), keys)
+    servers = manifest.get("tools")
+    if not isinstance(servers, list) or not servers:
+        return [*problems, "missing [[tools]], one for each server"]
+    for number, tools in enumerate(servers, 1):
+        problems += _check(f"tools {number}", tools, TOOL_KEYS)
     models = manifest.get("model", {})
     if not isinstance(models, dict):
         return [*problems, "[model] must hold one table per profile"]
@@ -76,13 +86,17 @@ def validate(manifest: dict[str, Any], stem: str, profiles: list[str]) -> list[s
         problems.append(f"module.name must be the file's name, {stem!r}, in lower case")
     if not manifest["workers"]["services"]:
         problems.append("workers.services is empty")
-    tools = manifest["tools"]
-    if not NAMESPACE.fullmatch(tools["namespace"]) or tools["namespace"] == "goal":
-        problems.append(f"tools.namespace can't be {tools['namespace']!r}")
-    if not ADDRESS.fullmatch(tools["url"]):
-        problems.append("tools.url must be http:// and a service on the internal networks")
-    if tools["trust"] not in ("trusted", "untrusted"):
-        problems.append("tools.trust must be trusted or untrusted")
+    names = [tools["namespace"] for tools in servers]
+    if len(set(names)) < len(names):
+        problems.append("two [[tools]] have the same namespace")
+    for tools in servers:
+        name = tools["namespace"]
+        if not NAMESPACE.fullmatch(name) or name == "goal":
+            problems.append(f"a [[tools]] namespace can't be {name!r}")
+        if not ADDRESS.fullmatch(tools["url"]):
+            problems.append(f"{name}: url must be http:// and a service on the internal networks")
+        if tools["trust"] not in ("trusted", "untrusted"):
+            problems.append(f"{name}: trust must be trusted or untrusted")
     return problems
 
 

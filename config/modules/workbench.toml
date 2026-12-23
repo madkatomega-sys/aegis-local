@@ -1,0 +1,33 @@
+# The workbench: code, math and writing, each with its worker. `python aegis.py up` loads it unless you
+# unloaded it. docs/design/modules.md has the format.
+#
+# These tools' rules are in config/policy.yaml, not here: they are yours to loosen as well as to tighten, and a
+# module may only tighten. Lean is a module of its own (lean.toml), because its image is large.
+
+[module]
+format = 1
+name = "workbench"
+description = "Code, math and writing: the sandboxed workers behind the coding and essay agents."
+
+[workers]
+compose_profile = "workbench"
+services = ["code-worker", "math-physics-mcp", "writing-auditor"]
+with_embeddings = ["qdrant"]   # the writing auditor's vector store, when its embedding model is installed
+vram_gb = 0
+
+[[tools]]
+namespace = "code"
+url = "http://code-worker:8000/mcp"
+# Set to "untrusted" when the workspace holds a repository you didn't write, then run `python aegis.py up`. Its
+# files and test output can contain text aimed at the model.
+trust = "trusted"
+
+[[tools]]
+namespace = "math"
+url = "http://math-physics-mcp:8000/mcp"
+trust = "trusted"
+
+[[tools]]
+namespace = "writing"
+url = "http://writing-auditor:8000/mcp"
+trust = "trusted"

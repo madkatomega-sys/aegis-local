@@ -72,7 +72,7 @@ TOKENS = STATE / "tokens.env"
 IMAGES = STATE / "images.env"
 PROFILES = ROOT / "config" / "profiles"
 MODULES = ROOT / "config" / "modules"
-MODULES_LOADED = STATE / "modules.json"  # what `module load` loaded; `up` keeps it, `down` forgets it
+MODULES_LOADED = STATE / "modules.json"  # what `module load` and `unload` changed; `up` keeps it, `down` forgets it
 MODELS_FILE = ROOT / "config" / "models.toml"
 MODELS_DIR = ROOT / "models"  # ignored by Git
 # The writing auditor's models: mounted read-only into its sandbox at /models.
@@ -788,8 +788,10 @@ def config_hash() -> str:
     """Changes when a config file that containers mount does. Compose doesn't notice such a change itself, so a
     service would go on with the settings it started with."""
     digest = hashlib.sha256()
-    for name in ("mcp-servers.yaml", "policy.yaml", "router.yaml", "web-sources.toml"):
-        digest.update((ROOT / "config" / name).read_bytes())
+    folder = ROOT / "config"
+    names = ("mcp-servers.yaml", "policy.yaml", "router.yaml", "web-sources.toml")
+    for path in (*(folder / name for name in names), *sorted((folder / "modules").glob("*.toml"))):
+        digest.update(path.read_bytes())
     return digest.hexdigest()[:16]
 
 
@@ -1180,17 +1182,15 @@ def cmd_up(args: argparse.Namespace) -> int:
     host = llama_bind_host(cfg, runtime)
     env = {**tokens}
     passed = ("AEGIS_VAULT_PATH", "AEGIS_GITHUB_ENABLED", "GITHUB_PAT", "AEGIS_WEB_ENABLED", "AEGIS_WEB_CONTACT")
-    for key in (*passed, "AEGIS_LEAN_ENABLED"):
+    for key in passed:
         if cfg.get(key):
             env[key] = cfg[key]
     compose_profiles = ["web"] if web_enabled(cfg) else []
-    if lean_enabled(cfg):
-        compose_profiles.append("lean")
-    modules = loaded_modules()
+    modules = [read_module(name) for name in wanted_modules(cfg)]
     compose_profiles += [m["workers"]["compose_profile"] for m in modules]
     module_tier1 = next((m for m in modules if name in m.get("model", {})), None)
     AUDITOR_MODELS.mkdir(parents=True, exist_ok=True)  # mounted read-only into the writing auditor
-    if embeddings_installed():
+    if embeddings_installed() and any(m["workers"].get("with_embeddings") for m in modules):
         # Qdrant holds the writing auditor's vectors; it runs only when there's a model to make them.
         compose_profiles.append("embeddings")
         env["AEGIS_QDRANT_KEY"] = ensure_secret("AEGIS_QDRANT_KEY")
@@ -1284,8 +1284,10 @@ def cmd_up(args: argparse.Namespace) -> int:
         compose(runtime, "--profile", "web", "rm", "--stop", "--force", *WEB_SERVICES, env=env, capture=True)
     if "embeddings" not in compose_profiles:
         compose(runtime, "--profile", "embeddings", "rm", "--stop", "--force", "qdrant", env=env, capture=True)
-    if "lean" not in compose_profiles:
-        compose(runtime, "--profile", "lean", "rm", "--stop", "--force", "lean-worker", env=env, capture=True)
+    for unwanted in manifests():
+        if (profile_of := unwanted["workers"]["compose_profile"]) not in compose_profiles:
+            services = unwanted["workers"]["services"]
+            compose(runtime, "--profile", profile_of, "rm", "--stop", "--force", *services, env=env, capture=True)
     # --wait returns once every container's health check passes, so the stack is usable on return.
     # vLLM loads the model and compiles for this GPU on start: minutes, the first time.
     wait = str(int(max(args.timeout, 900))) if "vllm" in compose_profiles else "180"
@@ -1294,20 +1296,25 @@ def cmd_up(args: argparse.Namespace) -> int:
     if compose(runtime, *up_args, "--wait", "--wait-timeout", wait, env=env).returncode != 0:
         hint = f"; `docker compose logs {VLLM_SERVICE}` for vLLM" if "vllm" in compose_profiles else ""
         die(f"container stack failed to start or become healthy; see `docker compose logs`{hint}")
-    sync_modules(modules)
+    in_step = sync_modules(modules)
     print(f"router: {ROUTER}/v1    guard: {GUARD}/mcp")
     print("next: python aegis.py opencode   (or run `python aegis.py env` and start opencode yourself)")
-    return 0
+    return 0 if in_step else 1
 
 
 def cmd_down(args: argparse.Namespace) -> int:
     cfg = settings()
     runtime = detect_runtime(cfg)
     if runtime:
-        profiles = ("--profile", "web", "--profile", "embeddings", "--profile", "lean", "--profile", "vllm")
-        for module in loaded_modules():
-            profiles += ("--profile", module["workers"]["compose_profile"])
-        compose(runtime, *profiles, "down", env=read_env_file(TOKENS))
+        # The shipped ones by name too, so a manifest that can't be read any more doesn't leave its workers running.
+        names = {"web", "embeddings", "vllm", "workbench", "lean"}
+        names |= {module["workers"]["compose_profile"] for module in manifests()}
+        compose(
+            runtime,
+            *(part for name in sorted(names) for part in ("--profile", name)),
+            "down",
+            env=read_env_file(TOKENS),
+        )
     MODULES_LOADED.unlink(missing_ok=True)
     stop_tiers()
     return 0
@@ -1392,7 +1399,7 @@ def cmd_lean(args: argparse.Namespace) -> int:
             shutil.copyfile(ROOT / ".env.example", env_file)
         on = args.action == "enable"
         set_env_values(env_file, {"AEGIS_LEAN_ENABLED": "true" if on else "false"})
-        then = "starts the Lean worker (its image is about 4.5 GB)." if on else "stops it. Mathlib stays."
+        then = "loads the Lean module (its image is about 4.5 GB)." if on else "unloads it. Mathlib stays."
         print(f"AEGIS_LEAN_ENABLED={'true' if on else 'false'} in .env; `python aegis.py up` {then}")
         return 0
     cfg = settings()
@@ -1447,27 +1454,48 @@ def read_module(name: str) -> dict[str, Any]:
         die(str(exc))
 
 
-def loaded_modules() -> list[dict[str, Any]]:
-    """The manifests of the modules `module load` loaded. One that can't be read any more is left out, so it
-    can't keep `down` from stopping the rest."""
+def manifests() -> list[dict[str, Any]]:
+    """Every manifest that can be read; one that can't be is named and left out."""
     import aegis_modules
 
-    try:
-        names = json.loads(MODULES_LOADED.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return []
     found = []
-    for name in names:
+    for path in sorted(MODULES.glob("*.toml")):
         try:
-            found.append(aegis_modules.read(MODULES / f"{name}.toml", list_profiles()))
+            found.append(aegis_modules.read(path, list_profiles()))
         except ValueError as exc:
-            print(f"module {name} is left out: {exc}")
+            print(f"module {path.stem} is left out: {exc}")
     return found
 
 
-def remember_modules(modules: list[dict[str, Any]]) -> None:
+def default_modules(cfg: dict[str, str]) -> set[str]:
+    """What `up` loads when nobody has said otherwise since the last `down`."""
+    return {"workbench", *(["lean"] if lean_enabled(cfg) else [])}
+
+
+def module_changes() -> tuple[set[str], set[str]]:
+    """What was loaded, and unloaded, by hand since the last `down`."""
+    try:
+        saved = json.loads(MODULES_LOADED.read_text(encoding="utf-8"))
+        return set(saved["loaded"]), set(saved["unloaded"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return set(), set()
+
+
+def wanted_modules(cfg: dict[str, str]) -> list[str]:
+    loaded, unloaded = module_changes()
+    return sorted((default_modules(cfg) | loaded) - unloaded)
+
+
+def remember_module(cfg: dict[str, str], name: str, on: bool) -> None:
+    """Keep only what differs from the defaults, so `lean disable` still turns off a Lean that .env turned on."""
+    loaded, unloaded = module_changes()
+    loaded.discard(name)
+    unloaded.discard(name)
+    if on != (name in default_modules(cfg)):
+        (loaded if on else unloaded).add(name)
     MODULES_LOADED.parent.mkdir(parents=True, exist_ok=True)
-    MODULES_LOADED.write_text(json.dumps(sorted(m["module"]["name"] for m in modules)), encoding="utf-8")
+    changes = {"loaded": sorted(loaded), "unloaded": sorted(unloaded)}
+    MODULES_LOADED.write_text(json.dumps(changes), encoding="utf-8")
 
 
 def module_model(cfg: dict[str, str], profile: dict[str, Any], module: dict[str, Any]) -> tuple[dict[str, Any], str]:
@@ -1477,20 +1505,32 @@ def module_model(cfg: dict[str, str], profile: dict[str, Any], module: dict[str,
     return spec, cfg.get(key) or spec.get("model", "")
 
 
-def sync_modules(modules: list[dict[str, Any]]) -> None:
-    """After `up`, have the guard offer the loaded modules' tools and no others: after a `down` it still has
-    the last ones in its volume."""
+def sync_modules(modules: list[dict[str, Any]]) -> bool:
+    """After `up`, have the guard offer these modules' tools and no others: its volume still has the last ones it
+    had. False, with the reason printed, when it can't."""
     token = settings().get("AEGIS_ADMIN_TOKEN")
     wanted = {m["module"]["name"] for m in modules}
     try:
         there = {m["name"] for m in http_json(f"{GUARD}/admin/modules", token=token)["loaded"]}
-        changes = [(name, "unload?wait=0") for name in sorted(there - wanted)]
-        for name, action in [*changes, *((name, "load") for name in sorted(wanted))]:
-            http_json(f"{GUARD}/admin/modules/{name}/{action}", method="POST", token=token, timeout=60)
-            if action == "load":
-                print(f"module {name}: loaded")
     except (OSError, ValueError, KeyError) as exc:
-        print(f"modules: the guard's list may be out of date ({exc}); see `python aegis.py module status`")
+        print(f"modules: the guard didn't say what is loaded ({exc}); see `python aegis.py module status`")
+        return False
+    in_step = True
+    # One that is there already is left alone: loading it again would end the approvals waiting for its tools.
+    changes = [(name, "unload?wait=0") for name in sorted(there - wanted)]
+    for name, action in [*changes, *((name, "load") for name in sorted(wanted - there))]:
+        try:
+            http_json(f"{GUARD}/admin/modules/{name}/{action}", method="POST", token=token, timeout=60)
+        except (OSError, ValueError) as exc:
+            why = str(exc)
+            if isinstance(exc, urllib.error.HTTPError):
+                with contextlib.suppress(OSError, ValueError, AttributeError):
+                    why = json.loads(exc.read()).get("error") or why
+            print(f"module {name}: could not {action.partition('?')[0]} it: {why}")
+            in_step = False
+    if in_step:
+        print(f"modules: {', '.join(sorted(wanted)) or 'none'}")
+    return in_step
 
 
 def tier1_busy(host: str, port: int) -> int:
@@ -1553,20 +1593,21 @@ def cmd_module(args: argparse.Namespace) -> int:
     """Start or stop a module while the guard and router run (docs/design/modules.md)."""
     import aegis_modules
 
-    loaded = loaded_modules()
-    names = {m["module"]["name"] for m in loaded}
-    if args.action == "list":
-        for path in sorted(MODULES.glob("*.toml")):
-            module = read_module(path.stem)
-            print(f"{path.stem:12} {'loaded' if path.stem in names else '-':8} {module['module']['description']}")
-        return 0
     cfg = settings()
+    names = wanted_modules(cfg)
+    if args.action == "list":
+        for module in manifests():
+            name = module["module"]["name"]
+            print(f"{name:12} {'on' if name in names else 'off':4} {module['module']['description']}")
+        return 0
+    loaded = [m for m in manifests() if m["module"]["name"] in names]
     profile_name = running_profile() or cfg.get("AEGIS_PROFILE") or "cpu-only"
     profile = load_profile(profile_name)
     if args.action == "status":
         for entry in _admin("/admin/modules")["loaded"]:
             state = "unloading" if entry["draining"] else "loaded"
-            print(f"{entry['name']}: {state}, tools {entry['namespace']}__*, {entry['in_flight']} call(s) running")
+            tools = ", ".join(f"{namespace}__*" for namespace in entry["namespaces"])
+            print(f"{entry['name']}: {state}, tools {tools}, {entry['in_flight']} call(s) running")
         print("GPU budget: " + aegis_modules.budget(profile, loaded)[1])
         return 0
 
@@ -1575,14 +1616,18 @@ def cmd_module(args: argparse.Namespace) -> int:
     host = llama_bind_host(cfg, runtime)
     env = {k: v for k, v in cfg.items() if k.startswith("AEGIS_")}
     workers = module["workers"]
+    flags, services = ["--profile", workers["compose_profile"]], [*workers["services"]]
+    if embeddings_installed() and workers.get("with_embeddings"):
+        flags += ["--profile", "embeddings"]
+        services += workers["with_embeddings"]
+        env["AEGIS_QDRANT_KEY"] = ensure_secret("AEGIS_QDRANT_KEY")
     has_model = profile_name in module.get("model", {})
     own = profile["tiers"]["tier1"], model_path(cfg, profile, "tier1")
     binary = llama_binary(cfg) or ""
 
     def stop_workers() -> None:
-        flags = ("--profile", workers["compose_profile"], "rm", "--stop", "--force")
-        if compose(runtime, *flags, *workers["services"], env=env, capture=True).returncode != 0:
-            print(f"couldn't stop {', '.join(workers['services'])}; see `docker compose ps`")
+        if compose(runtime, *flags, "rm", "--stop", "--force", *services, env=env, capture=True).returncode != 0:
+            print(f"couldn't stop {', '.join(services)}; see `docker compose ps`")
 
     def restore_tier1() -> None:
         print(f"tier1: back to {Path(own[1]).name} in {swap_tier1(binary, *own, host, args.timeout):.1f}s")
@@ -1597,12 +1642,12 @@ def cmd_module(args: argparse.Namespace) -> int:
             wait_idle(host, own[0]["port"], args.wait)
             restore_tier1()
         stop_workers()
-        remember_modules([m for m in loaded if m["module"]["name"] != args.name])
+        remember_module(cfg, args.name, on=False)
         print(f"{args.name}: unloaded")
         return 0
 
     if args.name in names:
-        die(f"{args.name} is already loaded")
+        die(f"{args.name} is already on; `python aegis.py up` starts it if the stack is down")
     fits, why = aegis_modules.budget(profile, [*loaded, module], measuring=args.measure)
     if not fits:
         die(f"{args.name} doesn't fit: {why}")
@@ -1625,9 +1670,9 @@ def cmd_module(args: argparse.Namespace) -> int:
     undo: list[Callable[[], None]] = [stop_workers]
     try:
         began = time.monotonic()
-        up = ["--profile", workers["compose_profile"], "up", "-d", "--no-deps", "--wait", "--wait-timeout", "180"]
+        up = [*flags, "up", "-d", "--no-deps", "--wait", "--wait-timeout", "180"]
         up.append("--build" if args.build else "--no-build")
-        if compose(runtime, *up, *workers["services"], env=env).returncode != 0:
+        if compose(runtime, *up, *services, env=env).returncode != 0:
             die(f"{args.name}'s workers didn't start (--build builds a missing image)")
         print(f"workers: healthy in {time.monotonic() - began:.1f}s")
         if has_model:
@@ -1638,7 +1683,7 @@ def cmd_module(args: argparse.Namespace) -> int:
             if args.measure:
                 measure_model(host, spec["port"])
         answer = _admin(f"/admin/modules/{args.name}/load", method="POST", timeout=60)
-        remember_modules([*loaded, module])
+        remember_module(cfg, args.name, on=True)
     except BaseException:  # die() and Ctrl+C too: whatever started is stopped again
         print(f"{args.name}: not loaded; putting back what was there")
         for step in reversed(undo):
@@ -2195,8 +2240,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("lean", help="the Lean 4 proof checker: enable, disable, mathlib, status")
     lean = p.add_subparsers(dest="action", required=True)
-    lean.add_parser("enable", help="start the Lean worker from the next `up`")
-    lean.add_parser("disable", help="stop it from the next `up` (Mathlib stays)")
+    lean.add_parser("enable", help="load the Lean module at every `up`")
+    lean.add_parser("disable", help="stop doing that (Mathlib stays)")
     lean.add_parser("status", help="whether it's on, and which Lean and Mathlib it has")
     ml = lean.add_parser("mathlib", help="fetch Mathlib into the lean-mathlib volume")
     ml.add_argument("--yes", action="store_true", help="don't ask before downloading")
@@ -2204,7 +2249,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=cmd_lean)
     p = sub.add_parser("module", help="modules: list, status, load, unload (docs/design/modules.md)")
     module = p.add_subparsers(dest="action", required=True)
-    module.add_parser("list", help="the modules there are, and which are loaded")
+    module.add_parser("list", help="the modules there are, and which are on")
     module.add_parser("status", help="what the guard has loaded, and the GPU budget")
     for verb in ("load", "unload"):
         m = module.add_parser(verb, help=f"{verb} a module while the stack runs")

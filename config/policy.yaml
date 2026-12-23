@@ -96,6 +96,10 @@ sessions:
 # Tool rules. The first matching pattern wins. Tools that match no rule are denied and hidden.
 # Names are "<server>__<tool>" as the guard exposes them.
 #
+# A module can bring rules for its own tools (config/modules, as lean.toml does). Where a rule here matches too, the
+# stricter of the two decides. Once a rule here names a module's tools, any of them that no rule here matches is
+# denied, so add a catch-all such as "lean__*" after it. `python aegis.py policy show` prints the merged list.
+#
 # private  : the tool returns your own data (code, notes, repositories)
 # outbound : the tool's arguments leave this machine, so they could carry that data out
 # isolates : once this tool is used, private tools in the session wait for approval
@@ -103,10 +107,6 @@ sessions:
 tools:
   # Math and physics: pure computation, no side effects.
   - match: "math__*"
-    mutating: false
-
-  # Lean 4: checks proofs in a sandbox with no network; nothing outside it changes.
-  - match: "lean__*"
     mutating: false
 
   # Code worker.

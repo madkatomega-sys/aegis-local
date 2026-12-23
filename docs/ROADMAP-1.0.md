@@ -45,7 +45,7 @@ Most of the kernel the notes describe is what 0.1 to 0.6 built. Their names map 
 | Glass-box telemetry | The ledger (every call, decision, rule, taint and role), goal logs, release-check transcripts | No single trace that joins ledger, breaker, taint and goal events for one run |
 | Swappable modules | Profiles (`AEGIS_PROFILE`), `aegis lean enable`, the web reader behind `AEGIS_WEB_ENABLED` | Enabling is a config edit and a restart. Nothing loads or unloads on demand, and nothing budgets VRAM |
 
-**Today's stack is itself a module.** The code, math, Lean and writing workers, with their agents,
+**Today's stack is itself a module** (K3 made it two: the workbench, and Lean, which is optional). The code, math, Lean and writing workers, with their agents,
 are a coding and proof workbench sitting on the kernel. Porting it onto the module contract
 (K3 below) is the cheapest way to prove the contract before any new module depends on it.
 
@@ -118,12 +118,15 @@ The sources found for them are at the end.
 
 ## 3. Decisions needed before 0.7
 
+D4 is decided (23 December 2026), as recommended: goals 3 and 4 in PLAN §2 now cover every module. The others
+are still open.
+
 | | Decision | Options | Recommendation |
 |---|---|---|---|
 | D1 | Training | Keep the non-goal / allow small models trained locally (the latent predictor) / allow adapter fine-tuning | Allow only module A's predictor, trained on simulator data, before 1.0. Revisit adapters after |
 | D2 | A second machine | Loopback only / the user's LAN with mutual TLS / any network | Loopback only for 1.0. A LAN design doc in 0.9 if B or C need more memory |
 | D3 | Module A's scope for 1.0 | Ship it / ship it as experimental, simulation only / leave it out of 1.0 | Experimental and simulation only; real flight after 1.0 |
-| D4 | Goals 3 and 4 in PLAN §2 | Keep "coding, math, physics, writing" / widen to modules | Widen: the kernel's guarantees, plus each module's verifiers |
+| D4 (decided) | Goals 3 and 4 in PLAN §2 | Keep "coding, math, physics, writing" / widen to modules | Widen: the kernel's guarantees, plus each module's verifiers |
 | D5 | Real accounts in module B | Never before 1.0 / one opt-in destination with drafts only / full autonomy | One opt-in destination, every post held as a draft |
 | D6 | Module A's predictor | LeWorldModel-style JEPA / a plain baseline / both | Both, as A5m's arms, plus a JEPA with a training-only inverse-dynamics head. A JEPA is adopted only if it beats the baseline on fixed missions |
 | D7 | Module A's game suite | One game (A4m) only / the full six-genre suite in 0.9 / A4m's game in 0.9, the suite growing as a study | A4m's game for 0.9. The suite (A6m, A7m) grows one genre at a time; only cycles 0 and 1 count towards 1.0 |
@@ -181,6 +184,8 @@ Three of these matter for what follows:
 - A6's playbooks become tier 2 (K8).
 
 ### 0.7: the kernel and the module contract
+
+K1, K2 and K3 are built: [design/modules.md](design/modules.md). K3's release checks, E0 to E15, run with 0.7's.
 
 | ID | Work | Done when | Size |
 |---|---|---|---|

@@ -129,7 +129,6 @@ services:
       AEGIS_GITHUB_ENABLED: ${AEGIS_GITHUB_ENABLED:-false}
       GITHUB_PAT: ${GITHUB_PAT:-}
       AEGIS_WEB_ENABLED: ${AEGIS_WEB_ENABLED:-false}
-      AEGIS_LEAN_ENABLED: ${AEGIS_LEAN_ENABLED:-false}
     volumes:
       - ./config/policy.yaml:/config/policy.yaml:ro
       - ./config/mcp-servers.yaml:/config/mcp-servers.yaml:ro
@@ -140,13 +139,14 @@ services:
     ports:
       - "127.0.0.1:4100:8000"
     networks: [control, sandbox-code, sandbox-math, sandbox-writing, sandbox-web, sandbox-lean]
-    depends_on: [model-router, code-worker, math-physics-mcp, writing-auditor]
+    depends_on: [model-router]  # not the workers: modules start and stop them (config/modules)
     mem_limit: 512m
     pids_limit: 128
     healthcheck: *healthcheck
 
   code-worker:
     <<: *hardening
+    profiles: [workbench]
     build: ./services/sandboxes/code-worker
     image: ${AEGIS_REGISTRY:-aegis-local}/code-worker:${AEGIS_VERSION:-dev}
     environment:
@@ -192,6 +192,7 @@ services:
 
   math-physics-mcp:
     <<: *hardening
+    profiles: [workbench]
     build: ./services/sandboxes/math-physics-mcp
     image: ${AEGIS_REGISTRY:-aegis-local}/math-physics-mcp:${AEGIS_VERSION:-dev}
     environment:
@@ -206,8 +207,8 @@ services:
     pids_limit: 64
     healthcheck: *healthcheck
 
-  # Lean 4 proofs (optional: `python aegis.py lean enable` sets AEGIS_LEAN_ENABLED, and `up` starts
-  # this profile). Mathlib, when fetched, is in lean-mathlib, mounted read-only.
+  # Lean 4 proofs (optional: a module, loaded by `up` once `python aegis.py lean enable` has set
+  # AEGIS_LEAN_ENABLED). Mathlib, when fetched, is in lean-mathlib, mounted read-only.
   lean-worker:
     <<: *hardening
     profiles: [lean]
@@ -249,6 +250,7 @@ services:
 
   writing-auditor:
     <<: *hardening
+    profiles: [workbench]
     build: ./services/sandboxes/writing-auditor
     image: ${AEGIS_REGISTRY:-aegis-local}/writing-auditor:${AEGIS_VERSION:-dev}
     environment:
