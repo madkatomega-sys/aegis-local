@@ -133,6 +133,14 @@ before, so a first load after a restart of the machine can take longer.
 | `module load` with the 9B, all of it | 26.8 and 27.4 s |
 | `module unload` with the 9B, all of it | 18.0 to 18.2 s |
 
+The workbench, the same day, with its images built and the auditor's vector store on. Both models stayed loaded.
+
+| Step | Time |
+|---|---|
+| `module unload workbench`, all of it | 2.7 s |
+| `module load workbench`, all of it | 17.7 s |
+| `up` with the workbench unloaded, which left it so | 2.6 s |
+
 The 9B's whole-card peak was 8.3 GB. Neither the guard nor the router restarted in a load or unload. A load
 waited for a 33-second answer to finish before it touched tier 1. An unload let a 12-second Lean check finish
 and refused a new one meanwhile. With `--wait 1` it gave up instead, and Lean stayed loaded.
