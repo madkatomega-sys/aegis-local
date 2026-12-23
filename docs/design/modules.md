@@ -73,6 +73,19 @@ The 9B's whole-card peak was 8.3 GB. Neither the guard nor the router restarted 
 waited for a 33-second answer to finish before it touched tier 1. An unload let a 12-second Lean check finish
 and refused a new one meanwhile. With `--wait 1` it gave up instead, and Lean stayed loaded.
 
+**Under WSL2** (Ubuntu 26.04 on the same machine, Docker Desktop, llama.cpp b12361), the same day, the same
+checks gave the same results. That llama.cpp is too old for Qwen 4, so tier 1 was Qwen3.5-9B Q6_K and the
+module's model Qwen3-4B Q4_K_M. The model files were read from the Windows disk, which is slow from WSL.
+
+| Step | Time |
+|---|---|
+| Tier 1 away, the 9B to the 4B | 3.0 and 3.0 s |
+| Tier 1 away, the 4B back to the 9B | 40.5 and 38.5 s |
+| `module load lean`, all of it | 16.2 s |
+| `module unload lean`, all of it | 0.9 s |
+
+Bare-metal Linux hasn't been run.
+
 ## What it doesn't do
 
 - **Tell an open chat.** The guard has no channel to push a changed tool list on. A client sees a module's
