@@ -286,18 +286,18 @@ class Policy:
                 return None if module.deny else hidden
             own, kernel = replace(module, approval=None), "the default approval"
         else:
-            kernel = own.match
+            kernel = f"the kernel's {own.match}"
         for name, state in _states():
             theirs, ours = self._judge(tool, module, state, {}), self._judge(tool, own, state, {})
             if STRICTNESS[theirs.action] < STRICTNESS[ours.action]:
-                return f"{module.match} would {theirs.action} what {kernel} would {ours.action} (chat: {name})"
+                return f"its rule {module.match} would {theirs.action} what {kernel} would {ours.action} (chat: {name})"
         for mark in ("mutating", "private", "outbound", "isolates"):
             if getattr(own, mark) and not getattr(module, mark) and not module.deny:
-                return f"{module.match} leaves out {mark}, which {own.match} sets"
+                return f"its rule {module.match} leaves out {mark}, which {kernel} sets"
         if module.progress and not own.progress:
-            return f"{module.match} sets progress, which {own.match} doesn't"
+            return f"its rule {module.match} sets progress, which {kernel} doesn't"
         if own.max_per_turn and not 0 < module.max_per_turn <= own.max_per_turn and not module.deny:
-            return f"{module.match} allows more calls per turn than {own.match}'s {own.max_per_turn}"
+            return f"its rule {module.match} allows more calls per turn than the {own.max_per_turn} of {kernel}"
         return None
 
     def explain(self, tool: str) -> dict[str, Any]:

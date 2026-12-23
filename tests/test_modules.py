@@ -602,4 +602,7 @@ def test_policy_show_prints_the_merged_rules_and_one_tools(monkeypatch, capsys):
     assert re.search(r"^kept +kept__change +mutating, approval: always$", out, re.M)
     assert aegis.main(["policy", "show", "kept__change"]) == 0
     out = capsys.readouterr().out
-    assert "hold   when the chat is clean" in out and "allow" not in out
+    assert "decision: hold, whatever the chat has read" in out
+    assert aegis.main(["policy", "show", "kept__read"]) == 0
+    out = capsys.readouterr().out
+    assert "allow  when the chat is clean" in out and "hold   when the chat has used the web" in out

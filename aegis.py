@@ -1664,9 +1664,14 @@ def cmd_policy(args: argparse.Namespace) -> int:
         for source in ("kernel", "module"):
             rule = found[source]
             print(f"{source + ':':8} " + (f"{rule['match']}  ({rule_text(rule)})" if rule else "no rule"))
-        for row in found["decisions"]:
-            print(f"  {row['action']:6} when the chat is {row['chat']}" if row["chat"] == "clean" else
-                  f"  {row['action']:6} when it {row['chat']}")  # fmt: skip
+        actions = {row["action"] for row in found["decisions"]}
+        if len(actions) == 1:
+            print(f"decision: {actions.pop()}, whatever the chat has read")
+        else:
+            for row in found["decisions"]:
+                print(f"  {row['action']:6} when the chat {'is clean' if row['chat'] == 'clean' else row['chat']}")
+        if any((found[source] or {}).get("approval") == "when_carrying" for source in ("kernel", "module")):
+            print("  hold   whenever its arguments carry untrusted text (when_carrying)")
         return 0
     policy = _admin("/admin/policy")
     print("The first matching rule wins. A module's rules come after the kernel's, and where both match, the")

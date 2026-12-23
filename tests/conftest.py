@@ -35,3 +35,15 @@ def loop_state(tmp_path, monkeypatch):
     monkeypatch.setattr(aegis, "REVIEW_LOOPS", state / "loops.json")
     monkeypatch.setattr(aegis, "REVIEW_FOLLOWUPS", state / "followups.md")
     return state
+
+
+@pytest.fixture(autouse=True)
+def no_real_servers(tmp_path, monkeypatch):
+    """Keep every test away from the pid files in the real .aegis/run. A test of `up` on vLLM once stopped
+    the tier 1 that was running on the machine."""
+    import aegis
+
+    monkeypatch.setattr(aegis, "RUN", tmp_path / "no-real-run")
+    monkeypatch.setattr(aegis, "RUN_PROFILE", tmp_path / "no-real-run" / "profile")
+    monkeypatch.setattr(aegis, "LOGS", tmp_path / "no-real-logs")
+    monkeypatch.setattr(aegis, "MODULES_LOADED", tmp_path / "no-real-modules.json")
