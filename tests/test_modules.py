@@ -175,6 +175,7 @@ def stack(monkeypatch, tmp_path):
         "tier1_busy": lambda host, port: state["busy"],
         "settings": lambda: {"AEGIS_TIER1_MODEL": str(own), "AEGIS_LLAMA_HOST": "127.0.0.1"},
         "detect_runtime": lambda cfg: "docker",
+        "admin_api_problem": lambda token: state.get("old"),
         "running_profile": lambda: "nvidia-12gb",
         "llama_binary": lambda cfg: str(own),
     }.items():
@@ -190,6 +191,14 @@ def test_load_and_unload_go_in_opposite_order(stack):
     assert aegis.main(["module", "unload", "brain"]) == 0
     assert stack["log"] == ["guard unload", "tier1 own", "workers rm"]
     assert aegis.wanted_modules({}) == ["workbench"]
+
+
+def test_a_guard_with_another_admin_api_is_left_alone(stack, capsys):
+    stack["old"] = "the running guard speaks admin API 0"
+    for command in (["module", "load", "lean"], ["module", "unload", "workbench"]):
+        with pytest.raises(SystemExit):
+            aegis.main(command)
+    assert stack["log"] == [] and "admin API 0" in capsys.readouterr().err
 
 
 def test_a_module_without_a_model_leaves_tier_1_alone(stack):
@@ -287,7 +296,7 @@ def test_up_puts_the_guard_in_step_and_says_when_it_cannot(monkeypatch, capsys):
 
     def http_json(url, *, method="GET", token=None, timeout=5.0, body=None):
         if method == "GET":
-            return {"loaded": [{"name": "lean"}, {"name": "kept"}]}
+            return {"loaded": [{"name": "lean"}, {"name": "kept"}], "contracts": {"admin": 1}}
         asked.append(url.partition("/admin/modules/")[2])
         if refuse:
             raise aegis.urllib.error.HTTPError(url, 400, "Bad Request", {}, io.BytesIO(b'{"error": "too loose"}'))

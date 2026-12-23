@@ -30,7 +30,7 @@ import yaml
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse
 
-from aegis_guard import __version__, chat, escalation
+from aegis_guard import __version__, chat, contracts, escalation
 from aegis_guard.breaker import BreakerConfig, CycleBreaker
 from aegis_guard.canonical import call_digest, content_digest
 from aegis_guard.chatstore import ChatStore, SessionState
@@ -777,6 +777,14 @@ async def chat_tier(request: Request, chat_id: str) -> Response:
     on_brief = bool(state.goal and state.brief) and goals.brief_on_tier2(state.goal, state.brief)
     strong = state.tier == STRONG or on_brief or _solo(request.app, state)
     return JSONResponse({"chat": chat_id, "tier": STRONG if strong else "tier1"})
+
+
+@app.get("/admin/version")
+async def admin_version(request: Request) -> Response:
+    """Which version of each contract this guard speaks (contracts.py), so a launcher can tell before it acts."""
+    if not _authorized(request, request.app.state.admin_token):
+        return JSONResponse({"error": "unauthorized"}, status_code=401)
+    return JSONResponse({"guard": __version__, "contracts": contracts.VERSIONS})
 
 
 @app.get("/admin/approvals")

@@ -72,6 +72,7 @@ TOKENS = STATE / "tokens.env"
 IMAGES = STATE / "images.env"
 PROFILES = ROOT / "config" / "profiles"
 MODULES = ROOT / "config" / "modules"
+CHECKS = STATE / "checks"  # what `module check` adds to docker-compose.yml, one file per module
 MODULES_LOADED = STATE / "modules.json"  # what `module load` and `unload` changed; `up` keeps it, `down` forgets it
 MODELS_FILE = ROOT / "config" / "models.toml"
 MODELS_DIR = ROOT / "models"  # ignored by Git
@@ -1505,11 +1506,45 @@ def module_model(cfg: dict[str, str], profile: dict[str, Any], module: dict[str,
     return spec, cfg.get(key) or spec.get("model", "")
 
 
+def module_services(module: dict[str, Any], env: dict[str, str]) -> tuple[list[str], list[str]]:
+    """The Compose flags and services a module's workers need here; adds what they need to `env`."""
+    workers = module["workers"]
+    flags, services = ["--profile", workers["compose_profile"]], [*workers["services"]]
+    if embeddings_installed() and workers.get("with_embeddings"):
+        flags += ["--profile", "embeddings"]
+        services += workers["with_embeddings"]
+        env["AEGIS_QDRANT_KEY"] = ensure_secret("AEGIS_QDRANT_KEY")
+    return flags, services
+
+
+def admin_api_problem(token: str | None) -> str | None:
+    """Why this launcher can't drive the running guard, if the two speak different admin APIs."""
+    import aegis_modules
+
+    try:
+        speaks = http_json(f"{GUARD}/admin/version", token=token)["contracts"]["admin"]
+    except urllib.error.HTTPError as exc:
+        if exc.code != 404:
+            return f"the guard returned HTTP {exc.code} for /admin/version"
+        speaks = "a version from before 0.7"
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        return f"the guard didn't say which admin API it speaks ({exc})"
+    if speaks == aegis_modules.ADMIN_API:
+        return None
+    return (
+        f"the running guard speaks admin API {speaks}, and this launcher {aegis_modules.ADMIN_API}; "
+        "`python aegis.py up` rebuilds the guard"
+    )
+
+
 def sync_modules(modules: list[dict[str, Any]]) -> bool:
     """After `up`, have the guard offer these modules' tools and no others: its volume still has the last ones it
     had. False, with the reason printed, when it can't."""
     token = settings().get("AEGIS_ADMIN_TOKEN")
     wanted = {m["module"]["name"] for m in modules}
+    if problem := admin_api_problem(token):
+        print(f"modules: {problem}")
+        return False
     try:
         there = {m["name"] for m in http_json(f"{GUARD}/admin/modules", token=token)["loaded"]}
     except (OSError, ValueError, KeyError) as exc:
@@ -1589,6 +1624,86 @@ def measure_model(host: str, port: int) -> None:
     print(f"peak_vram_gb = {peak:.1f}" if peak else "no nvidia-smi: read the card's use from its own tool")
 
 
+def check_module(cfg: dict[str, str], runtime: str, manifest: str, events: str | None, build: bool) -> bool:
+    """The conformance suite (K6) on one manifest: a name, or a file. Its workers and a guard run in a Compose
+    project of their own, with new tokens and empty volumes, so a stack that is running isn't touched."""
+    import aegis_modules
+
+    path = (Path(manifest) if manifest.endswith(".toml") else MODULES / f"{manifest}.toml").resolve()
+    print(f"{path.stem}: manifest and containers")
+    try:
+        module = aegis_modules.read(path, list_profiles())
+    except ValueError as exc:
+        print(f"  [FAIL] {exc}")
+        return False
+    print(f"  [ ok ] the manifest is in format {aegis_modules.FORMAT}")
+    env = {k: v for k, v in cfg.items() if k.startswith("AEGIS_")}
+    env |= {name: secrets.token_urlsafe(32) for name in ("AEGIS_CLIENT_TOKEN", "AEGIS_ADMIN_TOKEN")}
+    env |= {"AEGIS_ROUTER_TOKEN": "", "GITHUB_PAT": "", "AEGIS_GITHUB_ENABLED": "false", "AEGIS_WEB_ENABLED": "false"}
+    env["AEGIS_VAULT_PATH"] = "./vault-example"
+    flags, services = module_services(module, env)
+    shown = compose(runtime, "--profile", "*", "config", "--format", "json", env=env, capture=True)
+    try:
+        config = json.loads(shown.stdout) if shown.returncode == 0 else None
+    except ValueError:
+        config = None
+    if config is None:
+        print(f"  [FAIL] `{runtime} compose config` didn't answer in JSON: {shown.stderr.strip()[-300:]}")
+        return False
+    if problems := aegis_modules.container_problems(module, config):
+        print("\n".join(f"  [FAIL] {problem}" for problem in problems))
+        return False
+    print("  [ ok ] its containers are confined, and only the guard reaches them")
+    # The guard joins the module's networks and no others: Docker has addresses for only about thirty.
+    reach = sorted({n for name in module["workers"]["services"] for n in config["services"][name]["networks"]})
+    CHECKS.mkdir(parents=True, exist_ok=True)
+    only = CHECKS / f"{path.stem}.yml"
+    only.write_text(f"services:\n  mcp-guard-proxy:\n    networks: !override {json.dumps(reach)}\n", encoding="utf-8")
+    project = ["-f", str(only), "-p", f"aegis-check-{path.stem}", *flags]
+    try:
+        up = [*project, "up", "-d", "--no-deps", "--wait", "--wait-timeout", "180", "--quiet-pull"]
+        started = compose(runtime, *up, "--build" if build else "--no-build", *services, env=env, capture=True)
+        if started.returncode != 0:
+            print(
+                f"  [FAIL] its workers didn't start (--build builds a missing image): {started.stderr.strip()[-600:]}"
+            )
+            return False
+        print("  [ ok ] its workers start and are healthy")
+        if build and compose(runtime, *project, "build", "-q", "mcp-guard-proxy", env=env).returncode != 0:
+            print("  [FAIL] the guard's image didn't build")
+            return False
+        suite = ["run", "--rm", "--no-deps", "-T", "-v", f"{path.parent}:/check:ro", "-e", "AEGIS_MODULES=/check"]
+        suite += ["mcp-guard-proxy", "python", "-m", "aegis_guard.conformance", path.stem]
+        suite += ["--events"] if events is not None else []
+        ran = compose(runtime, *project, *suite, env=env, stdin=events or "", capture=True)
+        print(ran.stdout.rstrip())
+        if ran.returncode != 0 and "[FAIL]" not in ran.stdout:
+            print(f"  [FAIL] the suite didn't finish (--build updates the guard's image): {ran.stderr.strip()[-600:]}")
+        return ran.returncode == 0
+    finally:
+        gone = compose(runtime, *project, "down", "-v", "--remove-orphans", env=env, capture=True)
+        if gone.returncode != 0:
+            print(f"couldn't remove the project aegis-check-{path.stem}: {gone.stderr.strip()[-300:]}")
+
+
+def cmd_module_check(args: argparse.Namespace) -> int:
+    cfg = settings()
+    runtime = detect_runtime(cfg) or die("no container runtime with compose support found (Docker or Podman)")
+    chosen = args.manifest or sorted(path.stem for path in MODULES.glob("*.toml"))
+    events = None
+    if args.events:
+        if len(chosen) != 1:
+            die("--events goes with one manifest")
+        try:
+            events = Path(args.events).read_text(encoding="utf-8")
+        except (OSError, ValueError) as exc:
+            die(f"can't read {args.events}: {exc}")
+    passed = {name: check_module(cfg, runtime, name, events, args.build) for name in chosen}
+    for name, ok in passed.items():
+        print(f"{name}: {'conforms' if ok else 'does NOT conform'}")
+    return 0 if all(passed.values()) else 1
+
+
 def cmd_module(args: argparse.Namespace) -> int:
     """Start or stop a module while the guard and router run (docs/design/modules.md)."""
     import aegis_modules
@@ -1615,12 +1730,7 @@ def cmd_module(args: argparse.Namespace) -> int:
     runtime = detect_runtime(cfg) or die("no container runtime with compose support found (Docker or Podman)")
     host = llama_bind_host(cfg, runtime)
     env = {k: v for k, v in cfg.items() if k.startswith("AEGIS_")}
-    workers = module["workers"]
-    flags, services = ["--profile", workers["compose_profile"]], [*workers["services"]]
-    if embeddings_installed() and workers.get("with_embeddings"):
-        flags += ["--profile", "embeddings"]
-        services += workers["with_embeddings"]
-        env["AEGIS_QDRANT_KEY"] = ensure_secret("AEGIS_QDRANT_KEY")
+    flags, services = module_services(module, env)
     has_model = profile_name in module.get("model", {})
     own = profile["tiers"]["tier1"], model_path(cfg, profile, "tier1")
     binary = llama_binary(cfg) or ""
@@ -1635,6 +1745,8 @@ def cmd_module(args: argparse.Namespace) -> int:
     if args.action == "unload":
         if args.name not in names:
             die(f"{args.name} isn't loaded")
+        if problem := admin_api_problem(cfg.get("AEGIS_ADMIN_TOKEN")):
+            die(problem)
         # The guard may have let go of it already, if an earlier unload stopped at the swap.
         if args.name in {m["name"] for m in _admin("/admin/modules")["loaded"]}:
             _admin(f"/admin/modules/{args.name}/unload?wait={args.wait:g}", method="POST", timeout=args.wait + 30)
@@ -1663,6 +1775,8 @@ def cmd_module(args: argparse.Namespace) -> int:
         for file in (binary, model, own[1]):
             if not file or not Path(file).is_file():
                 die(f"file not found: {file or '(unset)'}")
+    if problem := admin_api_problem(cfg.get("AEGIS_ADMIN_TOKEN")):
+        die(problem)
     before = {m["name"] for m in _admin("/admin/modules")["loaded"]}  # and the guard is up, and knows modules
     if args.name in before:
         die(f"the guard already has {args.name}; run `python aegis.py up --no-build` to put the two in step")
@@ -2247,7 +2361,7 @@ def build_parser() -> argparse.ArgumentParser:
     ml.add_argument("--yes", action="store_true", help="don't ask before downloading")
     ml.add_argument("--no-build", action="store_true", help="use the Lean worker's image as it is")
     p.set_defaults(func=cmd_lean)
-    p = sub.add_parser("module", help="modules: list, status, load, unload (docs/design/modules.md)")
+    p = sub.add_parser("module", help="modules: list, status, load, unload, check (docs/design/modules.md)")
     module = p.add_subparsers(dest="action", required=True)
     module.add_parser("list", help="the modules there are, and which are on")
     module.add_parser("status", help="what the guard has loaded, and the GPU budget")
@@ -2260,6 +2374,11 @@ def build_parser() -> argparse.ArgumentParser:
             m.add_argument("--build", action="store_true", help="build the workers' images first")
             m.add_argument("--measure", action="store_true", help="load an unmeasured model; print its peak_vram_gb")
     p.set_defaults(func=cmd_module)
+    m = module.add_parser("check", help="run the conformance suite on a module, apart from the running stack")
+    m.add_argument("manifest", nargs="*", help="a module's name or its .toml file (default: every module here)")
+    m.add_argument("--build", action="store_true", help="build the workers' and the guard's images first")
+    m.add_argument("--events", metavar="FILE", help="check events the module recorded, one JSON object to a line")
+    m.set_defaults(func=cmd_module_check)
     p = sub.add_parser("policy", help="the policy the guard applies, the loaded modules' rules included")
     show = p.add_subparsers(dest="action", required=True).add_parser("show", help="every rule, or one tool's")
     show.add_argument("tool", nargs="?", help="a tool as the guard names it, such as code__apply_patch")
