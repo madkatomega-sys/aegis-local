@@ -685,6 +685,13 @@ def test_the_workbench_loads_and_unloads_as_one(start, tmp_path):
         assert offered(client) == {"goal"}
 
 
+def test_a_tool_hidden_on_purpose_is_not_reported_as_uncovered(start, tmp_path):
+    write_module(tmp_path, rule='match = "lean__*"\ndeny = true')
+    with start() as client:
+        loaded = client.post("/admin/modules/lean/load", headers=ADMIN).json()
+        assert loaded["tools"] == [] and loaded["denied"] == []
+
+
 def test_an_untrusted_workspace_taints_the_chat(start, tmp_path):
     """The setting for a repository you didn't write is in the manifest now."""
     text = (aegis.MODULES / "workbench.toml").read_text(encoding="utf-8")

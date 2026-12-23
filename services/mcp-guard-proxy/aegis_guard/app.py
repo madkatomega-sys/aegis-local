@@ -831,7 +831,9 @@ async def change_module(request: Request, name: str, action: str, wait: float = 
         if action == "load":
             tools = await modules.load(name, request.app.state.http)
             offered = [tool for tool in tools if modules.policy.is_visible(tool)]
-            body = {"name": name, "tools": offered, "denied": sorted(set(tools) - set(offered))}
+            # A tool that a rule hides on purpose isn't worth a word; one that no rule covers is.
+            denied = sorted(tool for tool in tools if modules.policy.rule_for(tool) is None)
+            body = {"name": name, "tools": offered, "denied": denied}
         elif action == "check":  # before the launcher starts anything
             served = modules.check(name)
             namespaces = [spec.name for spec, _ in served]
