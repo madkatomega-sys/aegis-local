@@ -734,6 +734,8 @@ def fake_up(monkeypatch, tmp_path):
     monkeypatch.setattr(aegis, "IMAGES", tmp_path / ".aegis" / "images.env")
     monkeypatch.setattr(aegis, "AUDITOR_MODELS", tmp_path / "models" / "auditor")
     monkeypatch.setattr(aegis, "EMBEDDINGS", tmp_path / "models" / "auditor" / "embeddings")
+    monkeypatch.setattr(aegis, "MODULES_LOADED", tmp_path / ".aegis" / "modules.json")
+    monkeypatch.setattr(aegis, "sync_modules", lambda modules: None)
     monkeypatch.setattr(aegis, "settings", lambda: {})
     monkeypatch.setattr(aegis, "detect_runtime", lambda cfg: "docker")
 

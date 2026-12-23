@@ -6,6 +6,12 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+- Modules load and unload while the stack runs (K1, [design](docs/design/modules.md)): `aegis.py module list`,
+  `load`, `unload` and `status`. A module is a manifest in `config/modules/`. It names its workers, its tools and,
+  for a profile, a model that takes tier 1's place while it is loaded. A load that would go over the profile's GPU
+  memory is refused with the numbers. Unloading lets running calls finish first. Lean is the first module.
+
 ## [0.6.0] - 2026-12-21
 
 ### Added

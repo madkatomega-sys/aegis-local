@@ -1,0 +1,384 @@
+"""Modules that load and unload while the stack runs (K1): the manifest, the budget, the launcher, the guard."""
+
+from __future__ import annotations
+
+import asyncio
+import copy
+import json
+import subprocess
+import tomllib
+from pathlib import Path
+
+import httpx
+import pytest
+import yaml
+from fastapi.testclient import TestClient
+
+import aegis
+import aegis_modules
+from aegis_guard.app import app
+from aegis_guard.modules import ModuleError, Modules, read_spec
+
+CLIENT = {"Authorization": "Bearer client-token-for-tests-0123456789"}
+ADMIN = {"Authorization": "Bearer admin-token-for-tests-0123456789"}
+LEAN = tomllib.loads((aegis.MODULES / "lean.toml").read_text(encoding="utf-8"))
+MODEL = {"model": "", "ctx": 32768, "gpu_layers": 99, "extra_args": ["--jinja"], "peak_vram_gb": 8.8}
+
+
+def manifest(name: str = "lean", **model: object) -> dict:
+    made = copy.deepcopy(LEAN)
+    made["module"]["name"] = name
+    if model:
+        made["model"] = {"nvidia-12gb": {**MODEL, **model}}
+    return made
+
+
+# -- the manifest ----------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("path", sorted(aegis.MODULES.glob("*.toml")), ids=lambda p: p.stem)
+def test_shipped_manifests_are_valid_and_name_real_services(path, repo_root):
+    module = aegis_modules.read(path, aegis.list_profiles())
+    services = yaml.safe_load((repo_root / "docker-compose.yml").read_text(encoding="utf-8"))["services"]
+    for service in module["workers"]["services"]:
+        assert services[service]["profiles"] == [module["workers"]["compose_profile"]]
+    assert read_spec(path.parent, path.stem).name == module["tools"]["namespace"]  # the guard reads it too
+
+
+@pytest.mark.parametrize(
+    ("section", "key", "value", "problem"),
+    [
+        ("module", "format", 2, "format"),
+        ("module", "name", "other", "file's name"),
+        ("module", "polcy", "x", "isn't a setting"),
+        ("workers", "services", [], "empty"),
+        ("workers", "vram_gb", -1, "negative"),
+        ("workers", "vram_gb", True, "wrong type"),
+        ("tools", "namespace", "goal", "namespace"),
+        ("tools", "namespace", "a__b", "namespace"),
+        ("tools", "url", "https://example.com/mcp", "internal"),
+        ("tools", "url", "http://example.com/mcp", "internal"),
+        ("tools", "url", "http://localhost:8000/mcp", "internal"),
+        ("tools", "url", "http://user@lean-worker:8000/mcp", "internal"),
+        ("tools", "trust", "maybe", "trust"),
+    ],
+)
+def test_a_bad_manifest_is_refused(section, key, value, problem):
+    bad = manifest()
+    bad[section][key] = value
+    assert any(problem in p for p in aegis_modules.validate(bad, "lean", ["nvidia-12gb"]))
+
+
+def test_a_model_needs_a_known_profile_and_its_settings():
+    bad = manifest(ctx="big")
+    bad["model"]["nvidia-13gb"] = MODEL
+    problems = aegis_modules.validate(bad, "lean", ["nvidia-12gb"])
+    assert any("no such profile" in p for p in problems) and any("ctx has the wrong type" in p for p in problems)
+
+
+# -- the budget ------------------------------------------------------------------------------
+
+
+def test_the_budget_counts_the_whole_card():
+    profile = aegis.load_profile("nvidia-12gb")  # its own models peak at 11.0 of 12 GB
+    assert aegis_modules.budget(profile, []) == (True, "the profile's models 11 GB, of 12 GB on nvidia-12gb")
+    assert aegis_modules.budget(profile, [manifest()])[0]
+    assert aegis_modules.budget(aegis.load_profile("nvidia-16gb"), [manifest()])[0]  # unmeasured, but it needs none
+    heavy = manifest("heavy")
+    heavy["workers"]["vram_gb"] = 1.5
+    fits, why = aegis_modules.budget(profile, [heavy])
+    assert not fits and "12.5 GB, of 12 GB" in why
+    # With a module's model in tier 1's place, its peak counts instead of the profile's.
+    assert aegis_modules.budget(profile, [heavy, manifest(peak_vram_gb=8.8)])[0]
+
+
+def test_an_unmeasured_model_is_refused_unless_measuring():
+    profile = aegis.load_profile("nvidia-12gb")
+    module = manifest(peak_vram_gb=0)
+    assert aegis_modules.budget(profile, [module]) == (False, "lean's model: GPU memory not measured on nvidia-12gb")
+    assert aegis_modules.budget(profile, [module], measuring=True)[0]
+
+
+def test_only_one_module_brings_a_model():
+    profile = aegis.load_profile("nvidia-12gb")
+    fits, why = aegis_modules.budget(profile, [manifest(peak_vram_gb=1), manifest("b", peak_vram_gb=1)])
+    assert not fits and "only one" in why
+
+
+# -- the launcher ----------------------------------------------------------------------------
+
+
+@pytest.fixture
+def stack(monkeypatch, tmp_path):
+    """The launcher with Compose, the guard and tier 1 recorded instead of run."""
+    folder = tmp_path / "modules"
+    folder.mkdir()
+    (folder / "lean.toml").write_text((aegis.MODULES / "lean.toml").read_text(encoding="utf-8"), encoding="utf-8")
+    model = tmp_path / "m.gguf"
+    model.write_bytes(b"x")
+    text = (folder / "lean.toml").read_text(encoding="utf-8").replace('"lean"', '"brain"')
+    body = "\n".join(f"{k} = {json.dumps(v)}" for k, v in {**MODEL, "model": model.as_posix()}.items())
+    (folder / "brain.toml").write_text(f"{text}\n[model.nvidia-12gb]\n{body}\n", encoding="utf-8")
+    state = {"log": [], "guard": set(), "busy": 0, "fail": None}
+    log = state["log"]
+
+    def fake_compose(runtime, *args, env, capture=False, **kwargs):
+        log.append("workers " + ("up" if "up" in args else "rm"))
+        return subprocess.CompletedProcess(args, 1 if state["fail"] == "workers" and "up" in args else 0, "", "")
+
+    def fake_admin(path, method="GET", body=None, timeout=5.0):
+        if path == "/admin/modules":
+            return {"loaded": [{"name": n, "namespace": n, "in_flight": 0, "draining": False} for n in state["guard"]]}
+        name, action = path.split("?")[0].split("/")[3:]
+        if state["fail"] == action:
+            aegis.die("no")
+        log.append(f"guard {action}")
+        (state["guard"].add if action == "load" else state["guard"].discard)(name)
+        return {"tools": [f"{name}__x"], "denied": []}
+
+    def fake_swap(binary, spec, path, host, timeout):
+        log.append(f"tier1 {'module' if Path(path) == model else 'own'}")
+        return 1.0
+
+    own = tmp_path / "own.gguf"
+    own.write_bytes(b"x")
+    for name, value in {
+        "MODULES": folder,
+        "MODULES_LOADED": tmp_path / "modules.json",
+        "compose": fake_compose,
+        "_admin": fake_admin,
+        "swap_tier1": fake_swap,
+        "tier1_busy": lambda host, port: state["busy"],
+        "settings": lambda: {"AEGIS_TIER1_MODEL": str(own), "AEGIS_LLAMA_HOST": "127.0.0.1"},
+        "detect_runtime": lambda cfg: "docker",
+        "running_profile": lambda: "nvidia-12gb",
+        "llama_binary": lambda cfg: str(own),
+    }.items():
+        monkeypatch.setattr(aegis, name, value)
+    return state
+
+
+def test_load_and_unload_go_in_opposite_order(stack):
+    assert aegis.main(["module", "load", "brain"]) == 0
+    assert stack["log"] == ["workers up", "tier1 module", "guard load"]
+    assert json.loads(aegis.MODULES_LOADED.read_text(encoding="utf-8")) == ["brain"]
+    stack["log"].clear()
+    assert aegis.main(["module", "unload", "brain"]) == 0
+    assert stack["log"] == ["guard unload", "tier1 own", "workers rm"]
+    assert aegis.loaded_modules() == []
+
+
+def test_a_module_without_a_model_leaves_tier_1_alone(stack):
+    stack["busy"] = 1
+    assert aegis.main(["module", "load", "lean"]) == 0
+    assert stack["log"] == ["workers up", "guard load"]
+
+
+@pytest.mark.parametrize(
+    ("fail", "log"),
+    [
+        ("workers", ["workers up", "workers rm"]),
+        ("load", ["workers up", "tier1 module", "tier1 own", "workers rm"]),
+    ],
+)
+def test_a_failed_load_is_undone(stack, fail, log):
+    stack["fail"] = fail
+    with pytest.raises(SystemExit):
+        aegis.main(["module", "load", "brain"])
+    assert stack["log"] == log
+    assert not aegis.MODULES_LOADED.exists()
+
+
+def test_a_busy_tier_1_is_not_swapped(stack):
+    stack["busy"] = 1
+    with pytest.raises(SystemExit):
+        aegis.main(["module", "load", "brain", "--wait", "0"])
+    assert stack["log"] == ["workers up", "workers rm"]
+
+
+def test_an_unload_that_stopped_at_the_swap_can_be_finished(stack):
+    aegis.main(["module", "load", "brain"])
+    stack["busy"] = 1
+    with pytest.raises(SystemExit):
+        aegis.main(["module", "unload", "brain", "--wait", "0"])
+    assert [m["module"]["name"] for m in aegis.loaded_modules()] == ["brain"]
+    stack["busy"] = 0
+    assert aegis.main(["module", "unload", "brain"]) == 0
+    assert stack["log"].count("guard unload") == 1 and stack["log"][-1] == "workers rm"
+
+
+def test_a_load_over_the_budget_starts_nothing(stack, capsys):
+    path = aegis.MODULES / "brain.toml"
+    path.write_text(path.read_text(encoding="utf-8").replace("8.8", "12.4"), encoding="utf-8")
+    with pytest.raises(SystemExit):
+        aegis.main(["module", "load", "brain"])
+    out = capsys.readouterr()
+    assert "12.4 GB, of 12 GB" in out.out + out.err
+    assert stack["log"] == []
+
+
+def test_a_broken_manifest_does_not_stop_down(stack, capsys):
+    aegis.main(["module", "load", "lean"])
+    (aegis.MODULES / "lean.toml").write_text("[module]\n", encoding="utf-8")
+    assert aegis.loaded_modules() == []
+    assert "left out" in capsys.readouterr().out
+
+
+def test_tier1_busy_reads_the_metrics(monkeypatch):
+    class Page:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return None
+
+        def read(self):
+            return b"# HELP x\nllamacpp:requests_processing 1\nllamacpp:requests_deferred 2\n"
+
+    monkeypatch.setattr(aegis.urllib.request, "urlopen", lambda url, timeout: Page())
+    assert aegis.tier1_busy("127.0.0.1", 8081) == 3
+    monkeypatch.setattr(Page, "read", lambda self: b"")
+    with pytest.raises(SystemExit):  # not knowing isn't the same as idle
+        aegis.tier1_busy("127.0.0.1", 8081)
+
+
+# -- the guard -------------------------------------------------------------------------------
+
+
+def server(request: httpx.Request) -> httpx.Response:
+    message = json.loads(request.content)
+    if "id" not in message:
+        return httpx.Response(202)
+    if request.url.host == "down-worker":
+        return httpx.Response(503)
+    tools = [{"name": "check_lean_file", "inputSchema": {"type": "object"}}]
+    result = {"tools/list": {"tools": tools}, "tools/call": {"content": [{"type": "text", "text": "fine"}]}}
+    return httpx.Response(
+        200, json={"jsonrpc": "2.0", "id": message["id"], "result": result.get(message["method"], {})}
+    )
+
+
+@pytest.fixture
+def start(tmp_path, repo_root, monkeypatch):
+    """Start the guard on tmp_path's data; twice in a row is a restart."""
+    folder = tmp_path / "modules"
+    folder.mkdir()
+    text = (repo_root / "config" / "modules" / "lean.toml").read_text(encoding="utf-8")
+    (folder / "lean.toml").write_text(text, encoding="utf-8")
+    down = text.replace('name = "lean"', 'name = "down"').replace('namespace = "lean"', 'namespace = "down"')
+    (folder / "down.toml").write_text(down.replace("lean-worker:", "down-worker:"), encoding="utf-8")
+    (tmp_path / "servers.yaml").write_text("servers: {}\n", encoding="utf-8")
+    for key, value in {
+        "AEGIS_POLICY": repo_root / "config" / "policy.yaml",
+        "AEGIS_SERVERS": tmp_path / "servers.yaml",
+        "AEGIS_LEDGER": tmp_path / "ledger.sqlite",
+        "AEGIS_CHATS": tmp_path / "chats.sqlite",
+        "AEGIS_GOALS": tmp_path / "goals.sqlite",
+        "AEGIS_MODULES": folder,
+        "AEGIS_MODULES_LOADED": tmp_path / "loaded.json",
+        "AEGIS_CLIENT_TOKEN": CLIENT["Authorization"][7:],
+        "AEGIS_ADMIN_TOKEN": ADMIN["Authorization"][7:],
+    }.items():
+        monkeypatch.setenv(key, str(value))
+    real = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: real(transport=httpx.MockTransport(server)))
+    return lambda: TestClient(app)
+
+
+def rpc(client, method, params, session=None):
+    headers = CLIENT | ({"Mcp-Session-Id": session} if session else {})
+    body = {"jsonrpc": "2.0", "id": 1, "method": method, "params": params}
+    return client.post("/mcp", json=body, headers=headers)
+
+
+def lean_tools(client, session):
+    tools = rpc(client, "tools/list", {}, session).json()["result"]["tools"]
+    return [t["name"] for t in tools if t["name"].startswith("lean__")]
+
+
+def use_lean(client, session):
+    call = {"name": "lean__check_lean_file", "arguments": {"source": "x"}}
+    return rpc(client, "tools/call", call, session).json()["result"]
+
+
+def test_the_guard_loads_and_unloads_a_module_while_it_runs(start):
+    with start() as client:
+        session = rpc(client, "initialize", {}).headers["mcp-session-id"]
+        assert lean_tools(client, session) == []
+        assert use_lean(client, session)["isError"]
+        loaded = client.post("/admin/modules/lean/load", headers=ADMIN)
+        assert loaded.json()["tools"] == ["lean__check_lean_file"]
+        assert lean_tools(client, session) == ["lean__check_lean_file"]
+        assert not use_lean(client, session).get("isError")
+        assert client.post("/admin/modules/lean/unload", headers=ADMIN).status_code == 200
+        assert lean_tools(client, session) == []
+        assert "Unknown tool" in use_lean(client, session)["content"][0]["text"]
+
+
+def test_tools_without_a_policy_rule_are_named_as_denied(start, tmp_path):
+    path = tmp_path / "modules" / "lean.toml"
+    path.write_text(
+        path.read_text(encoding="utf-8").replace('namespace = "lean"', 'namespace = "new"'), encoding="utf-8"
+    )
+    with start() as client:
+        loaded = client.post("/admin/modules/lean/load", headers=ADMIN).json()
+        assert loaded["tools"] == [] and loaded["denied"] == ["new__check_lean_file"]
+
+
+def test_a_loaded_module_survives_a_restart_and_an_unloaded_one_does_not_return(start):
+    with start() as client:
+        assert client.post("/admin/modules/lean/load", headers=ADMIN).status_code == 200
+    with start() as client:
+        assert [m["name"] for m in client.get("/admin/modules", headers=ADMIN).json()["loaded"]] == ["lean"]
+        client.post("/admin/modules/lean/unload", headers=ADMIN)
+    with start() as client:
+        assert client.get("/admin/modules", headers=ADMIN).json() == {"loaded": []}
+
+
+def test_only_the_admin_token_changes_modules(start):
+    with start() as client:
+        for headers in ({}, CLIENT):
+            assert client.get("/admin/modules", headers=headers).status_code == 401
+            assert client.post("/admin/modules/lean/load", headers=headers).status_code == 401
+        assert client.get("/status", headers=CLIENT).json()["upstreams"] == ["goal"]
+
+
+def test_what_the_guard_refuses_to_load(start, tmp_path):
+    with start() as client:
+        assert client.post("/admin/modules/nothere/load", headers=ADMIN).status_code == 404
+        assert client.post("/admin/modules/Bad.name/load", headers=ADMIN).status_code == 400
+        assert client.post("/admin/modules/down/load", headers=ADMIN).status_code == 502
+        assert client.post("/admin/modules/lean/unload", headers=ADMIN).status_code == 404
+        assert client.get("/admin/modules", headers=ADMIN).json() == {"loaded": []}
+    configured = {"servers": {"lean": {"url": "http://lean-worker:8000/mcp", "trust": "trusted", "enabled": True}}}
+    (tmp_path / "servers.yaml").write_text(yaml.safe_dump(configured), encoding="utf-8")
+    with start() as client:
+        assert client.post("/admin/modules/lean/load", headers=ADMIN).status_code == 409
+
+
+@pytest.mark.parametrize("url", ["https://example.com/mcp", "http://example.com/mcp", "http://a@lean-worker/mcp"])
+def test_the_guard_checks_the_address_itself(tmp_path, url):
+    text = (aegis.MODULES / "lean.toml").read_text(encoding="utf-8")
+    (tmp_path / "lean.toml").write_text(text.replace("http://lean-worker:8000/mcp", url), encoding="utf-8")
+    with pytest.raises(ModuleError, match="internal"):
+        read_spec(tmp_path, "lean")
+
+
+def test_unload_waits_for_running_calls_and_takes_no_new_ones(tmp_path):
+    async def run() -> None:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(server)) as http:
+            modules = Modules({}, aegis.MODULES, tmp_path / "loaded.json")
+            await modules.load("lean", http)
+            with modules.calling("lean"):
+                with pytest.raises(ModuleError, match="still has 1 call"):
+                    await modules.unload("lean", 0)
+                assert "lean" in modules.upstreams and not modules.draining  # kept, and usable again
+                waiting = asyncio.create_task(modules.unload("lean", 5))
+                await asyncio.sleep(0.01)
+                assert modules.draining == {"lean"} and not waiting.done()
+                with pytest.raises(Exception, match="being unloaded"), modules.calling("lean"):
+                    pass
+            await waiting
+            assert modules.upstreams == {} and modules.loaded == {}
+
+    asyncio.run(run())
