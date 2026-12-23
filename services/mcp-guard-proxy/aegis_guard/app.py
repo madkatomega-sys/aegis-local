@@ -100,7 +100,7 @@ async def lifespan(app: FastAPI):
     raw_servers = _read_yaml(os.environ.get("AEGIS_SERVERS", "/config/mcp-servers.yaml"))
     app.state.client_token = _require_token("AEGIS_CLIENT_TOKEN")
     app.state.admin_token = _require_token("AEGIS_ADMIN_TOKEN")
-    app.state.policy = Policy.from_dict(raw_policy)
+    kernel_policy = Policy.from_dict(raw_policy)
     app.state.breaker_config = BreakerConfig.from_policy(raw_policy)
     # Tier 2 is there only when aegis.py started one; without it no chat moves up (escalation.py).
     tier2 = os.environ.get("AEGIS_TIER2_ENABLED", "").lower() == "true"
@@ -118,7 +118,7 @@ async def lifespan(app: FastAPI):
         goal_spec,
         app.state.goals,
         app.state.upstreams,
-        roles=lambda: app.state.policy.roles,
+        roles=lambda: kernel_policy.roles,
         stopped=lambda chat: _stopped(app, chat),
     )
     escalate = app.state.escalation
@@ -127,6 +127,8 @@ async def lifespan(app: FastAPI):
         app.state.upstreams,
         Path(os.environ.get("AEGIS_MODULES", "/config/modules")),
         Path(os.environ.get("AEGIS_MODULES_LOADED", "/data/modules.json")),
+        kernel_policy,
+        {name: Trust(entry.get("trust", "untrusted")) for name, entry in raw_servers.get("servers", {}).items()},
     )
     for problem in app.state.modules.restore(app.state.http):
         log.warning("module not restored: %s", problem)
@@ -176,7 +178,7 @@ def _tool_error(text: str) -> dict[str, Any]:
 async def _all_tools(app: FastAPI) -> list[dict[str, Any]]:
     if app.state.tool_cache is not None:
         return app.state.tool_cache
-    policy: Policy = app.state.policy
+    policy: Policy = app.state.modules.policy
     tools: list[dict[str, Any]] = []
     complete = True
     listed = dict(app.state.upstreams)  # a module can load or unload while the servers answer
@@ -216,7 +218,7 @@ def _record_untrusted(taint: SessionTaint, source: str, result: dict[str, Any]) 
 async def _quarantine(
     app: FastAPI, tool: str, spec: ServerSpec, result: dict[str, Any], taint: SessionTaint
 ) -> dict[str, Any]:
-    policy: Policy = app.state.policy
+    policy: Policy = app.state.modules.policy
     source = spec.name
     content, origins = result.get("content", []), []
     if spec.origins:
@@ -284,7 +286,7 @@ async def _call_tool(
 ) -> dict[str, Any]:
     """`save` keeps the chat's state; it is called before the call reaches its server, too. `above` are
     the chats above a subagent's, nearest first: each call is charged to every one of them (A3)."""
-    policy: Policy = app.state.policy
+    policy: Policy = app.state.modules.policy
     ledger: Ledger = app.state.ledger
     name = str(params.get("name", ""))
     arguments = params.get("arguments") or {}
@@ -546,7 +548,7 @@ def _tree_states(app: FastAPI, connection: str, tag: chat.Tag) -> tuple[SessionS
     root = get(tag.top)
     state.taint = root.taint  # one taint for the whole tree: a child's reading taints its parents, and back
     state.goal = root.goal
-    role = app.state.policy.roles.get(state.role)
+    role = app.state.modules.policy.roles.get(state.role)
     budget = role.max_tool_calls if role else app.state.breaker_config.max_tool_calls
     state.breaker.config = dataclasses.replace(app.state.breaker_config, max_tool_calls=budget)
     above, seen = [], {tag.chat}
@@ -823,20 +825,39 @@ async def change_module(request: Request, name: str, action: str, wait: float = 
     if not _authorized(request, request.app.state.admin_token):
         return JSONResponse({"error": "unauthorized"}, status_code=401)
     modules: Modules = request.app.state.modules
+    before = dict(modules.loaded)
     try:
         if action == "load":
             tools = await modules.load(name, request.app.state.http)
-            offered = [tool for tool in tools if request.app.state.policy.is_visible(tool)]
+            offered = [tool for tool in tools if modules.policy.is_visible(tool)]
             body = {"name": name, "tools": offered, "denied": sorted(set(tools) - set(offered))}
+        elif action == "check":  # before the launcher starts anything
+            spec, rules = modules.check(name)
+            return JSONResponse({"name": name, "namespace": spec.name, "rules": len(rules)})
         elif action == "unload":
             await modules.unload(name, min(max(wait, 0.0), 600.0))
             body = {"name": name, "unloaded": True}
         else:
-            return JSONResponse({"error": "action must be load or unload"}, status_code=400)
+            return JSONResponse({"error": "action must be check, load or unload"}, status_code=400)
     except ModuleError as exc:
         return JSONResponse({"error": str(exc)}, status_code=exc.status)
     request.app.state.tool_cache = None
+    # A yes was given under the rules, and to the server, of that moment. Neither may be the same now.
+    namespace = modules.loaded.get(name) or before.get(name)
+    if namespace:
+        request.app.state.ledger.expire(note=f"the module {name} was {action}ed", tools=f"{namespace}__")
     return JSONResponse(body)
+
+
+@app.get("/admin/policy")
+async def show_policy(request: Request, tool: str = "") -> Response:
+    """The merged policy (K2), or what it decides for one tool."""
+    if not _authorized(request, request.app.state.admin_token):
+        return JSONResponse({"error": "unauthorized"}, status_code=401)
+    policy = request.app.state.modules.policy
+    if tool:
+        return JSONResponse(policy.explain(tool))
+    return JSONResponse({"default_for_mutating": policy.default_for_mutating.value, "rules": policy.shown()})
 
 
 @app.get("/admin/goals")

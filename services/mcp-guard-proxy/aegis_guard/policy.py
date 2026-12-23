@@ -8,7 +8,8 @@ involved, and anything that can't be evaluated is denied.
 from __future__ import annotations
 
 import fnmatch
-from dataclasses import dataclass, field
+import itertools
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from typing import Any
 
@@ -55,6 +56,11 @@ class ToolRule:
 
     def matches(self, tool: str) -> bool:
         return fnmatch.fnmatchcase(tool, self.match)
+
+    def settings(self) -> dict[str, Any]:
+        """Its pattern and whatever isn't at its default, as the policy file would say it."""
+        said = {k: getattr(self, k) for k in (*FLAGS, "max_per_turn") if getattr(self, k)}
+        return {"match": self.match, **said, **({"approval": self.approval.value} if self.approval else {})}
 
 
 @dataclass(frozen=True)
@@ -129,40 +135,88 @@ def _roles(raw: Any) -> dict[str, Role]:
     return roles
 
 
+def _rule(entry: dict[str, Any]) -> ToolRule:
+    approval = Approval(entry["approval"]) if entry.get("approval") else None
+    mutating, outbound = bool(entry.get("mutating", False)), bool(entry.get("outbound", False))
+    if mutating and outbound:
+        raise ValueError(f"{entry['match']}: a tool is either mutating or outbound; changes are held anyway")
+    allowed = OUTBOUND_APPROVALS if outbound else MUTATING_APPROVALS
+    if approval is not None and approval not in allowed:
+        raise ValueError(f"{entry['match']}: approval {approval} doesn't apply to this kind of tool")
+    cap = entry.get("max_per_turn", 0)
+    if isinstance(cap, bool) or not isinstance(cap, int) or cap < 0:
+        raise ValueError(f"{entry['match']}: max_per_turn must be a whole number, 0 for no cap")
+    return ToolRule(
+        match=str(entry["match"]),
+        mutating=mutating,
+        deny=bool(entry.get("deny", False)),
+        approval=approval,
+        progress=bool(entry.get("progress", False)),
+        private=bool(entry.get("private", False)),
+        outbound=outbound,
+        isolates=bool(entry.get("isolates", False)),
+        max_per_turn=cap,
+    )
+
+
+FLAGS = ("mutating", "deny", "progress", "private", "outbound", "isolates")
+FRAGMENT_KEYS = {"match", "approval", "max_per_turn", *FLAGS}
+
+
+def fragment(raw: Any, namespace: str, trust: Trust) -> tuple[ToolRule, ...]:
+    """A module's own rules (K2), checked on their own: ValueError for one that reaches past its tools."""
+    if not isinstance(raw, list) or not all(isinstance(entry, dict) for entry in raw):
+        raise ValueError("policy must be a list of rules, [[policy]]")
+    rules = []
+    for entry in raw:
+        match = entry.get("match")
+        if not isinstance(match, str) or not match.startswith(f"{namespace}__"):
+            raise ValueError(f"policy rule {match!r} isn't limited to the module's own tools, {namespace}__*")
+        if unknown := set(entry) - FRAGMENT_KEYS:
+            raise ValueError(f"{match}: {', '.join(sorted(unknown))} isn't a rule's setting")
+        for flag in FLAGS:
+            if not isinstance(entry.get(flag, False), bool):
+                raise ValueError(f"{match}: {flag} must be true or false")
+        rule = _rule(entry)
+        if trust is Trust.UNTRUSTED and rule.approval in (Approval.NEVER, Approval.WHEN_CARRYING):
+            raise ValueError(f"{match}: approval {rule.approval} would turn off taint for an untrusted server's tool")
+        rules.append(rule)
+    return tuple(rules)
+
+
+STRICTNESS = {Action.ALLOW: 0, Action.HOLD: 1, Action.DENY: 2}
+
+
+def stricter(first: Decision, second: Decision) -> Decision:
+    """The stricter of two decisions; the first when they are as strict."""
+    return second if STRICTNESS[second.action] > STRICTNESS[first.action] else first
+
+
+def _states() -> list[tuple[str, SessionTaint]]:
+    """Every state of a chat that a rule can tell apart, clean first."""
+    states = []
+    for marks in itertools.product((False, True), repeat=4):
+        private, isolated, tainted, incomplete = marks
+        if incomplete and not tainted:
+            continue
+        state = SessionTaint(tainted=tainted, private=private, isolated=isolated)
+        state.fingerprints.incomplete = incomplete
+        said = ("has read your data", "has used the web", "has read untrusted content", "can't tell what it carries")
+        names = [name for name, on in zip(said, marks, strict=True) if on]
+        states.append((", ".join(names) or "clean", state))
+    return states
+
+
 @dataclass(frozen=True)
 class Policy:
     rules: tuple[ToolRule, ...]
     default_for_mutating: Approval
     taint: TaintConfig
     roles: dict[str, Role] = field(default_factory=dict)  # a subagent's tools, by role (A3)
+    fragments: dict[str, tuple[ToolRule, ...]] = field(default_factory=dict)  # a loaded module's, by namespace (K2)
 
     @classmethod
     def from_dict(cls, raw: dict[str, Any]) -> Policy:
-        rules = []
-        for entry in raw.get("tools", []):
-            approval = Approval(entry["approval"]) if entry.get("approval") else None
-            mutating, outbound = bool(entry.get("mutating", False)), bool(entry.get("outbound", False))
-            if mutating and outbound:
-                raise ValueError(f"{entry['match']}: a tool is either mutating or outbound; changes are held anyway")
-            allowed = OUTBOUND_APPROVALS if outbound else MUTATING_APPROVALS
-            if approval is not None and approval not in allowed:
-                raise ValueError(f"{entry['match']}: approval {approval} doesn't apply to this kind of tool")
-            cap = entry.get("max_per_turn", 0)
-            if isinstance(cap, bool) or not isinstance(cap, int) or cap < 0:
-                raise ValueError(f"{entry['match']}: max_per_turn must be a whole number, 0 for no cap")
-            rules.append(
-                ToolRule(
-                    match=str(entry["match"]),
-                    mutating=mutating,
-                    deny=bool(entry.get("deny", False)),
-                    approval=approval,
-                    progress=bool(entry.get("progress", False)),
-                    private=bool(entry.get("private", False)),
-                    outbound=outbound,
-                    isolates=bool(entry.get("isolates", False)),
-                    max_per_turn=cap,
-                )
-            )
         approvals = raw.get("approvals", {})
         taint = raw.get("taint", {})
         on_failure = str(taint.get("on_extractor_failure", "deny"))
@@ -172,7 +226,7 @@ class Policy:
         if default not in {Approval.ALWAYS, Approval.WHEN_TAINTED, Approval.NEVER}:
             raise ValueError(f"default_for_mutating can't be {default}: set when_carrying on a tool rule instead")
         return cls(
-            rules=tuple(rules),
+            rules=tuple(_rule(entry) for entry in raw.get("tools", [])),
             roles=_roles(raw.get("roles")),
             default_for_mutating=default,
             taint=TaintConfig(
@@ -184,11 +238,85 @@ class Policy:
             ),
         )
 
+    def with_fragment(self, namespace: str, rules: tuple[ToolRule, ...]) -> Policy:
+        return replace(self, fragments={**self.fragments, namespace: rules})
+
+    def without_fragment(self, namespace: str) -> Policy:
+        return replace(self, fragments={k: v for k, v in self.fragments.items() if k != namespace})
+
+    def rules_for(self, tool: str) -> tuple[ToolRule | None, ToolRule | None]:
+        """The kernel's rule for a tool, and its module's. Each list's first match wins."""
+        own = next((rule for rule in self.rules if rule.matches(tool)), None)
+        module = self.fragments.get(tool.partition("__")[0], ())
+        return own, next((rule for rule in module if rule.matches(tool)), None)
+
+    def speaks_for(self, tool: str) -> bool:
+        """Whether the kernel has rules for this tool's namespace. Then a tool it doesn't list stays denied,
+        whatever a module says."""
+        return any(rule.match.startswith(tool.partition("__")[0] + "__") for rule in self.rules)
+
     def rule_for(self, tool: str) -> ToolRule | None:
-        for rule in self.rules:
-            if rule.matches(tool):
-                return rule
+        """What marks and caps a call: the kernel's rule and the module's together, each mark at its stricter."""
+        own, module = self.rules_for(tool)
+        if own is None:
+            return None if self.speaks_for(tool) else module
+        if module is None:
+            return own
+        capped = min((rule for rule in (own, module) if rule.max_per_turn), key=lambda r: r.max_per_turn, default=own)
+        return ToolRule(
+            match=capped.match,
+            mutating=own.mutating or module.mutating,
+            deny=own.deny or module.deny,
+            progress=own.progress and module.progress,
+            private=own.private or module.private,
+            outbound=own.outbound or module.outbound,
+            isolates=own.isolates or module.isolates,
+            max_per_turn=capped.max_per_turn,
+        )
+
+    def loosened(self, tool: str) -> str | None:
+        """How a module's rule for this tool is looser than the kernel's, if it is: checked in every state a
+        chat can be in, so it doesn't depend on which settings could cancel out."""
+        own, module = self.rules_for(tool)
+        if module is None:
+            return None
+        if own is None:
+            if self.speaks_for(tool):
+                hidden = "config/policy.yaml has rules for these tools, and none allows this one"
+                return None if module.deny else hidden
+            own, kernel = replace(module, approval=None), "the default approval"
+        else:
+            kernel = own.match
+        for name, state in _states():
+            theirs, ours = self._judge(tool, module, state, {}), self._judge(tool, own, state, {})
+            if STRICTNESS[theirs.action] < STRICTNESS[ours.action]:
+                return f"{module.match} would {theirs.action} what {kernel} would {ours.action} (chat: {name})"
+        for mark in ("mutating", "private", "outbound", "isolates"):
+            if getattr(own, mark) and not getattr(module, mark) and not module.deny:
+                return f"{module.match} leaves out {mark}, which {own.match} sets"
+        if module.progress and not own.progress:
+            return f"{module.match} sets progress, which {own.match} doesn't"
+        if own.max_per_turn and not 0 < module.max_per_turn <= own.max_per_turn and not module.deny:
+            return f"{module.match} allows more calls per turn than {own.match}'s {own.max_per_turn}"
         return None
+
+    def explain(self, tool: str) -> dict[str, Any]:
+        """One tool's rules, and what is decided in each state of a chat, for `aegis.py policy show TOOL`."""
+        own, module = self.rules_for(tool)
+        decisions = [{"chat": name, "action": self._decide(tool, state, {}).action.value} for name, state in _states()]
+        return {
+            "tool": tool,
+            "kernel": own.settings() if own else None,
+            "module": module.settings() if module else None,
+            "decisions": decisions,
+        }
+
+    def shown(self) -> list[dict[str, Any]]:
+        """The merged policy, in the order it is read, for `aegis.py policy show`."""
+        rows = [{"from": "kernel", **rule.settings()} for rule in self.rules]
+        for namespace, rules in sorted(self.fragments.items()):
+            rows += [{"from": namespace, **rule.settings()} for rule in rules]
+        return rows
 
     def is_visible(self, tool: str) -> bool:
         """Tools with no rule, or a deny rule, are hidden from tools/list."""
@@ -205,9 +333,16 @@ class Policy:
         return decision
 
     def _decide(self, tool: str, session: SessionTaint, arguments: dict[str, Any]) -> Decision:
-        rule = self.rule_for(tool)
-        if rule is None:
+        own, module = self.rules_for(tool)
+        if own is None and (module is None or self.speaks_for(tool)):
             return Decision(Action.DENY, f"no policy rule matches {tool}")
+        if own is None:  # only config/policy.yaml goes below the default approvals, so a module's rule can't
+            own = replace(module, approval=None)
+        found = [self._judge(tool, rule, session, arguments) for rule in (own, module) if rule is not None]
+        return found[0] if len(found) == 1 else stricter(*found)
+
+    def _judge(self, tool: str, rule: ToolRule, session: SessionTaint, arguments: dict[str, Any]) -> Decision:
+        """What one rule decides for a call."""
         if rule.deny:
             return Decision(Action.DENY, f"{tool} is denied by policy", rule.match)
         if rule.private and session.isolated:

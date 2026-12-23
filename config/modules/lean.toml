@@ -15,3 +15,8 @@ vram_gb = 0
 namespace = "lean"
 url = "http://lean-worker:8000/mcp"
 trust = "trusted"
+
+# The module's rules for its own tools, as in config/policy.yaml. The guard keeps the stricter of the two.
+[[policy]]
+match = "lean__*"
+mutating = false

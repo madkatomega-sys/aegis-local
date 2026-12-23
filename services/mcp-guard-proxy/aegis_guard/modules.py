@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
-from aegis_guard.policy import Trust
+from aegis_guard.policy import Policy, ToolRule, Trust, fragment
 from aegis_guard.upstream import ServerSpec, UpstreamClient, UpstreamError
 
 NAME = re.compile(r"[a-z][a-z0-9-]{0,31}")
@@ -33,7 +33,8 @@ class ModuleError(ValueError):
         self.status = status
 
 
-def read_spec(folder: Path, name: str) -> ServerSpec:
+def read_spec(folder: Path, name: str) -> tuple[ServerSpec, tuple[ToolRule, ...]]:
+    """A module's server and its policy rules, from its manifest."""
     if not NAME.fullmatch(name):
         raise ModuleError(f"not a module name: {name!r}")
     try:
@@ -57,16 +58,29 @@ def read_spec(folder: Path, name: str) -> ServerSpec:
     if not url.startswith("http://") or not NAME.fullmatch(host) or host == "localhost" or "@" in url:
         raise ModuleError(f"{name}: its address must be a service on the internal networks, not {url!r}")
     extractor = tools.get("extractor")
-    return ServerSpec(namespace, url, trust, origins=tools.get("origins") is True, extractor=extractor)
+    try:
+        rules = fragment(raw.get("policy", []), namespace, trust)
+    except ValueError as exc:
+        raise ModuleError(f"{name}: {exc}") from None
+    return ServerSpec(namespace, url, trust, origins=tools.get("origins") is True, extractor=extractor), rules
 
 
 class Modules:
     """Which modules are loaded, and which calls to them are still running."""
 
-    def __init__(self, upstreams: dict[str, Any], folder: Path, store: Path) -> None:
+    def __init__(
+        self,
+        upstreams: dict[str, Any],
+        folder: Path,
+        store: Path,
+        policy: Policy,
+        configured: dict[str, Trust] | None = None,
+    ) -> None:
         self.upstreams = upstreams  # the guard's own table, changed in place: the goal server holds it too
         self.folder = folder
         self.store = store
+        self.policy = policy  # the kernel's, with the loaded modules' rules merged in
+        self.configured = configured or {}  # the trust mcp-servers.yaml gives each server, on or off
         self.loaded: dict[str, str] = {}  # module -> its tools' namespace
         self.draining: set[str] = set()  # namespaces that take no new calls
         self.in_flight: Counter[str] = Counter()
@@ -81,18 +95,29 @@ class Modules:
         failed = []
         for name in names if isinstance(names, list) else []:
             try:
-                spec = read_spec(self.folder, str(name))
-                self._check_free(str(name), spec.name)
+                spec, rules = self.check(str(name))
             except ModuleError as exc:
                 failed.append(str(exc))
                 continue
             self.upstreams[spec.name] = UpstreamClient(spec, http)
             self.loaded[str(name)] = spec.name
+            # Its server may not be up yet, so its tools can't be compared with the kernel's rules as in load.
+            # The stricter of the two decides each call all the same.
+            self.policy = self.policy.with_fragment(spec.name, rules)
         return failed
 
-    def _check_free(self, name: str, namespace: str) -> None:
-        if namespace in self.upstreams:
-            raise ModuleError(f"{name}: the tools {namespace}__* are already on, from the configuration", 409)
+    def check(self, name: str) -> tuple[ServerSpec, tuple[ToolRule, ...]]:
+        """What can be checked before its server runs."""
+        spec, rules = read_spec(self.folder, name)
+        if name in self.loaded and self.loaded[name] != spec.name:
+            raise ModuleError(f"{name} is loaded as {self.loaded[name]}__*; unload it first", 409)
+        if name not in self.loaded and spec.name in self.upstreams:
+            raise ModuleError(f"{name}: the tools {spec.name}__* are already on, from the configuration", 409)
+        if spec.trust is Trust.TRUSTED and self.configured.get(spec.name) is Trust.UNTRUSTED:
+            raise ModuleError(
+                f"{name}: mcp-servers.yaml calls {spec.name} untrusted, so its module can't call it trusted"
+            )
+        return spec, rules
 
     def _save(self) -> None:
         part = self.store.with_suffix(".part")
@@ -102,22 +127,21 @@ class Modules:
     async def load(self, name: str, http: Any) -> list[str]:
         """Offer the module's tools, once its server has answered; returns their names."""
         async with self._lock:
-            spec = read_spec(self.folder, name)
-            if self.loaded.get(name) == spec.name:
-                client = self.upstreams[spec.name]
-            else:
-                if name in self.loaded:
-                    raise ModuleError(f"{name} is loaded as {self.loaded[name]}__*; unload it first", 409)
-                self._check_free(name, spec.name)
-                client = UpstreamClient(spec, http)
+            spec, rules = self.check(name)
+            client = UpstreamClient(spec, http)
             try:
-                tools = await client.list_tools()
+                tools = [f"{spec.name}__{tool['name']}" for tool in await client.list_tools()]
             except UpstreamError as exc:
                 raise ModuleError(f"its server didn't answer: {exc}", 502) from None
+            policy = self.policy.with_fragment(spec.name, rules)
+            looser = [f"{tool}: {why}" for tool in tools if (why := policy.loosened(tool))]
+            if looser:
+                raise ModuleError(f"{name}'s policy is looser than the kernel's. " + "; ".join(looser))
+            self.policy = policy
             self.upstreams[spec.name] = client
             self.loaded[name] = spec.name
             self._save()
-            return [f"{spec.name}__{tool['name']}" for tool in tools]
+            return tools
 
     async def unload(self, name: str, wait: float) -> None:
         async with self._lock:
@@ -133,6 +157,7 @@ class Modules:
                         raise ModuleError(f"{name} still has {count} call(s) running after {wait:g}s; kept loaded", 409)
                     await asyncio.sleep(0.05)
                 del self.upstreams[namespace], self.loaded[name]
+                self.policy = self.policy.without_fragment(namespace)
                 self._save()
             finally:
                 self.draining.discard(namespace)

@@ -1,6 +1,7 @@
 """Module manifests and the VRAM budget, for `aegis.py module` (K1, docs/design/modules.md).
 
-What a manifest may say and whether a module fits the card are worked out here, from plain data. Starting
+What a manifest may say and whether a module fits the card are worked out here, from plain data. Its policy
+rules, [[policy]], are the guard's to check (aegis_guard/policy.py). Starting
 and stopping things is in aegis.py; offering a module's tools is the guard's (aegis_guard/modules.py).
 
 Standard library only.
@@ -57,7 +58,7 @@ def _check(where: str, table: Any, keys: dict[str, tuple[Any, bool]]) -> list[st
 
 def validate(manifest: dict[str, Any], stem: str, profiles: list[str]) -> list[str]:
     """What is wrong with a manifest; empty when nothing is. `stem` is its file's name."""
-    problems = [f"[{key}] isn't a section" for key in manifest if key not in (*KEYS, "model")]
+    problems = [f"[{key}] isn't a section" for key in manifest if key not in (*KEYS, "model", "policy")]
     for section, keys in KEYS.items():
         problems += _check(section, manifest.get(section), keys)
     models = manifest.get("model", {})

@@ -207,8 +207,9 @@ class Ledger:
             self._db.execute("UPDATE approvals SET status = 'consumed' WHERE id = ?", (row[0],))
             return True
 
-    def expire(self, *, note: str, sessions: Iterable[str] = (), before: float | None = None) -> int:
-        """Expire undecided and unused approvals of these sessions, or created before `before`.
+    def expire(self, *, note: str, sessions: Iterable[str] = (), before: float | None = None, tools: str = "") -> int:
+        """Expire undecided and unused approvals of these sessions, created before `before`, or for the tools
+        whose names start with `tools`.
 
         Returns how many expired.
         """
@@ -220,6 +221,12 @@ class Ledger:
                     "UPDATE approvals SET status = 'expired', decided = ?, note = ? "
                     "WHERE status IN ('pending', 'approved') AND session = ?",
                     (now, note, session),
+                ).rowcount
+            if tools:
+                expired += self._db.execute(
+                    "UPDATE approvals SET status = 'expired', decided = ?, note = ? "
+                    "WHERE status IN ('pending', 'approved') AND substr(tool, 1, ?) = ?",
+                    (now, note, len(tools), tools),
                 ).rowcount
             if before is not None:
                 expired += self._db.execute(

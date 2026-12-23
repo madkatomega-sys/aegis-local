@@ -31,7 +31,7 @@ extra_args = ["--jinja"]
 peak_vram_gb = 10.5            # the whole card, as in a profile's [measured]
 ```
 
-Policy fragments (K2), agent roles and evals join the format when something reads them. An unknown key is
+`[[policy]]` rules are below. Agent roles and evals join the format when something reads them. An unknown key is
 refused, so a setting that does nothing can't look as if it does.
 
 ## Decisions
@@ -52,6 +52,43 @@ refused, so a setting that does nothing can't look as if it does.
 5. **Loaded modules survive a restart of the guard**, which keeps their names in its data volume. `down`
    unloads everything. `up` on a running stack keeps what is loaded.
 6. **A failed load is undone,** in reverse order, back to the profile's own tier 1.
+
+## A module's policy (K2)
+
+A manifest can hold rules for the module's own tools, written as in `config/policy.yaml`:
+
+```toml
+[[policy]]
+match = "lean__*"
+mutating = false
+```
+
+`config/policy.yaml` is the kernel's policy, and a module can add to it but never loosen it. The guard refuses
+to load a module when:
+
+- a rule's pattern doesn't start with the module's own `namespace__`;
+- a rule has a setting that isn't a rule's, such as `trust` or `quarantine`;
+- one of its tools would be decided less strictly than by the kernel's rule. The two are compared for every
+  tool the server lists, in every state a chat can be in (read private data, used the web, read untrusted
+  content). A rule that leaves out `private`, `isolates` or a cap that the kernel's sets is looser too;
+- the kernel has rules for the namespace, and none allows the tool;
+- a rule goes below the default approvals, for example `approval: never` on a tool that changes things.
+  Only `policy.yaml` can do that;
+- an untrusted server's rule turns off what taint does, or the module calls a server trusted that
+  `mcp-servers.yaml` calls untrusted.
+
+The manifest is checked before the module's workers start. The comparison needs the server's list of tools,
+so it comes last, and a refusal then undoes the load.
+
+**The stricter decision also holds on every call.** A server can add a tool after it was loaded, and after a
+restart of the guard nothing has been compared yet. So for each call the guard judges both rules and keeps the
+stricter answer. The refusal at load is there to say what is wrong, not to be the only defence.
+
+Loading or unloading a module expires the approvals waiting for its tools, since the rules or the server
+behind them may have changed.
+
+`python aegis.py policy show` prints the merged policy, and `policy show TOOL` prints one tool's rules and
+what is decided in each state.
 
 ## Measured
 
@@ -93,8 +130,10 @@ Bare-metal Linux hasn't been run.
 - **Hide the swap.** While tier 1's server is replaced, the router has nowhere to send requests, and they fail.
 - **Give a longer context.** The router's limits are in `router.yaml`. A module's `ctx` must be at least
   the profile's, and what is above it isn't used yet (C4).
-- **Write policy.** The guard denies a tool that no rule in `policy.yaml` matches, so a module with a new
-  namespace needs a rule there until K2. `module load` names the tools that are denied.
+- **Give subagents its tools.** A subagent's tools come from its role in `config/policy.yaml`, and an agent's
+  from `config/opencode.json`. Until a module can bring roles, a new namespace has to be added to both.
+- **Check a rule against the truth.** If a manifest says a tool that changes things only reads, the guard
+  believes it, as it believes `policy.yaml`. Read a manifest's rules before you load it.
 - **Work beside tier 2 or vLLM.** A module with a model is refused when the profile runs either one.
 - **Cover today's stack.** The workbench becomes a module in K3. Until then `lean enable` still works, and
   a Lean turned on that way can't also be loaded as a module.

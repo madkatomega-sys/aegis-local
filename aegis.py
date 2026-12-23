@@ -29,6 +29,7 @@ Standard library only, so a fresh machine needs nothing but Python 3.11+ to run 
     python aegis.py lean mathlib [--yes]        fetch Mathlib for it, into the lean-mathlib volume
     python aegis.py lean status                 is it on, and which Lean and Mathlib it has
     python aegis.py module list | status        the modules there are; what is loaded, and the GPU budget
+    python aegis.py policy show [TOOL]          the guard's rules, the loaded modules' included; or one tool's
     python aegis.py module load NAME | unload NAME
                                                 start or stop one while the stack runs
 """
@@ -51,6 +52,7 @@ import sys
 import time
 import tomllib
 import urllib.error
+import urllib.parse
 import urllib.request
 import webbrowser
 from collections.abc import Callable
@@ -1346,7 +1348,7 @@ def _admin(path: str, method: str = "GET", body: Any = None, timeout: float = 5.
     try:
         return http_json(f"{GUARD}{path}", method=method, token=token, body=body, timeout=timeout)
     except urllib.error.HTTPError as exc:
-        if path.startswith(("/admin/goals", "/admin/modules")):
+        if path.startswith(("/admin/goals", "/admin/modules", "/admin/policy")):
             try:
                 message = json.loads(exc.read() or b"{}").get("error")
             except ValueError:
@@ -1619,6 +1621,7 @@ def cmd_module(args: argparse.Namespace) -> int:
     before = {m["name"] for m in _admin("/admin/modules")["loaded"]}  # and the guard is up, and knows modules
     if args.name in before:
         die(f"the guard already has {args.name}; run `python aegis.py up --no-build` to put the two in step")
+    _admin(f"/admin/modules/{args.name}/check", method="POST")  # its rules, before anything starts
     undo: list[Callable[[], None]] = [stop_workers]
     try:
         began = time.monotonic()
@@ -1644,8 +1647,33 @@ def cmd_module(args: argparse.Namespace) -> int:
         raise
     print(f"{args.name}: loaded, {len(answer['tools'])} tool(s): {', '.join(answer['tools'])}")
     if answer["denied"]:
-        print(f"config/policy.yaml denies {', '.join(answer['denied'])}: it needs a rule for them")
+        print(f"no policy rule allows {', '.join(answer['denied'])}; the module's manifest can have one")
     print("An open chat may not see them; a new one does.")
+    return 0
+
+
+def rule_text(rule: dict[str, Any]) -> str:
+    said = [key if value is True else f"{key}: {value}" for key, value in rule.items() if key not in ("match", "from")]
+    return ", ".join(said) or "read-only"
+
+
+def cmd_policy(args: argparse.Namespace) -> int:
+    """The policy the guard applies: config/policy.yaml's rules, then the loaded modules'."""
+    if args.tool:
+        found = _admin(f"/admin/policy?tool={urllib.parse.quote(args.tool)}")
+        for source in ("kernel", "module"):
+            rule = found[source]
+            print(f"{source + ':':8} " + (f"{rule['match']}  ({rule_text(rule)})" if rule else "no rule"))
+        for row in found["decisions"]:
+            print(f"  {row['action']:6} when the chat is {row['chat']}" if row["chat"] == "clean" else
+                  f"  {row['action']:6} when it {row['chat']}")  # fmt: skip
+        return 0
+    policy = _admin("/admin/policy")
+    print("The first matching rule wins. A module's rules come after the kernel's, and where both match, the")
+    print(f"stricter decision holds. A change with no approval setting is held: {policy['default_for_mutating']}.")
+    for rule in policy["rules"]:
+        print(f"{rule['from']:10} {rule['match']:28} {rule_text(rule)}")
+    print("Any other tool is denied. `python aegis.py policy show TOOL` explains one.")
     return 0
 
 
@@ -2182,6 +2210,10 @@ def build_parser() -> argparse.ArgumentParser:
             m.add_argument("--build", action="store_true", help="build the workers' images first")
             m.add_argument("--measure", action="store_true", help="load an unmeasured model; print its peak_vram_gb")
     p.set_defaults(func=cmd_module)
+    p = sub.add_parser("policy", help="the policy the guard applies, the loaded modules' rules included")
+    show = p.add_subparsers(dest="action", required=True).add_parser("show", help="every rule, or one tool's")
+    show.add_argument("tool", nargs="?", help="a tool as the guard names it, such as code__apply_patch")
+    p.set_defaults(func=cmd_policy)
     sub.add_parser("pending", help="list calls held for approval").set_defaults(func=cmd_pending)
     for verb in ("approve", "deny"):
         p = sub.add_parser(verb, help=f"{verb} a held call")
