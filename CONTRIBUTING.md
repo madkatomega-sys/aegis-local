@@ -83,6 +83,17 @@ This adds a line like `Signed-off-by: Your Name <you@example.com>`. Use your rea
 consistent public identity. Reviewers won't approve pull requests with unsigned commits; fix
 them with `git commit --amend -s` or `git rebase --signoff main`.
 
+## No AI attribution
+
+You may use AI tools, but the person who signs off is the author. Leave out `Co-Authored-By` lines
+for an assistant, "Generated with" footers, session links and `claude/` branch names. Many tools add
+them on their own, so turn that off in yours. The `no-ai-attribution` check reads a pull request's
+title, description, branch name and commits, and fails if it finds any.
+
+To fix a red check, edit the description on GitHub, or reword the commits with
+`git rebase -i main` and push with `--force-with-lease`. A branch can't be renamed under an open pull
+request: open a new one.
+
 ## Licensing of contributions
 
 All contributions are licensed under the Apache License 2.0, as stated in Section 5 of the
