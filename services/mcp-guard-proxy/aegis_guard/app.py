@@ -48,6 +48,7 @@ from aegis_guard.goals import (
 )
 from aegis_guard.goals import SOURCE as GOAL_NOTES
 from aegis_guard.ledger import Ledger, owner
+from aegis_guard.modules import ModuleError, Modules
 from aegis_guard.policy import Action, Policy, SessionTaint, Trust
 from aegis_guard.quarantine import (
     build_extraction_request,
@@ -122,6 +123,13 @@ async def lifespan(app: FastAPI):
     )
     escalate = app.state.escalation
     app.state.upstreams["goal"].task_failures = escalate.task_failures if escalate.enabled else 0
+    app.state.modules = Modules(
+        app.state.upstreams,
+        Path(os.environ.get("AEGIS_MODULES", "/config/modules")),
+        Path(os.environ.get("AEGIS_MODULES_LOADED", "/data/modules.json")),
+    )
+    for problem in app.state.modules.restore(app.state.http):
+        log.warning("module not restored: %s", problem)
     app.state.sessions: dict[str, SessionState] = {}
     keep_days = _keep_days(raw_policy)
     chats_path = os.environ.get("AEGIS_CHATS", "/data/chats.sqlite")
@@ -171,7 +179,8 @@ async def _all_tools(app: FastAPI) -> list[dict[str, Any]]:
     policy: Policy = app.state.policy
     tools: list[dict[str, Any]] = []
     complete = True
-    for name, upstream in app.state.upstreams.items():
+    listed = dict(app.state.upstreams)  # a module can load or unload while the servers answer
+    for name, upstream in listed.items():
         try:
             for tool in await upstream.list_tools():
                 exposed = f"{name}__{tool['name']}"
@@ -185,7 +194,7 @@ async def _all_tools(app: FastAPI) -> list[dict[str, Any]]:
         except UpstreamError as exc:
             complete = False
             log.warning("could not list tools from %s: %s", name, exc)
-    if complete:
+    if complete and listed == app.state.upstreams:
         app.state.tool_cache = tools
     return tools
 
@@ -291,6 +300,9 @@ async def _call_tool(
             role=state.role, **kw,
         )  # fmt: skip
 
+    if server in app.state.modules.draining:
+        record("deny", reason="module unloading")
+        return _tool_error(f"[AEGIS] {server} is being unloaded; its tools are going away.")
     if upstream is None or not tool:
         state.breaker.note_attempt()
         record("deny", reason="unknown tool")
@@ -423,7 +435,8 @@ async def _call_tool(
             if carries:
                 state.taint.mark(GOAL_NOTES)  # notes from a chat that had read untrusted content
         else:
-            result = await upstream.call_tool(tool, arguments)
+            with app.state.modules.calling(server):
+                result = await upstream.call_tool(tool, arguments)
             if name == "lean__check_lean_file" and state.goal:
                 brief = state.brief if state.parent else ""
                 result = await goals.lean_advice(state.goal, brief, str(arguments.get("source", "")), result)
@@ -795,6 +808,33 @@ async def reset_session(request: Request, session_id: str) -> Response:
     if chat_id:
         _save_chat(request.app, chat_id, state)
     return JSONResponse({"id": session_id, "reset": True})
+
+
+@app.get("/admin/modules")
+async def list_modules(request: Request) -> Response:
+    if not _authorized(request, request.app.state.admin_token):
+        return JSONResponse({"error": "unauthorized"}, status_code=401)
+    return JSONResponse({"loaded": request.app.state.modules.report()})
+
+
+@app.post("/admin/modules/{name}/{action}")
+async def change_module(request: Request, name: str, action: str, wait: float = 60.0) -> Response:
+    """Load or unload a module by name; its manifest, not the request, says what that means (modules.py)."""
+    if not _authorized(request, request.app.state.admin_token):
+        return JSONResponse({"error": "unauthorized"}, status_code=401)
+    modules: Modules = request.app.state.modules
+    try:
+        if action == "load":
+            body = {"name": name, "tools": await modules.load(name, request.app.state.http)}
+        elif action == "unload":
+            await modules.unload(name, min(max(wait, 0.0), 600.0))
+            body = {"name": name, "unloaded": True}
+        else:
+            return JSONResponse({"error": "action must be load or unload"}, status_code=400)
+    except ModuleError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=exc.status)
+    request.app.state.tool_cache = None
+    return JSONResponse(body)
 
 
 @app.get("/admin/goals")

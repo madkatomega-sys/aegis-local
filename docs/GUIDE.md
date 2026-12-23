@@ -168,6 +168,10 @@ the proof with no `sorry` and no extra axiom, and points at the line and column 
 `python aegis.py lean mathlib` adds Mathlib (about 7.3 GB on disk), fetched by a separate container;
 the worker itself has no network. With Mathlib, the worker can use up to 8 GB of memory. `python aegis.py lean status` shows what it has.
 
+To have Lean only for a while, `python aegis.py module load lean` starts it without restarting anything, and
+`module unload lean` stops it ([modules](design/modules.md)). The first load needs `--build`. Open a new chat to
+see its tools.
+
 `config/models.toml` pins every file by repository, name, size and SHA-256, so a file that changes
 upstream is refused rather than run. Read each model's license before you use it; all the files
 in the catalog today are Apache-2.0, except the auditor's embedding

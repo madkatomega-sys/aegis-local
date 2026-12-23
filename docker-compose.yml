@@ -119,6 +119,7 @@ services:
       AEGIS_SERVERS: /config/mcp-servers.yaml
       AEGIS_ROUTER_URL: http://model-router:8000/v1
       AEGIS_LEDGER: /data/ledger.sqlite
+      AEGIS_MODULES_LOADED: /data/modules.json  # the modules to bring back after a restart
       AEGIS_CHATS: /data/chats.sqlite  # each chat's taint and breaker, kept across restarts
       # The guard refuses to start without both tokens. aegis.py generates them.
       AEGIS_CLIENT_TOKEN: ${AEGIS_CLIENT_TOKEN:-}
@@ -132,6 +133,7 @@ services:
     volumes:
       - ./config/policy.yaml:/config/policy.yaml:ro
       - ./config/mcp-servers.yaml:/config/mcp-servers.yaml:ro
+      - ./config/modules:/config/modules:ro
       - guard-data:/data
     tmpfs:
       - /tmp:size=64m

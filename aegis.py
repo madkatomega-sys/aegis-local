@@ -28,11 +28,15 @@ Standard library only, so a fresh machine needs nothing but Python 3.11+ to run 
     python aegis.py lean enable | disable       turn the Lean 4 proof checker on or off (the next `up`)
     python aegis.py lean mathlib [--yes]        fetch Mathlib for it, into the lean-mathlib volume
     python aegis.py lean status                 is it on, and which Lean and Mathlib it has
+    python aegis.py module list | status        the modules there are; what is loaded, and the GPU budget
+    python aegis.py module load NAME | unload NAME
+                                                start or stop one while the stack runs
 """
 
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import json
 import os
@@ -49,6 +53,7 @@ import tomllib
 import urllib.error
 import urllib.request
 import webbrowser
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -64,6 +69,8 @@ LOGS = STATE / "logs"
 TOKENS = STATE / "tokens.env"
 IMAGES = STATE / "images.env"
 PROFILES = ROOT / "config" / "profiles"
+MODULES = ROOT / "config" / "modules"
+MODULES_LOADED = STATE / "modules.json"  # what `module load` loaded; `up` keeps it, `down` forgets it
 MODELS_FILE = ROOT / "config" / "models.toml"
 MODELS_DIR = ROOT / "models"  # ignored by Git
 # The writing auditor's models: mounted read-only into its sandbox at /models.
@@ -1177,6 +1184,9 @@ def cmd_up(args: argparse.Namespace) -> int:
     compose_profiles = ["web"] if web_enabled(cfg) else []
     if lean_enabled(cfg):
         compose_profiles.append("lean")
+    modules = loaded_modules()
+    compose_profiles += [m["workers"]["compose_profile"] for m in modules]
+    module_tier1 = next((m for m in modules if name in m.get("model", {})), None)
     AUDITOR_MODELS.mkdir(parents=True, exist_ok=True)  # mounted read-only into the writing auditor
     if embeddings_installed():
         # Qdrant holds the writing auditor's vectors; it runs only when there's a model to make them.
@@ -1227,6 +1237,8 @@ def cmd_up(args: argparse.Namespace) -> int:
             if tier in on_vllm:
                 continue  # its container starts with the stack below
             model = model_path(cfg, profile, tier)
+            if tier == "tier1" and module_tier1:
+                spec, model = module_model(cfg, profile, module_tier1)
             if not model or not Path(model).is_file():
                 die(f"{tier} model file not found: {model or '(unset)'}; set AEGIS_{tier.upper()}_MODEL in .env")
             if port_in_use(host, spec["port"]):
@@ -1280,6 +1292,7 @@ def cmd_up(args: argparse.Namespace) -> int:
     if compose(runtime, *up_args, "--wait", "--wait-timeout", wait, env=env).returncode != 0:
         hint = f"; `docker compose logs {VLLM_SERVICE}` for vLLM" if "vllm" in compose_profiles else ""
         die(f"container stack failed to start or become healthy; see `docker compose logs`{hint}")
+    sync_modules(modules)
     print(f"router: {ROUTER}/v1    guard: {GUARD}/mcp")
     print("next: python aegis.py opencode   (or run `python aegis.py env` and start opencode yourself)")
     return 0
@@ -1290,7 +1303,10 @@ def cmd_down(args: argparse.Namespace) -> int:
     runtime = detect_runtime(cfg)
     if runtime:
         profiles = ("--profile", "web", "--profile", "embeddings", "--profile", "lean", "--profile", "vllm")
+        for module in loaded_modules():
+            profiles += ("--profile", module["workers"]["compose_profile"])
         compose(runtime, *profiles, "down", env=read_env_file(TOKENS))
+    MODULES_LOADED.unlink(missing_ok=True)
     stop_tiers()
     return 0
 
@@ -1323,14 +1339,14 @@ def cmd_web(args: argparse.Namespace) -> int:
     return 0
 
 
-def _admin(path: str, method: str = "GET", body: Any = None) -> Any:
+def _admin(path: str, method: str = "GET", body: Any = None, timeout: float = 5.0) -> Any:
     token = settings().get("AEGIS_ADMIN_TOKEN")
     if not token:
         die("no admin token; has the stack been started with `python aegis.py up`?")
     try:
-        return http_json(f"{GUARD}{path}", method=method, token=token, body=body)
+        return http_json(f"{GUARD}{path}", method=method, token=token, body=body, timeout=timeout)
     except urllib.error.HTTPError as exc:
-        if path.startswith("/admin/goals"):
+        if path.startswith(("/admin/goals", "/admin/modules")):
             try:
                 message = json.loads(exc.read() or b"{}").get("error")
             except ValueError:
@@ -1412,6 +1428,223 @@ def cmd_lean(args: argparse.Namespace) -> int:
     if result.returncode == 0 and not lean_enabled(cfg):
         print("next: python aegis.py lean enable, then python aegis.py up")
     return result.returncode
+
+
+# -- modules ---------------------------------------------------------------------------------
+
+
+def read_module(name: str) -> dict[str, Any]:
+    import aegis_modules
+
+    path = MODULES / f"{name}.toml"
+    if not aegis_modules.NAME.fullmatch(name) or not path.is_file():
+        die(f"no module {name!r}; `python aegis.py module list` shows them")
+    try:
+        return aegis_modules.read(path, list_profiles())
+    except ValueError as exc:
+        die(str(exc))
+
+
+def loaded_modules() -> list[dict[str, Any]]:
+    """The manifests of the modules `module load` loaded. One that can't be read any more is left out, so it
+    can't keep `down` from stopping the rest."""
+    import aegis_modules
+
+    try:
+        names = json.loads(MODULES_LOADED.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    found = []
+    for name in names:
+        try:
+            found.append(aegis_modules.read(MODULES / f"{name}.toml", list_profiles()))
+        except ValueError as exc:
+            print(f"module {name} is left out: {exc}")
+    return found
+
+
+def remember_modules(modules: list[dict[str, Any]]) -> None:
+    MODULES_LOADED.parent.mkdir(parents=True, exist_ok=True)
+    MODULES_LOADED.write_text(json.dumps(sorted(m["module"]["name"] for m in modules)), encoding="utf-8")
+
+
+def module_model(cfg: dict[str, str], profile: dict[str, Any], module: dict[str, Any]) -> tuple[dict[str, Any], str]:
+    """The module's llama-server settings, on tier 1's port, and its model file."""
+    spec = {**module["model"][profile["profile"]["name"]], "port": profile["tiers"]["tier1"]["port"]}
+    key = "AEGIS_MODULE_" + module["module"]["name"].upper().replace("-", "_") + "_MODEL"
+    return spec, cfg.get(key) or spec.get("model", "")
+
+
+def sync_modules(modules: list[dict[str, Any]]) -> None:
+    """After `up`, have the guard offer the loaded modules' tools and no others: after a `down` it still has
+    the last ones in its volume."""
+    token = settings().get("AEGIS_ADMIN_TOKEN")
+    wanted = {m["module"]["name"] for m in modules}
+    try:
+        there = {m["name"] for m in http_json(f"{GUARD}/admin/modules", token=token)["loaded"]}
+        changes = [(name, "unload?wait=0") for name in sorted(there - wanted)]
+        for name, action in [*changes, *((name, "load") for name in sorted(wanted))]:
+            http_json(f"{GUARD}/admin/modules/{name}/{action}", method="POST", token=token, timeout=60)
+            if action == "load":
+                print(f"module {name}: loaded")
+    except (OSError, ValueError, KeyError) as exc:
+        print(f"modules: the guard's list may be out of date ({exc}); see `python aegis.py module status`")
+
+
+def tier1_busy(host: str, port: int) -> int:
+    """How many requests tier 1's llama-server is running or has waiting. A server that is gone has none."""
+    try:
+        with urllib.request.urlopen(f"http://{host}:{port}/metrics", timeout=5) as page:
+            text = page.read().decode("utf-8", "replace")
+    except urllib.error.HTTPError as exc:
+        die(f"tier 1 doesn't report whether it's busy (HTTP {exc.code}); start it with `python aegis.py up`")
+    except OSError:
+        return 0
+    counts = re.findall(r"^llamacpp:requests_(?:processing|deferred)\s+([\d.e+]+)", text, re.M)
+    if not counts:
+        die("tier 1's metrics don't say whether it's busy; it wasn't touched")
+    return int(sum(float(count) for count in counts))
+
+
+def wait_idle(host: str, port: int, wait: float) -> None:
+    deadline = time.monotonic() + wait
+    while busy := tier1_busy(host, port):
+        if time.monotonic() >= deadline:
+            die(f"tier 1 still has {busy} request(s) after {wait:g}s; it wasn't swapped")
+        time.sleep(0.5)
+
+
+def swap_tier1(binary: str, spec: dict[str, Any], model: str, host: str, timeout: float) -> float:
+    """Put another model in tier 1's place; wait_idle comes first. Returns the seconds it was away."""
+    began = time.monotonic()
+    stop_tier(RUN / "tier1.pid", wait=60)
+    if port_in_use(host, spec["port"]):
+        die(f"port {spec['port']} is still in use, by a server `up` didn't start; nothing was started")
+    proc = start_tier(binary, "tier1", spec, model, host)
+    if not wait_healthy(host, spec["port"], timeout, proc):
+        stop_tier(RUN / "tier1.pid", wait=60)
+        die(f"{Path(model).name} didn't start; see .aegis/logs/tier1.log")
+    return time.monotonic() - began
+
+
+def card_used_gb() -> float | None:
+    """GPU memory in use on the first NVIDIA card, by everything."""
+    query = ["nvidia-smi", "--query-gpu=memory.used", "--format=csv,noheader,nounits"]
+    try:
+        out = subprocess.run(query, capture_output=True, text=True, timeout=15, check=True).stdout
+        return int(out.splitlines()[0]) / 1024
+    except (OSError, ValueError, IndexError, subprocess.SubprocessError):
+        return None
+
+
+def measure_model(host: str, port: int) -> None:
+    """Print the card's use with the module's model loaded and after it has answered once."""
+    body = {"prompt": "Count from one to twenty in words.", "max_tokens": 64}
+    seen = [card_used_gb()]
+    http_json(f"http://{host}:{port}/v1/completions", method="POST", body=body, timeout=120)
+    seen.append(card_used_gb())
+    peak = max((gb for gb in seen if gb is not None), default=None)
+    print(f"peak_vram_gb = {peak:.1f}" if peak else "no nvidia-smi: read the card's use from its own tool")
+
+
+def cmd_module(args: argparse.Namespace) -> int:
+    """Start or stop a module while the guard and router run (docs/design/modules.md)."""
+    import aegis_modules
+
+    loaded = loaded_modules()
+    names = {m["module"]["name"] for m in loaded}
+    if args.action == "list":
+        for path in sorted(MODULES.glob("*.toml")):
+            module = read_module(path.stem)
+            print(f"{path.stem:12} {'loaded' if path.stem in names else '-':8} {module['module']['description']}")
+        return 0
+    cfg = settings()
+    profile_name = running_profile() or cfg.get("AEGIS_PROFILE") or "cpu-only"
+    profile = load_profile(profile_name)
+    if args.action == "status":
+        for entry in _admin("/admin/modules")["loaded"]:
+            state = "unloading" if entry["draining"] else "loaded"
+            print(f"{entry['name']}: {state}, tools {entry['namespace']}__*, {entry['in_flight']} call(s) running")
+        print("GPU budget: " + aegis_modules.budget(profile, loaded)[1])
+        return 0
+
+    module = read_module(args.name)
+    runtime = detect_runtime(cfg) or die("no container runtime with compose support found (Docker or Podman)")
+    host = llama_bind_host(cfg, runtime)
+    env = {k: v for k, v in cfg.items() if k.startswith("AEGIS_")}
+    workers = module["workers"]
+    has_model = profile_name in module.get("model", {})
+    own = profile["tiers"]["tier1"], model_path(cfg, profile, "tier1")
+    binary = llama_binary(cfg) or ""
+
+    def stop_workers() -> None:
+        flags = ("--profile", workers["compose_profile"], "rm", "--stop", "--force")
+        if compose(runtime, *flags, *workers["services"], env=env, capture=True).returncode != 0:
+            print(f"couldn't stop {', '.join(workers['services'])}; see `docker compose ps`")
+
+    def restore_tier1() -> None:
+        print(f"tier1: back to {Path(own[1]).name} in {swap_tier1(binary, *own, host, args.timeout):.1f}s")
+
+    if args.action == "unload":
+        if args.name not in names:
+            die(f"{args.name} isn't loaded")
+        # The guard may have let go of it already, if an earlier unload stopped at the swap.
+        if args.name in {m["name"] for m in _admin("/admin/modules")["loaded"]}:
+            _admin(f"/admin/modules/{args.name}/unload?wait={args.wait:g}", method="POST", timeout=args.wait + 30)
+        if has_model:
+            wait_idle(host, own[0]["port"], args.wait)
+            restore_tier1()
+        stop_workers()
+        remember_modules([m for m in loaded if m["module"]["name"] != args.name])
+        print(f"{args.name}: unloaded")
+        return 0
+
+    if args.name in names:
+        die(f"{args.name} is already loaded")
+    fits, why = aegis_modules.budget(profile, [*loaded, module], measuring=args.measure)
+    if not fits:
+        die(f"{args.name} doesn't fit: {why}")
+    print(f"GPU budget: {why}")
+    spec, model = module_model(cfg, profile, module) if has_model else ({}, "")
+    if has_model:
+        if running_profile() is None:
+            die("tier 1 isn't running from `python aegis.py up`, so it can't be swapped")
+        if tier2_model(cfg, profile) or vllm_tiers(profile):
+            die(f"{args.name} brings a model, which can't replace a tier 1 on vLLM or one that serves tier 2 too")
+        if spec["ctx"] < own[0]["ctx"]:
+            die(f"{args.name}: its ctx, {spec['ctx']}, is under tier 1's {own[0]['ctx']}, which chats count on")
+        for file in (binary, model, own[1]):
+            if not file or not Path(file).is_file():
+                die(f"file not found: {file or '(unset)'}")
+    before = {m["name"] for m in _admin("/admin/modules")["loaded"]}  # and the guard is up, and knows modules
+    if args.name in before:
+        die(f"the guard already has {args.name}; run `python aegis.py up --no-build` to put the two in step")
+    undo: list[Callable[[], None]] = [stop_workers]
+    try:
+        began = time.monotonic()
+        up = ["--profile", workers["compose_profile"], "up", "-d", "--no-deps", "--wait", "--wait-timeout", "180"]
+        up.append("--build" if args.build else "--no-build")
+        if compose(runtime, *up, *workers["services"], env=env).returncode != 0:
+            die(f"{args.name}'s workers didn't start (--build builds a missing image)")
+        print(f"workers: healthy in {time.monotonic() - began:.1f}s")
+        if has_model:
+            wait_idle(host, spec["port"], args.wait)
+            undo.append(restore_tier1)
+            seconds = swap_tier1(binary, spec, model, host, args.timeout)
+            print(f"tier1: {Path(model).name} in {seconds:.1f}s")
+            if args.measure:
+                measure_model(host, spec["port"])
+        tools = _admin(f"/admin/modules/{args.name}/load", method="POST", timeout=60)["tools"]
+        remember_modules([*loaded, module])
+    except BaseException:  # die() and Ctrl+C too: whatever started is stopped again
+        print(f"{args.name}: not loaded; putting back what was there")
+        for step in reversed(undo):
+            with contextlib.suppress(SystemExit):  # it said why; the other steps still run
+                step()
+        raise
+    print(f"{args.name}: loaded, {len(tools)} tool(s): {', '.join(tools)}")
+    print("An open chat may not see them; a new one does.")
+    return 0
 
 
 def cmd_pending(args: argparse.Namespace) -> int:
@@ -1934,6 +2167,19 @@ def build_parser() -> argparse.ArgumentParser:
     ml.add_argument("--yes", action="store_true", help="don't ask before downloading")
     ml.add_argument("--no-build", action="store_true", help="use the Lean worker's image as it is")
     p.set_defaults(func=cmd_lean)
+    p = sub.add_parser("module", help="modules: list, status, load, unload (docs/design/modules.md)")
+    module = p.add_subparsers(dest="action", required=True)
+    module.add_parser("list", help="the modules there are, and which are loaded")
+    module.add_parser("status", help="what the guard has loaded, and the GPU budget")
+    for verb in ("load", "unload"):
+        m = module.add_parser(verb, help=f"{verb} a module while the stack runs")
+        m.add_argument("name")
+        m.add_argument("--wait", type=float, default=60, help="seconds to let running calls finish (default 60)")
+        m.add_argument("--timeout", type=float, default=300, help="seconds for a model to load (default 300)")
+        if verb == "load":
+            m.add_argument("--build", action="store_true", help="build the workers' images first")
+            m.add_argument("--measure", action="store_true", help="load an unmeasured model; print its peak_vram_gb")
+    p.set_defaults(func=cmd_module)
     sub.add_parser("pending", help="list calls held for approval").set_defaults(func=cmd_pending)
     for verb in ("approve", "deny"):
         p = sub.add_parser(verb, help=f"{verb} a held call")
