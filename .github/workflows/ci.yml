@@ -58,6 +58,8 @@ jobs:
       - name: Smoke test
         # `--flag=value`: a token can start with "-", which argparse would take for a flag.
         run: python tests/smoke/smoke.py --client-token="$AEGIS_CLIENT_TOKEN" --admin-token="$AEGIS_ADMIN_TOKEN" --compose "$COMPOSE"
+      - name: Every module conforms  # in Compose projects of their own, with the images built above
+        run: python aegis.py module check
       - name: Container logs
         if: failure()
         run: $COMPOSE logs --no-color --tail 200

@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
+from aegis_guard.contracts import MANIFEST
 from aegis_guard.policy import Policy, ToolRule, Trust, fragments
 from aegis_guard.upstream import ServerSpec, UpstreamClient, UpstreamError
 
@@ -61,8 +62,8 @@ def read_specs(folder: Path, name: str) -> Served:
     except (OSError, ValueError) as exc:
         raise ModuleError(f"{name}: can't read its manifest: {exc}") from None
     module, servers = raw.get("module"), raw.get("tools")
-    if not isinstance(module, dict) or module.get("format") != 1 or module.get("name") != name:
-        raise ModuleError(f"{name}: its manifest must have format = 1 and name = {name!r}")
+    if not isinstance(module, dict) or module.get("format") != MANIFEST or module.get("name") != name:
+        raise ModuleError(f"{name}: its manifest must have format = {MANIFEST} and name = {name!r}")
     if not isinstance(servers, list) or not servers:
         raise ModuleError(f"{name}: its manifest has no [[tools]]")
     specs = {spec.name: spec for spec in (_server(name, tools) for tools in servers)}

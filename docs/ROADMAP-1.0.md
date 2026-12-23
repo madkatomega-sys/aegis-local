@@ -185,7 +185,7 @@ Three of these matter for what follows:
 
 ### 0.7: the kernel and the module contract
 
-K1, K2 and K3 are built: [design/modules.md](design/modules.md). K3's release checks, E0 to E15, run with 0.7's.
+K1, K2, K3 and K6 are built: [design/modules.md](design/modules.md). K3's release checks, E0 to E15, run with 0.7's.
 
 | ID | Work | Done when | Size |
 |---|---|---|---|

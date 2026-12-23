@@ -19,6 +19,10 @@ All notable changes to this project are recorded here. The format follows
   unless you unload it. `lean enable` now has `up` load the Lean module. A manifest can name several servers.
   **If you edited `config/mcp-servers.yaml`,** take its `math`, `code`, `writing` and `lean` entries out. The code
   server's `trust` is in `config/modules/workbench.toml`. Plain `docker compose up` no longer starts the workers.
+- `aegis.py module check` runs a conformance suite on a module (K6): its manifest, what its containers are allowed,
+  and its real workers against a real guard, all apart from the running stack. CI runs it on every module here. The
+  admin API, chat tag, manifest and event formats each have a version now, at `/admin/version`, and the launcher
+  says so when the running guard speaks another admin API.
 
 ## [0.6.0] - 2026-12-21
 

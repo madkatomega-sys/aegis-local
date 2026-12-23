@@ -1,8 +1,9 @@
 """Module manifests and the VRAM budget, for `aegis.py module` (K1, docs/design/modules.md).
 
 What a manifest may say and whether a module fits the card are worked out here, from plain data. Its policy
-rules, [[policy]], are the guard's to check (aegis_guard/policy.py). Starting
-and stopping things is in aegis.py; offering a module's tools is the guard's (aegis_guard/modules.py).
+rules, [[policy]], are the guard's to check (aegis_guard/policy.py). Starting and stopping things is in
+aegis.py; offering a module's tools is the guard's (aegis_guard/modules.py). What its containers are allowed is
+checked here too, for `module check` (K6).
 
 Standard library only.
 """
@@ -15,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 FORMAT = 1
+ADMIN_API = 1  # the guard's admin API that aegis.py speaks (aegis_guard/contracts.py)
 NAME = re.compile(r"[a-z][a-z0-9-]{0,31}")
 NAMESPACE = re.compile(r"[a-z][a-z0-9]{0,31}")
 ADDRESS = re.compile(r"http://(?!localhost\b)[a-z][a-z0-9-]*(:\d+)?/\S*")  # a service on the internal networks
@@ -109,6 +111,57 @@ def read(path: Path, profiles: list[str]) -> dict[str, Any]:
     if problems := validate(manifest, path.stem, profiles):
         raise ValueError(f"{path.name}: " + "; ".join(problems))
     return manifest
+
+
+KERNEL_SECRETS = ("AEGIS_CLIENT_TOKEN", "AEGIS_ADMIN_TOKEN", "AEGIS_ROUTER_TOKEN", "GITHUB_PAT")
+
+
+def container_problems(manifest: dict[str, Any], config: dict[str, Any], guard: str = "mcp-guard-proxy") -> list[str]:
+    """What a module's containers have that they may not, or lack. `config`: `docker compose config`, every profile."""
+    workers, services, networks = manifest["workers"], config.get("services", {}), config.get("networks", {})
+    own = [*workers["services"], *workers.get("with_embeddings", [])]
+    problems = [f"{name}: not a service in docker-compose.yml" for name in own if name not in services]
+    if problems:
+        return problems
+    for name in own:
+        service = services[name]
+        wrong = []
+        if name in workers["services"] and service.get("profiles") != [workers["compose_profile"]]:
+            wrong.append(f"its profiles must be [{workers['compose_profile']}], so nothing else starts it")
+        if not service.get("read_only"):
+            wrong.append("its root filesystem must be read_only")
+        if service.get("cap_drop") != ["ALL"] or service.get("cap_add"):
+            wrong.append("it must drop ALL capabilities and add none")
+        if "no-new-privileges:true" not in service.get("security_opt", []):
+            wrong.append("it needs no-new-privileges:true")
+        wrong += [f"{key} isn't allowed" for key in ("privileged", "ports", "network_mode", "pid", "ipc", "devices",
+                                                     "volumes_from", "extra_hosts") if service.get(key)]  # fmt: skip
+        wrong += [f"it needs a {key}" for key in ("mem_limit", "pids_limit", "healthcheck") if not service.get(key)]
+        for mount in service.get("volumes", []):
+            if mount.get("type") == "bind" and not mount.get("read_only"):
+                wrong.append(f"the host's folder at {mount.get('target')} must be read-only")
+            if "docker.sock" in str(mount.get("source")) or "podman.sock" in str(mount.get("source")):
+                wrong.append("it can't have the container runtime's socket")
+        wrong += [f"it is given {key}, a secret of the kernel's" for key in KERNEL_SECRETS
+                  if key in (service.get("environment") or {})]  # fmt: skip
+        reserved = service.get("deploy", {}).get("resources", {}).get("reservations", {}).get("devices")
+        if (service.get("gpus") or reserved) and not workers["vram_gb"]:
+            wrong.append("it uses a GPU, and workers.vram_gb is 0")
+        for network in service.get("networks") or {}:
+            if not networks.get(network, {}).get("internal"):
+                wrong.append(f"its network {network} must be internal")
+            others = [n for n, s in services.items() if network in (s.get("networks") or {}) and n not in (*own, guard)]
+            if others:
+                wrong.append(f"its network {network} also has {', '.join(sorted(others))}")
+        problems += [f"{name}: {problem}" for problem in wrong]
+    reach = set(services.get(guard, {}).get("networks") or {})
+    for tools in manifest["tools"]:
+        host = re.match(r"http://([a-z0-9-]+)", tools["url"]).group(1)  # validate() has checked its form
+        if host not in workers["services"]:
+            problems.append(f"{tools['namespace']}: {host} isn't one of the module's services")
+        elif not reach & set(services[host].get("networks") or {}):
+            problems.append(f"{tools['namespace']}: the guard has no network to {host}")
+    return problems
 
 
 def budget(profile: dict[str, Any], loaded: list[dict[str, Any]], measuring: bool = False) -> tuple[bool, str]:

@@ -1,4 +1,4 @@
-# Modules: loading and unloading on demand (K1 to K3)
+# Modules: loading and unloading on demand (K1 to K3, K6)
 
 Status: **built, with two modules: the workbench (code, math and writing) and Lean.** [ROADMAP-1.0.md](../ROADMAP-1.0.md) says what modules
 are for. This page says how one is loaded.
@@ -117,6 +117,58 @@ behind them may have changed.
 `python aegis.py policy show` prints the merged policy, and `policy show TOOL` prints one tool's rules and
 what is decided in each state.
 
+## The contract, and checking a module against it (K6)
+
+A module can count on four things, and each has a version. `aegis_guard/contracts.py` holds the numbers, and
+the guard gives them at `GET /admin/version`.
+
+| Contract | Version | What it is |
+|---|---|---|
+| Admin API | 1 | The `/admin/` paths that the launcher uses |
+| Chat tag | 2 | The signed `_aegis_chat` argument. The guard checks and removes it, so a module never sees it |
+| Manifest | 1 | This page's file format |
+| Events | 1 | What a module reports about its own running, below |
+
+**A version goes up when something that worked would stop working.** An added path or field doesn't raise it.
+`tests/test_contracts.py` lists what each version has, with signatures written out, so a change has to be made
+in both places on purpose. The launcher won't load or unload modules on a guard that speaks another admin API,
+and says to run `up`.
+
+```bash
+python aegis.py module check                       # every module in config/modules
+python aegis.py module check lean --build          # one, with its images and the guard's built first
+python aegis.py module check ../mine/robot.toml    # a manifest somewhere else
+python aegis.py module check robot --events run.jsonl   # and the events it recorded
+```
+
+The check runs the module's real workers and a real guard in a Compose project of their own,
+`aegis-check-NAME`, with new tokens and empty volumes, and removes it afterwards. A stack that is running
+isn't touched, and needn't be there. No model is used, and none of the module's tools is run. It checks that:
+
+- the manifest is valid, and the guard accepts it and its rules;
+- each container is read-only, drops all capabilities, publishes no port, has memory and process limits and a
+  health check, mounts the host's folders read-only, and isn't given the kernel's tokens. Its networks are
+  internal, with only the module and the guard on them. If this fails, nothing is started;
+- the workers start, and the module loads with an admin token and not with an agent's;
+- each tool has a name that model APIs take, a description and an object for its input;
+- each server answers a call to a tool it doesn't have with an error, and goes on working;
+- a forged chat tag is refused before it reaches the module;
+- unloading removes its tools and only its, and it loads again.
+
+The services must be in `docker-compose.yml`, wherever the manifest is.
+
+**Events.** A module with its own loop reports what happens in it, one JSON object to a line, at most 4096
+characters:
+
+```json
+{"v": 1, "ts": 1789000000.5, "source": "robot", "kind": "stall", "tree": "ses_1", "turn": "msg_4", "data": {"seconds": 20}}
+```
+
+`kind` is `progress`, `stall`, `limit` (the module stopped something outside its limits), `surprise` (far from
+what it predicted) or `result`. `tree` is the chat at the top of the tree and `turn` the user's message, both
+null outside a chat. Every field is required. **Nothing reads events from a running module yet.** The watchdog
+(K5), the trace (K7) and module A's socket (A1m) will, and until then `--events` checks a recording.
+
 ## Measured
 
 On the reference machine (RTX 4070 12 GB, i9-9900K, 32 GB RAM, Windows 11, llama.cpp b13333), 23 December 2026.
@@ -169,4 +221,6 @@ Bare-metal Linux hasn't been run.
   from `config/opencode.json`. Until a module can bring roles, a new namespace has to be added to both.
 - **Check a rule against the truth.** If a manifest says a tool that changes things only reads, the guard
   believes it, as it believes `policy.yaml`. Read a manifest's rules before you load it.
+- **Show that a tool does its job.** `module check` runs none of a module's tools, since it can't know which
+  arguments are safe. That is for the module's own tests and evals.
 - **Work beside tier 2 or vLLM.** A module with a model is refused when the profile runs either one.
