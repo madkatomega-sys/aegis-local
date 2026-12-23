@@ -110,10 +110,12 @@ def budget(profile: dict[str, Any], loaded: list[dict[str, Any]], measuring: boo
         source = f"{with_model[0]['module']['name']}'s model"
         base = float(with_model[0]["model"][name].get("peak_vram_gb", 0))
     workers = {m["module"]["name"]: float(m["workers"]["vram_gb"]) for m in loaded if m["workers"]["vram_gb"]}
-    if not with_model and not workers:
-        return True, "no GPU memory of its own"
+    needs = bool(with_model or workers)  # a module that uses no GPU memory always fits
     if not base:
-        return measuring, f"{source}: GPU memory not measured on {name}"
+        return measuring or not needs, f"{source}: GPU memory not measured on {name}"
     total = base + sum(workers.values())
     parts = [f"{source} {base:g} GB", *(f"{who}'s workers {gb:g} GB" for who, gb in workers.items())]
-    return total <= card, f"{' + '.join(parts)} = {total:g} GB, of {card:g} GB on {name}"
+    return (
+        total <= card or not needs,
+        f"{' + '.join(parts)}{f' = {total:g} GB' if len(parts) > 1 else ''}, of {card:g} GB on {name}",
+    )

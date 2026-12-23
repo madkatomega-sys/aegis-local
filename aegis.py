@@ -1634,7 +1634,7 @@ def cmd_module(args: argparse.Namespace) -> int:
             print(f"tier1: {Path(model).name} in {seconds:.1f}s")
             if args.measure:
                 measure_model(host, spec["port"])
-        tools = _admin(f"/admin/modules/{args.name}/load", method="POST", timeout=60)["tools"]
+        answer = _admin(f"/admin/modules/{args.name}/load", method="POST", timeout=60)
         remember_modules([*loaded, module])
     except BaseException:  # die() and Ctrl+C too: whatever started is stopped again
         print(f"{args.name}: not loaded; putting back what was there")
@@ -1642,7 +1642,9 @@ def cmd_module(args: argparse.Namespace) -> int:
             with contextlib.suppress(SystemExit):  # it said why; the other steps still run
                 step()
         raise
-    print(f"{args.name}: loaded, {len(tools)} tool(s): {', '.join(tools)}")
+    print(f"{args.name}: loaded, {len(answer['tools'])} tool(s): {', '.join(answer['tools'])}")
+    if answer["denied"]:
+        print(f"config/policy.yaml denies {', '.join(answer['denied'])}: it needs a rule for them")
     print("An open chat may not see them; a new one does.")
     return 0
 

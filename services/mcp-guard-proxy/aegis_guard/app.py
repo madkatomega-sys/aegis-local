@@ -825,7 +825,9 @@ async def change_module(request: Request, name: str, action: str, wait: float = 
     modules: Modules = request.app.state.modules
     try:
         if action == "load":
-            body = {"name": name, "tools": await modules.load(name, request.app.state.http)}
+            tools = await modules.load(name, request.app.state.http)
+            offered = [tool for tool in tools if request.app.state.policy.is_visible(tool)]
+            body = {"name": name, "tools": offered, "denied": sorted(set(tools) - set(offered))}
         elif action == "unload":
             await modules.unload(name, min(max(wait, 0.0), 600.0))
             body = {"name": name, "unloaded": True}

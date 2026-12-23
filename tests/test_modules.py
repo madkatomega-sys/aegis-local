@@ -81,7 +81,9 @@ def test_a_model_needs_a_known_profile_and_its_settings():
 
 def test_the_budget_counts_the_whole_card():
     profile = aegis.load_profile("nvidia-12gb")  # its own models peak at 11.0 of 12 GB
+    assert aegis_modules.budget(profile, []) == (True, "the profile's models 11 GB, of 12 GB on nvidia-12gb")
     assert aegis_modules.budget(profile, [manifest()])[0]
+    assert aegis_modules.budget(aegis.load_profile("nvidia-16gb"), [manifest()])[0]  # unmeasured, but it needs none
     heavy = manifest("heavy")
     heavy["workers"]["vram_gb"] = 1.5
     fits, why = aegis_modules.budget(profile, [heavy])
@@ -132,7 +134,7 @@ def stack(monkeypatch, tmp_path):
             aegis.die("no")
         log.append(f"guard {action}")
         (state["guard"].add if action == "load" else state["guard"].discard)(name)
-        return {"tools": [f"{name}__x"]}
+        return {"tools": [f"{name}__x"], "denied": []}
 
     def fake_swap(binary, spec, path, host, timeout):
         log.append(f"tier1 {'module' if Path(path) == model else 'own'}")
@@ -311,6 +313,16 @@ def test_the_guard_loads_and_unloads_a_module_while_it_runs(start):
         assert client.post("/admin/modules/lean/unload", headers=ADMIN).status_code == 200
         assert lean_tools(client, session) == []
         assert "Unknown tool" in use_lean(client, session)["content"][0]["text"]
+
+
+def test_tools_without_a_policy_rule_are_named_as_denied(start, tmp_path):
+    path = tmp_path / "modules" / "lean.toml"
+    path.write_text(
+        path.read_text(encoding="utf-8").replace('namespace = "lean"', 'namespace = "new"'), encoding="utf-8"
+    )
+    with start() as client:
+        loaded = client.post("/admin/modules/lean/load", headers=ADMIN).json()
+        assert loaded["tools"] == [] and loaded["denied"] == ["new__check_lean_file"]
 
 
 def test_a_loaded_module_survives_a_restart_and_an_unloaded_one_does_not_return(start):

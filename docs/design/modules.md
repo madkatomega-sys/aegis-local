@@ -53,6 +53,26 @@ refused, so a setting that does nothing can't look as if it does.
    unloads everything. `up` on a running stack keeps what is loaded.
 6. **A failed load is undone,** in reverse order, back to the profile's own tier 1.
 
+## Measured
+
+On the reference machine (RTX 4070 12 GB, i9-9900K, 32 GB RAM, Windows 11, llama.cpp b13333), 23 December 2026.
+The swap used a temporary manifest that put Qwen3.5-9B Q6_K in tier 1's place. The model files had been read
+before, so a first load after a restart of the machine can take longer.
+
+| Step | Time |
+|---|---|
+| Tier 1 away, Qwen4-35B-A3B to the 9B | 9.0, 9.6 and 9.5 s |
+| Tier 1 away, the 9B back to Qwen4-35B-A3B | 16.6, 16.5 and 16.5 s |
+| Lean's worker, started and healthy | 16.2 to 16.3 s |
+| `module load lean`, all of it | 16.8 s |
+| `module unload lean`, all of it | 1.6 s |
+| `module load` with the 9B, all of it | 26.8 and 27.4 s |
+| `module unload` with the 9B, all of it | 18.0 to 18.2 s |
+
+The 9B's whole-card peak was 8.3 GB. Neither the guard nor the router restarted in a load or unload. A load
+waited for a 33-second answer to finish before it touched tier 1. An unload let a 12-second Lean check finish
+and refused a new one meanwhile. With `--wait 1` it gave up instead, and Lean stayed loaded.
+
 ## What it doesn't do
 
 - **Tell an open chat.** The guard has no channel to push a changed tool list on. A client sees a module's
@@ -60,6 +80,8 @@ refused, so a setting that does nothing can't look as if it does.
 - **Hide the swap.** While tier 1's server is replaced, the router has nowhere to send requests, and they fail.
 - **Give a longer context.** The router's limits are in `router.yaml`. A module's `ctx` must be at least
   the profile's, and what is above it isn't used yet (C4).
+- **Write policy.** The guard denies a tool that no rule in `policy.yaml` matches, so a module with a new
+  namespace needs a rule there until K2. `module load` names the tools that are denied.
 - **Work beside tier 2 or vLLM.** A module with a model is refused when the profile runs either one.
 - **Cover today's stack.** The workbench becomes a module in K3. Until then `lean enable` still works, and
   a Lean turned on that way can't also be loaded as a module.
