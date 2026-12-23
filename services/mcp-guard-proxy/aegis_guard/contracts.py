@@ -24,6 +24,14 @@ KINDS = {
     "surprise": "what happened is far from what the module predicted",
     "result": "a piece of work ended",
 }
+# What the guard's own lines in a trace report (trace.py). No module can use its name.
+GUARD = "guard"
+GUARD_KINDS = {
+    "run": "the trace's first line: what it holds",
+    "call": "a tool call, and what was decided",
+    "approval": "a held call was asked about, or decided on",
+    "goal": "an entry of a goal's log",
+}
 MAX_EVENT = 4096  # characters in a line
 _NAME = re.compile(r"[a-z][a-z0-9-]{0,31}")
 _ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
@@ -45,8 +53,9 @@ def event_problems(event: Any, source: str = "") -> list[str]:
         problems.append("ts must be seconds since 1970")
     if not isinstance(name, str) or not _NAME.fullmatch(name) or (source and name != source):
         problems.append(f"source must be {source or 'a module name'}")
-    if not isinstance(event["kind"], str) or event["kind"] not in KINDS:
-        problems.append(f"kind must be one of {', '.join(KINDS)}")
+    kinds = GUARD_KINDS if name == GUARD else KINDS
+    if not isinstance(event["kind"], str) or event["kind"] not in kinds:
+        problems.append(f"kind must be one of {', '.join(kinds)}")
     for key in ("tree", "turn"):  # the chat at the top of the tree, and the user's message; null outside a chat
         value = event[key]
         if value is not None and not (isinstance(value, str) and _ID.fullmatch(value)):

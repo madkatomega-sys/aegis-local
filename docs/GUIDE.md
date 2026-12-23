@@ -567,6 +567,7 @@ python aegis.py goal new docs/examples/goal.toml   # prints its ID, such as g-1a
 python aegis.py goal status g-1a2b3c                # tasks, their last checks, budget left, the log
 python aegis.py goal extend g-1a2b3c --hours 4      # or --tool-calls, --rounds
 python aegis.py goal list
+python aegis.py trace g-1a2b3c                      # the whole run as one JSONL file (design/trace.md)
 ```
 
 Then ask in a new chat: "Work on goal g-1a2b3c." The agent reads it with `goal__read`, which shows

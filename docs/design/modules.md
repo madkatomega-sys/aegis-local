@@ -169,7 +169,8 @@ characters:
 `kind` is `progress`, `stall`, `limit` (the module stopped something outside its limits), `surprise` (far from
 what it predicted) or `result`. `tree` is the chat at the top of the tree and `turn` the user's message, both
 null outside a chat. Every field is required. **Nothing reads events from a running module yet.** The watchdog
-(K5), the trace (K7) and module A's socket (A1m) will, and until then `--events` checks a recording.
+(K5) and module A's socket (A1m) will. Until then `--events` checks a recording, and `aegis.py trace --events`
+puts one in its run's [trace](trace.md). No module can be called `guard`: that is the source of the guard's own lines.
 
 ## Measured
 

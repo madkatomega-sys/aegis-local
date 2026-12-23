@@ -37,7 +37,15 @@ CREATE TABLE IF NOT EXISTS events (
     ok INTEGER,
     result_digest TEXT,
     tainted INTEGER NOT NULL DEFAULT 0,
-    role TEXT
+    role TEXT,
+    chat TEXT,      -- the chat, or the connection when a call has no chat tag
+    tree TEXT,      -- the chat at the top of its tree; the chat itself when it has no parent
+    parent TEXT,
+    turn TEXT,      -- the user's message it came after
+    goal TEXT,
+    brief TEXT,
+    approval TEXT,  -- the approval it asked for, or used
+    marks TEXT      -- JSON: what this call marked the tree with: private, isolated, untrusted:SOURCE
 );
 CREATE TABLE IF NOT EXISTS approvals (
     id TEXT PRIMARY KEY,
@@ -55,6 +63,27 @@ CREATE TABLE IF NOT EXISTS approvals (
 );
 CREATE INDEX IF NOT EXISTS approvals_lookup ON approvals (session, digest, status);
 """
+
+
+# Columns added to `events` since it was first made, for ledgers from before them: `role` in A2, the rest in K7.
+ADDED = ("role", "chat", "tree", "parent", "turn", "goal", "brief", "approval", "marks")
+INDEXES = """
+CREATE INDEX IF NOT EXISTS events_tree ON events (tree);
+CREATE INDEX IF NOT EXISTS events_goal ON events (goal);
+CREATE INDEX IF NOT EXISTS events_chat ON events (chat);
+"""
+
+
+@dataclass(frozen=True)
+class Place:
+    """Where in a run a call was made, as its verified tag and the guard's own state say."""
+
+    chat: str
+    tree: str
+    parent: str = ""
+    turn: str | None = None
+    goal: str = ""
+    brief: str = ""
 
 
 def owner(connection: str, chat_id: str = "") -> str:
@@ -116,8 +145,11 @@ class Ledger:
         columns = {r[1] for r in self._db.execute("PRAGMA table_info(approvals)")}
         if "carrying" not in columns:  # ledgers from before per-value taint
             self._db.execute("ALTER TABLE approvals ADD COLUMN carrying TEXT")
-        if "role" not in {r[1] for r in self._db.execute("PRAGMA table_info(events)")}:  # from before A2
-            self._db.execute("ALTER TABLE events ADD COLUMN role TEXT")
+        there = {r[1] for r in self._db.execute("PRAGMA table_info(events)")}
+        for column in ADDED:
+            if column not in there:
+                self._db.execute(f"ALTER TABLE events ADD COLUMN {column} TEXT")
+        self._db.executescript(INDEXES)
 
     def close(self) -> None:
         self._db.close()
@@ -135,12 +167,18 @@ class Ledger:
         result_digest: str | None = None,
         tainted: bool = False,
         role: str | None = None,
+        place: Place | None = None,
+        approval: str | None = None,
+        marks: Iterable[str] = (),
     ) -> None:
-        """`role`: the agent the chat runs as, from its signed tag (A2: the ledger shows which role made a call)."""
+        """`role`: the agent the chat runs as, from its signed tag (A2: the ledger shows which role made a call).
+        `place`, `approval` and `marks` are what a trace joins on (K7)."""
+        at = place or Place("", "")
         with self._lock:
             self._db.execute(
                 "INSERT INTO events (ts, session, tool, digest, decision, rule, reason, ok, result_digest, tainted, "
-                "role) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "role, chat, tree, parent, turn, goal, brief, approval, marks) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     time.time(),
                     session,
@@ -153,8 +191,45 @@ class Ledger:
                     result_digest,
                     int(tainted),
                     role or None,
+                    *(value or None for value in (at.chat, at.tree, at.parent, at.turn, at.goal, at.brief)),
+                    approval,
+                    json.dumps(list(marks)) if marks else None,
                 ),
             )
+
+    def tree_of(self, chat: str) -> str:
+        """The tree a chat's calls were in; "" if it has none recorded."""
+        with self._lock:
+            row = self._db.execute(
+                "SELECT tree FROM events WHERE chat = ? ORDER BY id DESC LIMIT 1", (chat,)
+            ).fetchone()
+            row = row or self._db.execute("SELECT tree FROM events WHERE tree = ? LIMIT 1", (chat,)).fetchone()
+        return row[0] if row else ""
+
+    def _rows(self, query: str, value: str) -> list[dict[str, Any]]:
+        with self._lock:
+            found = self._db.execute(query, (value,))
+            names = [column[0] for column in found.description]
+            return [dict(zip(names, row, strict=True)) for row in found]
+
+    def calls(self, *, goal: str = "", tree: str = "") -> list[dict[str, Any]]:
+        """A goal's calls, or a tree's, oldest first."""
+        by_goal = "SELECT * FROM events WHERE goal = ? ORDER BY id"
+        rows = self._rows(by_goal if goal else "SELECT * FROM events WHERE tree = ? ORDER BY id", goal or tree)
+        for row in rows:
+            row["ok"] = None if row["ok"] is None else bool(row["ok"])
+            row["tainted"] = bool(row["tainted"])
+            row["marks"] = json.loads(row["marks"]) if row["marks"] else []
+        return rows
+
+    def approvals(self, ids: Iterable[str]) -> list[dict[str, Any]]:
+        """These approvals, whatever became of them, with their arguments' names and not the arguments."""
+        rows = [row for i in ids for row in self._rows("SELECT * FROM approvals WHERE id = ?", i)]
+        for row in rows:
+            row["arguments"] = sorted(json.loads(row["arguments"]))
+            row["taint_sources"] = json.loads(row["taint_sources"])
+            row["carrying"] = json.loads(row["carrying"]) if row["carrying"] else {}
+        return rows
 
     def request_approval(
         self,
@@ -193,8 +268,8 @@ class Ledger:
             )
             return approval_id
 
-    def consume_approval(self, session: str, digest: str) -> bool:
-        """If this exact call was approved, mark the approval used and return True."""
+    def consume_approval(self, session: str, digest: str) -> str | None:
+        """If this exact call was approved, mark the approval used and return its ID."""
         self.expire_stale()  # an approval past its age isn't good, whether or not anyone has listed them since
         with self._lock:
             row = self._db.execute(
@@ -203,9 +278,9 @@ class Ledger:
                 (session, digest),
             ).fetchone()
             if not row:
-                return False
+                return None
             self._db.execute("UPDATE approvals SET status = 'consumed' WHERE id = ?", (row[0],))
-            return True
+            return row[0]
 
     def expire(self, *, note: str, sessions: Iterable[str] = (), before: float | None = None, tools: str = "") -> int:
         """Expire undecided and unused approvals of these sessions, created before `before`, or for the tools

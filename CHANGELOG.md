@@ -23,6 +23,9 @@ All notable changes to this project are recorded here. The format follows
   and its real workers against a real guard, all apart from the running stack. CI runs it on every module here. The
   admin API, chat tag, manifest and event formats each have a version now, at `/admin/version`, and the launcher
   says so when the running guard speaks another admin API.
+- `aegis.py trace` writes one run, a goal's or a chat's with its subagents, as one JSONL file (K7,
+  [design](docs/design/trace.md)): every call with its decision and reason, breaker stops, approvals, taint, the
+  goal's log and a module's recorded events. Arguments are left out. Calls from before this version can't be traced.
 
 ## [0.6.0] - 2026-12-21
 

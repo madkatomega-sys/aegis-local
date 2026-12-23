@@ -42,7 +42,7 @@ Most of the kernel the notes describe is what 0.1 to 0.6 built. Their names map 
 | Hierarchical subgoals, Proposer/Critic/Synthesizer | Goals (A1), the tree in the guard (A3), hierarchies with briefs (A2), failure checks (A4) | Roles are coding roles. Dialectical roles would be new prompts on the same machinery |
 | Tier 2 procedural playbooks | A6: playbook lessons from failed runs, merged by a person | No store an agent reads at run time, and no provenance or taint on lessons |
 | Tier 3 knowledge graph | The writing auditor: FTS5 plus Qdrant hybrid search (L3), NLI citation checks (L4), quote verification | Chunks, not entities and claims; no graph, no versions of an argument |
-| Glass-box telemetry | The ledger (every call, decision, rule, taint and role), goal logs, release-check transcripts | No single trace that joins ledger, breaker, taint and goal events for one run |
+| Glass-box telemetry | The ledger (every call, decision, rule, taint and role), goal logs, release-check transcripts | `aegis.py trace` joins them for one run (K7). It doesn't have the model's own text |
 | Swappable modules | Profiles (`AEGIS_PROFILE`), `aegis lean enable`, the web reader behind `AEGIS_WEB_ENABLED` | Enabling is a config edit and a restart. Nothing loads or unloads on demand, and nothing budgets VRAM |
 
 **Today's stack is itself a module** (K3 made it two: the workbench, and Lean, which is optional). The code, math, Lean and writing workers, with their agents,
@@ -185,7 +185,7 @@ Three of these matter for what follows:
 
 ### 0.7: the kernel and the module contract
 
-K1, K2, K3 and K6 are built: [design/modules.md](design/modules.md). K3's release checks, E0 to E15, run with 0.7's.
+K1, K2, K3 and K6 are built: [design/modules.md](design/modules.md). So is K7: [design/trace.md](design/trace.md). K3's release checks, E0 to E15, run with 0.7's.
 
 | ID | Work | Done when | Size |
 |---|---|---|---|

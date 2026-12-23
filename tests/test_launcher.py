@@ -1160,3 +1160,27 @@ def test_a_presets_section_writes_each_option_once():
     lines = aegis.preset_lines("tier1", spec, "C:\\models\\m.gguf")
     assert lines == ["[tier1]", "model = C:/models/m.gguf", "c = 4096", "ngl = 0", "metrics = true",
                      "jinja = true", "reasoning-budget = -1", "np = 2", ""]  # fmt: skip
+
+
+def test_trace_writes_one_line_for_each_event(monkeypatch, tmp_path, capsys):
+    asked = []
+    lines = [
+        {"kind": "run", "data": {"goal_logs_cut": ["g-1"], "module_events_of_other_runs": 2}},
+        {"kind": "call", "data": {"decision": "hold"}},
+        {"kind": "approval", "data": {}},
+    ]
+    monkeypatch.setattr(aegis, "_admin", lambda path, **kw: asked.append(kw["body"]) or {"lines": lines})
+    monkeypatch.setattr(aegis, "TRACES", tmp_path / "traces")
+    events = tmp_path / "events.jsonl"
+    events.write_text('{"v": 1}\n\n', encoding="utf-8")
+    assert aegis.main(["trace", "g-1", "--events", str(events)]) == 0
+    written = (tmp_path / "traces" / "g-1.jsonl").read_text(encoding="utf-8").splitlines()
+    assert [json.loads(line) for line in written] == lines
+    out = capsys.readouterr().out
+    assert "1 approval, 1 hold" in out and "dropped its oldest" in out and "2 module event(s)" in out
+    assert aegis.main(["trace", "ses_1", "--out", "-"]) == 0
+    assert len(capsys.readouterr().out.splitlines()) == 3
+    assert asked == [{"goal": "g-1", "events": [{"v": 1}]}, {"chat": "ses_1", "events": []}]
+    events.write_text("{", encoding="utf-8")
+    with pytest.raises(SystemExit):
+        aegis.main(["trace", "g-1", "--events", str(events)])

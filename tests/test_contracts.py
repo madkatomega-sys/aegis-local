@@ -43,6 +43,7 @@ def test_admin_api_1_has_these_paths():
         ("GET", "/admin/modules"),
         ("POST", "/admin/modules/{name}/{action}"),
         ("GET", "/admin/policy"),
+        ("POST", "/admin/trace"),
         ("GET", "/admin/goals"),
         ("POST", "/admin/goals"),
         ("GET", "/admin/goals/{goal_id}"),

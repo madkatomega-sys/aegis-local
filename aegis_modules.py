@@ -86,6 +86,8 @@ def validate(manifest: dict[str, Any], stem: str, profiles: list[str]) -> list[s
         problems.append(f"module.format must be {FORMAT}")
     if manifest["module"]["name"] != stem or not NAME.fullmatch(stem):
         problems.append(f"module.name must be the file's name, {stem!r}, in lower case")
+    if stem == "guard":
+        problems.append("module.name can't be guard: a trace's own lines have that name")
     if not manifest["workers"]["services"]:
         problems.append("workers.services is empty")
     names = [tools["namespace"] for tools in servers]

@@ -30,7 +30,7 @@ import yaml
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse
 
-from aegis_guard import __version__, chat, contracts, escalation
+from aegis_guard import __version__, chat, contracts, escalation, trace
 from aegis_guard.breaker import BreakerConfig, CycleBreaker
 from aegis_guard.canonical import call_digest, content_digest
 from aegis_guard.chatstore import ChatStore, SessionState
@@ -47,7 +47,7 @@ from aegis_guard.goals import (
     written_paths,
 )
 from aegis_guard.goals import SOURCE as GOAL_NOTES
-from aegis_guard.ledger import Ledger, owner
+from aegis_guard.ledger import Ledger, Place, owner
 from aegis_guard.modules import ModuleError, Modules
 from aegis_guard.policy import Action, Policy, SessionTaint, Trust
 from aegis_guard.quarantine import (
@@ -297,10 +297,15 @@ async def _call_tool(
     server, _, tool = name.partition("__")
     upstream: UpstreamClient | None = app.state.upstreams.get(server)
 
+    marks: list[str] = []  # what this call marks the chat's tree with
+    approval: str | None = None
+
     def record(decision: str, **kw: Any) -> None:
+        chat_id = state.chat_id or session_id
+        place = Place(chat_id, state.root or chat_id, state.parent, state.turn, state.goal, state.brief)
         ledger.log(
             session=session_id, tool=name, digest=digest, decision=decision, tainted=state.taint.tainted,
-            role=state.role, **kw,
+            role=state.role, place=place, approval=approval, marks=marks, **kw,
         )  # fmt: skip
 
     if server in app.state.modules.draining:
@@ -356,9 +361,11 @@ async def _call_tool(
         record("deny", rule=verdict.rule, reason=verdict.reason)
         return _tool_error(f"[AEGIS] Denied: {verdict.reason}.")
     asker = owner(session_id, state.chat_id)  # the chat, so an approval is still good after OpenCode reconnects
-    if verdict.action is Action.HOLD and not ledger.consume_approval(asker, digest):
+    if verdict.action is Action.HOLD:
+        approval = ledger.consume_approval(asker, digest)
+    if verdict.action is Action.HOLD and not approval:
         state.breaker.note_attempt()
-        approval_id = ledger.request_approval(
+        approval = approval_id = ledger.request_approval(
             session=asker,
             tool=name,
             digest=digest,
@@ -420,6 +427,8 @@ async def _call_tool(
     # Marked before the call, so a second call sent while this one runs is already judged by it.
     state.taint.private |= rule is not None and rule.private
     state.taint.isolated |= rule is not None and rule.isolates
+    if rule is not None:
+        marks += [mark for mark, on in (("private", rule.private), ("isolated", rule.isolates)) if on]
     save()  # so the marks hold even if the guard stops while the call runs
     goals: GoalServer = app.state.upstreams["goal"]
     moved_before = goals.on_tier2(state.goal) if state.goal else set()
@@ -436,6 +445,7 @@ async def _call_tool(
                 record("refuse", rule=failure, reason=_tool_text(result), ok=False)
                 return result  # a refused brief or note is the lead's, and doesn't count toward a tier
             if carries:
+                marks.append(f"untrusted:{GOAL_NOTES}")
                 state.taint.mark(GOAL_NOTES)  # notes from a chat that had read untrusted content
         else:
             with app.state.modules.calling(server):
@@ -450,6 +460,7 @@ async def _call_tool(
         if upstream.spec.trust is Trust.UNTRUSTED:
             # The error's text can come from the server, so it gets no closer to the model than its output.
             state.taint.record(server, str(exc))
+            marks.append(f"untrusted:{server}")
             record("error", reason=str(exc), ok=False)
             return _escalate(app, state, False, _tool_error(
                 f"[AEGIS] {name} failed. Its error text came from an untrusted source and is withheld; "
@@ -466,6 +477,7 @@ async def _call_tool(
             chat_above.breaker.note_progress(digest)
     if upstream.spec.trust is Trust.UNTRUSTED:
         _record_untrusted(state.taint, server, result)
+        marks.append(f"untrusted:{server}")
         if policy.taint.quarantine:
             result = await _quarantine(app, name, upstream.spec, result, state.taint)
     record("allow", rule=verdict.rule, ok=ok, result_digest=content_digest(result.get("content", [])))
@@ -870,6 +882,26 @@ async def show_policy(request: Request, tool: str = "") -> Response:
     if tool:
         return JSONResponse(policy.explain(tool))
     return JSONResponse({"default_for_mutating": policy.default_for_mutating.value, "rules": policy.shown()})
+
+
+@app.post("/admin/trace")
+async def show_trace(request: Request) -> Response:
+    """A goal's run, or a chat's tree, as one list of lines (trace.py). Changes nothing; a module's recorded
+    events can come with the request, to be put in their places."""
+    if not _authorized(request, request.app.state.admin_token):
+        return JSONResponse({"error": "unauthorized"}, status_code=401)
+    try:
+        body = await request.json()
+        asked = {key: body.get(key, "") for key in ("goal", "chat")} if isinstance(body, dict) else {}
+        events = body.get("events", []) if asked else []
+        if sum(isinstance(v, str) and bool(v) for v in asked.values()) != 1 or not isinstance(events, list):
+            raise ValueError("send a goal or a chat, and events as a list")
+        lines = trace.build(request.app.state.ledger, request.app.state.goals, **asked, events=events)
+    except trace.NoTrace as exc:
+        return JSONResponse({"error": str(exc)}, status_code=404)
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    return JSONResponse({"lines": lines})
 
 
 @app.get("/admin/goals")
