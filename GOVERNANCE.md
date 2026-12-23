@@ -44,14 +44,16 @@ pushes to `main` directly. To merge, a pull request needs:
 |---|---|
 | Opened from a separate branch; no direct pushes, force pushes, or deletion of `main` | `main` ruleset |
 | Author is an approved contributor | `contributor-approved` check |
+| No AI attribution in the title, description, branch name or commits | `no-ai-attribution` check, once it's a required status check |
 | CI passes: lint and tests on Linux and Windows, Compose validation | Required status checks |
 | **Branch is up to date with `main`**, and CI passed on that combined code | Required status checks, strict mode |
 | One approving review from a code owner: the owner or a pr-approver (contrib-approver for the contributor list; the owner alone for governance files) | `main` ruleset, `CODEOWNERS` |
 | Approvals still apply to the latest code; new commits that change the diff dismiss them | `main` ruleset |
 | Every review conversation resolved | `main` ruleset |
 
-The `contributor-approved` check runs on `pull_request_target`, so the workflow and the approved
-list always come from `main`, and a pull request can't edit them to let itself through. Since
+The `contributor-approved` and `no-ai-attribution` checks run on `pull_request_target`, so the
+workflow, the approved list and the script always come from `main`, and a pull request can't edit
+them to let itself through. Since
 December 2026 GitHub blocks that event in public repositories unless an Actions policy allows it.
 This repository has one: "Contributor gate: allow pull_request_target", under **Settings →
 Actions → Policies**. It allows that one event for `.github/workflows/contributor-gate.yml` only.

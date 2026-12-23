@@ -1,14 +1,16 @@
 name: Contributor gate
 
-# Runs on pull_request_target so the workflow definition and the approved list both come from
-# the target branch. A pull request can't change either one to let itself through.
+# Runs on pull_request_target so the workflow definition, the approved list and the attribution
+# script all come from the target branch. A pull request can't change them to let itself through.
+# Both jobs are in this file because the repository's Actions policy allows the event for it alone.
 #
-# Security: this workflow never checks out or runs code from the pull request. It only reads
-# the approved list through the API at the base commit. Keep it that way.
+# Security: this workflow never checks out or runs code from the pull request. It reads
+# the approved list and the pull request's text through the API, and the only checkout is the
+# target branch at the base commit. Keep it that way.
 
 on:
   pull_request_target:
-    types: [opened, reopened, synchronize, ready_for_review]
+    types: [opened, edited, reopened, synchronize, ready_for_review]  # edited: the description
 
 permissions:
   contents: read
@@ -35,3 +37,22 @@ jobs:
             echo "This pull request can stay open, but it can't be merged until you're approved."
             exit 1
           fi
+
+  no-ai-attribution:
+    name: no-ai-attribution
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+      - name: Look for AI attribution in the title, description, branch name and commits
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          NUMBER: ${{ github.event.pull_request.number }}
+        run: python3 .github/scripts/check_attribution.py "$REPO" "$NUMBER"
