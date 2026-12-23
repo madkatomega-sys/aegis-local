@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import itertools
 import json
+import re
 import subprocess
 import tomllib
 from pathlib import Path
@@ -17,7 +19,9 @@ from fastapi.testclient import TestClient
 import aegis
 import aegis_modules
 from aegis_guard.app import app
+from aegis_guard.ledger import Ledger
 from aegis_guard.modules import ModuleError, Modules, read_spec
+from aegis_guard.policy import Action, Policy, SessionTaint, Trust, fragment
 
 CLIENT = {"Authorization": "Bearer client-token-for-tests-0123456789"}
 ADMIN = {"Authorization": "Bearer admin-token-for-tests-0123456789"}
@@ -42,7 +46,7 @@ def test_shipped_manifests_are_valid_and_name_real_services(path, repo_root):
     services = yaml.safe_load((repo_root / "docker-compose.yml").read_text(encoding="utf-8"))["services"]
     for service in module["workers"]["services"]:
         assert services[service]["profiles"] == [module["workers"]["compose_profile"]]
-    assert read_spec(path.parent, path.stem).name == module["tools"]["namespace"]  # the guard reads it too
+    assert read_spec(path.parent, path.stem)[0].name == module["tools"]["namespace"]  # the guard reads it too
 
 
 @pytest.mark.parametrize(
@@ -132,6 +136,8 @@ def stack(monkeypatch, tmp_path):
         name, action = path.split("?")[0].split("/")[3:]
         if state["fail"] == action:
             aegis.die("no")
+        if action == "check":
+            return {}
         log.append(f"guard {action}")
         (state["guard"].add if action == "load" else state["guard"].discard)(name)
         return {"tools": [f"{name}__x"], "denied": []}
@@ -177,6 +183,7 @@ def test_a_module_without_a_model_leaves_tier_1_alone(stack):
 @pytest.mark.parametrize(
     ("fail", "log"),
     [
+        ("check", []),
         ("workers", ["workers up", "workers rm"]),
         ("load", ["workers up", "tier1 module", "tier1 own", "workers rm"]),
     ],
@@ -266,6 +273,7 @@ def start(tmp_path, repo_root, monkeypatch):
     text = (repo_root / "config" / "modules" / "lean.toml").read_text(encoding="utf-8")
     (folder / "lean.toml").write_text(text, encoding="utf-8")
     down = text.replace('name = "lean"', 'name = "down"').replace('namespace = "lean"', 'namespace = "down"')
+    down = down.replace("lean__*", "down__*")
     (folder / "down.toml").write_text(down.replace("lean-worker:", "down-worker:"), encoding="utf-8")
     (tmp_path / "servers.yaml").write_text("servers: {}\n", encoding="utf-8")
     for key, value in {
@@ -317,9 +325,8 @@ def test_the_guard_loads_and_unloads_a_module_while_it_runs(start):
 
 def test_tools_without_a_policy_rule_are_named_as_denied(start, tmp_path):
     path = tmp_path / "modules" / "lean.toml"
-    path.write_text(
-        path.read_text(encoding="utf-8").replace('namespace = "lean"', 'namespace = "new"'), encoding="utf-8"
-    )
+    text = path.read_text(encoding="utf-8").split("[[policy]]")[0]
+    path.write_text(text.replace('namespace = "lean"', 'namespace = "new"'), encoding="utf-8")
     with start() as client:
         loaded = client.post("/admin/modules/lean/load", headers=ADMIN).json()
         assert loaded["tools"] == [] and loaded["denied"] == ["new__check_lean_file"]
@@ -367,7 +374,7 @@ def test_the_guard_checks_the_address_itself(tmp_path, url):
 def test_unload_waits_for_running_calls_and_takes_no_new_ones(tmp_path):
     async def run() -> None:
         async with httpx.AsyncClient(transport=httpx.MockTransport(server)) as http:
-            modules = Modules({}, aegis.MODULES, tmp_path / "loaded.json")
+            modules = Modules({}, aegis.MODULES, tmp_path / "loaded.json", Policy.from_dict({}))
             await modules.load("lean", http)
             with modules.calling("lean"):
                 with pytest.raises(ModuleError, match="still has 1 call"):
@@ -382,3 +389,220 @@ def test_unload_waits_for_running_calls_and_takes_no_new_ones(tmp_path):
             assert modules.upstreams == {} and modules.loaded == {}
 
     asyncio.run(run())
+
+
+# -- policy fragments (K2) -------------------------------------------------------------------
+
+
+KERNEL = Policy.from_dict(
+    {
+        "tools": [
+            {"match": "*__wipe", "deny": True},
+            {"match": "kept__change", "mutating": True},
+            {"match": "kept__read", "private": True, "max_per_turn": 3},
+            {"match": "kept__send", "outbound": True},
+            {"match": "kept__quick", "mutating": True, "approval": "never"},
+        ]
+    }
+)
+
+
+def merged(*rules: dict, namespace: str = "kept", trust: Trust = Trust.TRUSTED) -> Policy:
+    return KERNEL.with_fragment(namespace, fragment(list(rules), namespace, trust))
+
+
+@pytest.mark.parametrize(
+    ("rule", "problem"),
+    [
+        ({"match": "code__*"}, "own tools"),
+        ({"match": "*"}, "own tools"),
+        ({"match": "ne*__x"}, "own tools"),
+        ({"match": "new*"}, "own tools"),
+        ({}, "own tools"),
+        ({"match": "new__x", "trust": "trusted"}, "isn't a rule's setting"),
+        ({"match": "new__x", "quarantine": False}, "isn't a rule's setting"),
+        ({"match": "new__x", "mutating": "false"}, "true or false"),
+        ({"match": "new__x", "mutating": True, "outbound": True}, "either"),
+        ({"match": "new__x", "mutating": True, "approval": "maybe"}, "maybe"),
+        ({"match": "new__x", "mutating": True, "approval": "never"}, "turn off taint"),
+        ({"match": "new__x", "mutating": True, "approval": "when_carrying"}, "turn off taint"),
+        ({"match": "new__x", "outbound": True, "approval": "never"}, "turn off taint"),
+    ],
+)
+def test_a_fragment_is_checked_on_its_own(rule, problem):
+    with pytest.raises(ValueError, match=problem):
+        fragment([rule], "new", Trust.UNTRUSTED)
+
+
+@pytest.mark.parametrize(
+    ("rule", "why"),
+    [
+        ({"match": "kept__change"}, "would allow"),
+        ({"match": "kept__*", "mutating": True, "approval": "never"}, "would allow"),
+        ({"match": "kept__change", "mutating": True, "approval": "when_carrying"}, "would allow"),
+        ({"match": "kept__change", "mutating": True, "progress": True}, "sets progress"),
+        ({"match": "kept__quick"}, "leaves out mutating"),
+        ({"match": "kept__read", "max_per_turn": 3}, "leaves out private|would allow"),
+        ({"match": "kept__read", "private": True}, "more calls per turn"),
+        ({"match": "kept__read", "private": True, "max_per_turn": 4}, "more calls per turn"),
+        ({"match": "kept__send", "outbound": True, "approval": "when_exposed"}, "would allow"),
+        ({"match": "kept__wipe", "mutating": True}, "would"),
+        ({"match": "kept__other"}, "none allows"),
+    ],
+)
+def test_a_rule_looser_than_the_kernels_is_found(rule, why):
+    policy = merged(rule)
+    tools = ["change", "read", "send", "wipe", "quick", "other"]
+    found = [policy.loosened(f"kept__{tool}") or "" for tool in tools]
+    assert any(re.search(why, reason) for reason in found), found
+
+
+@pytest.mark.parametrize(
+    "rule",
+    [
+        {"match": "kept__change", "mutating": True},
+        {"match": "kept__change", "mutating": True, "approval": "always"},
+        {"match": "kept__quick", "mutating": True, "approval": "never"},
+        {"match": "kept__read", "private": True, "max_per_turn": 2},
+        {"match": "kept__*", "deny": True},
+        {"match": "kept__send", "outbound": True, "approval": "always"},
+    ],
+)
+def test_a_rule_as_strict_as_the_kernels_or_stricter_is_fine(rule):
+    policy = merged(rule)
+    assert not [t for t in ("change", "read", "send", "wipe", "quick", "other") if policy.loosened(f"kept__{t}")]
+
+
+def test_a_module_cannot_go_below_the_default_approvals_for_its_own_new_tools():
+    for rule in (
+        {"match": "new__x", "mutating": True, "approval": "never"},
+        {"match": "new__x", "outbound": True, "approval": "when_exposed"},
+    ):
+        policy = merged(rule, namespace="new")
+        assert "the default approval" in policy.loosened("new__x")
+        exposed = SessionTaint(tainted=True, private=True)
+        private = SessionTaint(private=True, tainted="mutating" in rule)
+        assert policy.decide("new__x", exposed).action is Action.HOLD  # and not at run time either
+        assert policy.decide("new__x", private).action is Action.HOLD
+
+
+def test_the_stricter_decision_holds_whatever_the_rules_say():
+    """Every pair of rules in every state: the merge is never looser than the kernel alone, even for a tool
+    that appeared after the load, when nothing compared the two."""
+    kinds = [{}, {"private": True}, {"deny": True}]
+    kinds += [{"mutating": True, "approval": a} for a in ("always", "when_tainted", "when_carrying", "never")]
+    kinds += [{"outbound": True, "approval": a} for a in ("always", "when_private", "when_exposed", "never")]
+    order = [Action.ALLOW, Action.HOLD, Action.DENY]
+    for own in kinds:
+        kernel = Policy.from_dict({"tools": [{"match": "m__x", **own}]})
+        for theirs in kinds:
+            both = kernel.with_fragment("m", fragment([{"match": "m__*", **theirs}], "m", Trust.TRUSTED))
+            for tainted, private, isolated in itertools.product((False, True), repeat=3):
+                state = SessionTaint(tainted=tainted, private=private, isolated=isolated)
+                alone, now = kernel.decide("m__x", state).action, both.decide("m__x", state).action
+                assert order.index(now) >= order.index(alone), (own, theirs, state)
+            assert both.decide("m__unlisted", SessionTaint()).action is Action.DENY
+
+
+def test_marks_and_caps_merge_at_their_stricter():
+    rule = merged({"match": "kept__read", "isolates": True, "max_per_turn": 2, "progress": True}).rule_for("kept__read")
+    assert rule.private and rule.isolates and not rule.progress
+    assert (rule.match, rule.max_per_turn) == ("kept__read", 2)
+
+
+def test_a_fragment_touches_no_other_namespace():
+    policy = merged({"match": "new__*"}, namespace="new")
+    for tool in ("kept__change", "kept__other", "other__x"):
+        assert policy.rule_for(tool) == KERNEL.rule_for(tool)
+    assert policy.without_fragment("new") == KERNEL
+
+
+def write_module(tmp_path, *, rule: str, namespace: str = "lean", trust: str = "trusted") -> None:
+    text = (aegis.MODULES / "lean.toml").read_text(encoding="utf-8").split("[[policy]]")[0]
+    text = text.replace('namespace = "lean"', f'namespace = "{namespace}"').replace('"trusted"', f'"{trust}"')
+    (tmp_path / "modules" / "lean.toml").write_text(f"{text}\n[[policy]]\n{rule}\n", encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    ("change", "problem"),
+    [
+        ({"rule": 'match = "code__*"'}, "own tools"),
+        ({"rule": 'match = "lean__*"\nprogress = true'}, "looser than the kernel's"),
+        ({"rule": 'match = "new__*"\nmutating = true\napproval = "never"', "namespace": "new"}, "default approval"),
+        (
+            {"rule": 'match = "new__*"\nmutating = true\napproval = "never"', "namespace": "new", "trust": "untrusted"},
+            "turn off taint",
+        ),
+    ],
+)
+def test_the_guard_refuses_a_loosening_module_and_keeps_its_policy(start, tmp_path, change, problem):
+    with start() as client:
+        before = client.get("/admin/policy", headers=ADMIN).json()
+        write_module(tmp_path, **change)
+        refused = client.post("/admin/modules/lean/load", headers=ADMIN)
+        assert refused.status_code == 400 and problem in refused.json()["error"]
+        assert client.get("/admin/policy", headers=ADMIN).json() == before
+        assert client.get("/admin/modules", headers=ADMIN).json() == {"loaded": []}
+
+
+def test_a_module_cannot_call_a_server_trusted_that_the_configuration_does_not(start, tmp_path):
+    entry = {"url": "http://lean-worker:8000/mcp", "trust": "untrusted", "enabled": False}
+    (tmp_path / "servers.yaml").write_text(yaml.safe_dump({"servers": {"lean": entry}}), encoding="utf-8")
+    with start() as client:
+        refused = client.post("/admin/modules/lean/check", headers=ADMIN)
+        assert refused.status_code == 400 and "untrusted" in refused.json()["error"]
+
+
+def test_a_modules_rules_come_and_go_with_it(start, tmp_path):
+    write_module(tmp_path, rule='match = "new__*"\nmutating = true\napproval = "always"', namespace="new")
+
+    def rules(client):
+        return [r for r in client.get("/admin/policy", headers=ADMIN).json()["rules"] if r["from"] == "new"]
+
+    def ask(client, session):
+        call = {"name": "new__check_lean_file", "arguments": {}}
+        return rpc(client, "tools/call", call, session).json()["result"]["content"][0]["text"]
+
+    with start() as client:
+        assert client.post("/admin/modules/lean/check", headers=ADMIN).json()["rules"] == 1
+        assert rules(client) == []  # a check changes nothing
+        assert client.post("/admin/modules/lean/load", headers=ADMIN).json()["denied"] == []
+        assert rules(client) == [{"from": "new", "match": "new__*", "mutating": True, "approval": "always"}]
+        told = client.get("/admin/policy?tool=new__check_lean_file", headers=ADMIN).json()
+        assert told["kernel"] is None and {d["action"] for d in told["decisions"]} == {"hold"}
+        session = rpc(client, "initialize", {}).headers["mcp-session-id"]
+        assert "Held for approval" in ask(client, session)
+        assert len(client.get("/admin/approvals", headers=ADMIN).json()["pending"]) == 1
+    with start() as client:
+        assert len(rules(client)) == 1  # back after a restart, with its rules
+        session = rpc(client, "initialize", {}).headers["mcp-session-id"]
+        assert "Held for approval" in ask(client, session)
+        client.post("/admin/modules/lean/unload", headers=ADMIN)
+        assert rules(client) == []
+        assert client.get("/admin/approvals", headers=ADMIN).json()["pending"] == []  # its approvals go with it
+        assert client.get("/admin/policy", headers=CLIENT).status_code == 401
+
+
+def test_expiring_a_namespace_leaves_the_others(tmp_path):
+    ledger = Ledger(str(tmp_path / "ledger.sqlite"))
+    for tool in ("lean__x", "leanx__y", "code__z"):
+        ledger.request_approval(session="s", tool=tool, digest=tool, arguments={}, reason="r", taint_sources=[])
+    assert ledger.expire(note="gone", tools="lean__") == 1
+    assert sorted(p.tool for p in ledger.pending()) == ["code__z", "leanx__y"]
+    ledger.close()
+
+
+def test_policy_show_prints_the_merged_rules_and_one_tools(monkeypatch, capsys):
+    policy = merged({"match": "kept__change", "mutating": True, "approval": "always"})
+    everything = {"default_for_mutating": "when_tainted", "rules": policy.shown()}
+    monkeypatch.setattr(aegis, "_admin", lambda path: policy.explain(path.split("=")[1]) if "=" in path else everything)
+    assert aegis.main(["policy", "show"]) == 0
+    out = capsys.readouterr().out
+    assert re.search(r"^kernel +kept__change +mutating$", out, re.M)
+    assert re.search(r"^kept +kept__change +mutating, approval: always$", out, re.M)
+    assert aegis.main(["policy", "show", "kept__change"]) == 0
+    out = capsys.readouterr().out
+    assert "decision: hold, whatever the chat has read" in out
+    assert aegis.main(["policy", "show", "kept__read"]) == 0
+    out = capsys.readouterr().out
+    assert "allow  when the chat is clean" in out and "hold   when the chat has used the web" in out

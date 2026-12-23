@@ -11,6 +11,10 @@ All notable changes to this project are recorded here. The format follows
   `load`, `unload` and `status`. A module is a manifest in `config/modules/`. It names its workers, its tools and,
   for a profile, a model that takes tier 1's place while it is loaded. A load that would go over the profile's GPU
   memory is refused with the numbers. Unloading lets running calls finish first. Lean is the first module.
+- A module brings policy rules for its own tools (K2). The guard refuses to load one that reaches another module's
+  tools, loosens a rule in `config/policy.yaml`, goes below the default approvals, or turns off taint for its own
+  untrusted server. On every call it keeps the stricter of the two decisions. `aegis.py policy show` prints the
+  merged policy, and `policy show TOOL` one tool's.
 
 ## [0.6.0] - 2026-12-21
 
