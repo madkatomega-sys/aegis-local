@@ -155,7 +155,9 @@ isn't touched, and needn't be there. No model is used, and none of the module's 
 - a forged chat tag is refused before it reaches the module;
 - unloading removes its tools and only its, and it loads again.
 
-The services must be in `docker-compose.yml`, wherever the manifest is.
+The services must be in `docker-compose.yml`, wherever the manifest is. The guard joins only the module's
+networks in a check, so nothing in it has a route out. That needs Docker Compose 2.24.4 or later. On the
+reference machine a check takes 21 to 24 seconds with the images built. It hasn't been tried with Podman.
 
 **Events.** A module with its own loop reports what happens in it, one JSON object to a line, at most 4096
 characters:

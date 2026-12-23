@@ -72,6 +72,7 @@ TOKENS = STATE / "tokens.env"
 IMAGES = STATE / "images.env"
 PROFILES = ROOT / "config" / "profiles"
 MODULES = ROOT / "config" / "modules"
+CHECKS = STATE / "checks"  # what `module check` adds to docker-compose.yml, one file per module
 MODULES_LOADED = STATE / "modules.json"  # what `module load` and `unload` changed; `up` keeps it, `down` forgets it
 MODELS_FILE = ROOT / "config" / "models.toml"
 MODELS_DIR = ROOT / "models"  # ignored by Git
@@ -1653,7 +1654,12 @@ def check_module(cfg: dict[str, str], runtime: str, manifest: str, events: str |
         print("\n".join(f"  [FAIL] {problem}" for problem in problems))
         return False
     print("  [ ok ] its containers are confined, and only the guard reaches them")
-    project = ["-p", f"aegis-check-{path.stem}", *flags]
+    # The guard joins the module's networks and no others: Docker has addresses for only about thirty.
+    reach = sorted({n for name in module["workers"]["services"] for n in config["services"][name]["networks"]})
+    CHECKS.mkdir(parents=True, exist_ok=True)
+    only = CHECKS / f"{path.stem}.yml"
+    only.write_text(f"services:\n  mcp-guard-proxy:\n    networks: !override {json.dumps(reach)}\n", encoding="utf-8")
+    project = ["-f", str(only), "-p", f"aegis-check-{path.stem}", *flags]
     try:
         up = [*project, "up", "-d", "--no-deps", "--wait", "--wait-timeout", "180", "--quiet-pull"]
         started = compose(runtime, *up, "--build" if build else "--no-build", *services, env=env, capture=True)
@@ -1677,7 +1683,7 @@ def check_module(cfg: dict[str, str], runtime: str, manifest: str, events: str |
     finally:
         gone = compose(runtime, *project, "down", "-v", "--remove-orphans", env=env, capture=True)
         if gone.returncode != 0:
-            print(f"couldn't remove the project {project[1]}: {gone.stderr.strip()[-300:]}")
+            print(f"couldn't remove the project aegis-check-{path.stem}: {gone.stderr.strip()[-300:]}")
 
 
 def cmd_module_check(args: argparse.Namespace) -> int:

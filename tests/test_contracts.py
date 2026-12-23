@@ -255,7 +255,7 @@ def test_what_the_suite_catches(suite, given, problem):
 
 
 @pytest.fixture
-def checking(monkeypatch):
+def checking(monkeypatch, tmp_path):
     """`module check` with Compose recorded; `answers` changes what a step returns."""
     log, answers = [], {}
 
@@ -266,6 +266,7 @@ def checking(monkeypatch):
         return subprocess.CompletedProcess(args, code, out, "")
 
     monkeypatch.setattr(aegis, "compose", compose)
+    monkeypatch.setattr(aegis, "CHECKS", tmp_path / "checks")
     monkeypatch.setattr(aegis, "detect_runtime", lambda cfg: "docker")
     monkeypatch.setattr(aegis, "embeddings_installed", lambda: None)
     monkeypatch.setattr(aegis, "settings", lambda: {"AEGIS_ADMIN_TOKEN": "the-real-one", "GITHUB_PAT": "pat"})
@@ -274,13 +275,15 @@ def checking(monkeypatch):
 
 def test_a_check_runs_apart_from_the_users_stack(checking, tmp_path):
     log, _ = checking
+    only = tmp_path / "checks" / "lean.yml"
     events = tmp_path / "events.jsonl"
     events.write_text("{}\n", encoding="utf-8")
     assert aegis.main(["module", "check", "lean", "--events", str(events)]) == 0
     assert [step for step, *_ in log] == ["config", "up", "run", "down"]
     for step, args, env, _ in log:
         assert env["AEGIS_ADMIN_TOKEN"] != "the-real-one" and env["GITHUB_PAT"] == ""
-        assert step == "config" or args[:2] == ("-p", "aegis-check-lean")
+        assert step == "config" or args[:4] == ("-f", str(only), "-p", "aegis-check-lean")
+    assert 'networks: !override ["sandbox-lean"]' in only.read_text(encoding="utf-8")
     assert log[2][3] == "{}\n" and "--events" in log[2][1]
 
 
