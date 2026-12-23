@@ -303,6 +303,43 @@ def check_guard(guard: Guard) -> None:
     check("other calls still run after a refusal", ok, text)
 
 
+def modules(guard: Guard, name: str, action: str) -> tuple[int, Any]:
+    status, _, body = http(f"{guard.base}/admin/modules/{name}/{action}", {}, guard.admin)
+    return status, body
+
+
+def load_modules(guard: Guard) -> None:
+    """Load what `aegis.py up` would: a stack started with plain Compose has the workers, but not their tools."""
+    print("modules")
+    _, _, body = http(f"{guard.base}/admin/modules", token=guard.admin)
+    there = {module["name"] for module in body["loaded"]}
+    if "workbench" not in there:
+        status, body = modules(guard, "workbench", "load")
+        check("the workbench loads", status == 200 and not body["denied"], str(body))
+    if "lean" not in there:  # its worker is optional
+        status, _ = modules(guard, "lean", "load")
+        print(f"    (Lean {'loaded' if status == 200 else 'is off'})")
+
+
+def check_unload(guard: Guard) -> None:
+    """Without the workbench the guard has no code, math or writing tools, and loading it again brings them back."""
+    print("unloading the workbench")
+    session = guard.session()
+
+    def offered() -> set[str]:
+        return {tool["name"].partition("__")[0] for tool in guard.rpc(session, "tools/list")["tools"]}
+
+    before = offered()
+    status, body = modules(guard, "workbench", "unload")
+    check("the workbench unloads", status == 200, str(body))
+    left = offered()
+    check("its tools are gone, and only its", left == before - {"code", "math", "writing"}, str(left))
+    ok, text = guard.call(session, "code__list_files")
+    check("a call to one is refused", not ok and "Unknown tool" in text, text)
+    status, body = modules(guard, "workbench", "load")
+    check("it loads again", status == 200 and offered() == before, str(body))
+
+
 def check_isolation(compose: list[str]) -> None:
     print("sandbox isolation")
     probe = (
@@ -445,7 +482,10 @@ def main() -> int:
     check_router(args.router, args.live, args.schema_runs)
     if args.reasoner_schema_runs:
         check_reasoner_schema(args.router, args.reasoner_schema_runs)
-    check_guard(Guard(args.guard, args.client_token, args.admin_token, timeout_check=not args.no_timeout_check))
+    guard = Guard(args.guard, args.client_token, args.admin_token, timeout_check=not args.no_timeout_check)
+    load_modules(guard)
+    check_guard(guard)
+    check_unload(guard)
     if args.compose:
         check_isolation(args.compose.split())
         check_web(args.compose.split())

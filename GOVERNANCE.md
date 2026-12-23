@@ -44,7 +44,7 @@ pushes to `main` directly. To merge, a pull request needs:
 |---|---|
 | Opened from a separate branch; no direct pushes, force pushes, or deletion of `main` | `main` ruleset |
 | Author is an approved contributor | `contributor-approved` check |
-| No AI attribution in the title, description, branch name or commits | `no-ai-attribution` check, once it's a required status check |
+| No AI attribution in the title, description, branch name or commits | `no-ai-attribution` check |
 | CI passes: lint and tests on Linux and Windows, Compose validation | Required status checks |
 | **Branch is up to date with `main`**, and CI passed on that combined code | Required status checks, strict mode |
 | One approving review from a code owner: the owner or a pr-approver (contrib-approver for the contributor list; the owner alone for governance files) | `main` ruleset, `CODEOWNERS` |

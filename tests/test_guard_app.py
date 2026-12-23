@@ -26,7 +26,7 @@ from aegis_guard import chat, escalation
 from aegis_guard.app import app
 from aegis_guard.breaker import CycleBreaker
 from aegis_guard.escalation import EscalationConfig
-from aegis_guard.policy import Trust
+from aegis_guard.policy import ToolRule, Trust
 from aegis_guard.upstream import ServerSpec, UpstreamClient
 
 CLIENT_TOKEN = "client-token-for-tests-0123456789"
@@ -1274,6 +1274,8 @@ def test_a_hierarchy_finishes_a_goal_and_the_ledger_shows_each_role(guard):
 
 def test_a_lean_file_check_on_a_goal_says_when_only_an_extra_theorem_fails(guard):
     client, _ = guard
+    modules = client.app.state.modules  # Lean's rule comes with its module
+    modules.policy = modules.policy.with_fragment("lean", (ToolRule("lean__*"),))
     kept = "theorem kept : 1 = 1 := by"
 
     class Lean:

@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
-from aegis_guard.policy import Policy, ToolRule, Trust, fragment
+from aegis_guard.policy import Policy, ToolRule, Trust, fragments
 from aegis_guard.upstream import ServerSpec, UpstreamClient, UpstreamError
 
 NAME = re.compile(r"[a-z][a-z0-9-]{0,31}")
@@ -33,8 +33,25 @@ class ModuleError(ValueError):
         self.status = status
 
 
-def read_spec(folder: Path, name: str) -> tuple[ServerSpec, tuple[ToolRule, ...]]:
-    """A module's server and its policy rules, from its manifest."""
+Served = list[tuple[ServerSpec, tuple[ToolRule, ...]]]  # each of a module's servers, with its rules
+
+
+def _server(name: str, tools: Any) -> ServerSpec:
+    """One [[tools]] of a manifest."""
+    try:
+        namespace, url, trust = str(tools["namespace"]), str(tools["url"]), Trust(tools["trust"])
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ModuleError(f"{name}: a [[tools]] in its manifest is missing or misstates {exc}") from None
+    if not NAMESPACE.fullmatch(namespace):
+        raise ModuleError(f"{name}: not a tool namespace: {namespace!r}")
+    host = urlsplit(url).hostname or ""
+    if not url.startswith("http://") or not NAME.fullmatch(host) or host == "localhost" or "@" in url:
+        raise ModuleError(f"{name}: its address must be a service on the internal networks, not {url!r}")
+    return ServerSpec(namespace, url, trust, origins=tools.get("origins") is True, extractor=tools.get("extractor"))
+
+
+def read_specs(folder: Path, name: str) -> Served:
+    """A module's servers and their policy rules, from its manifest."""
     if not NAME.fullmatch(name):
         raise ModuleError(f"not a module name: {name!r}")
     try:
@@ -43,26 +60,19 @@ def read_spec(folder: Path, name: str) -> tuple[ServerSpec, tuple[ToolRule, ...]
         raise ModuleError(f"no module {name!r}", 404) from None
     except (OSError, ValueError) as exc:
         raise ModuleError(f"{name}: can't read its manifest: {exc}") from None
+    module, servers = raw.get("module"), raw.get("tools")
+    if not isinstance(module, dict) or module.get("format") != 1 or module.get("name") != name:
+        raise ModuleError(f"{name}: its manifest must have format = 1 and name = {name!r}")
+    if not isinstance(servers, list) or not servers:
+        raise ModuleError(f"{name}: its manifest has no [[tools]]")
+    specs = {spec.name: spec for spec in (_server(name, tools) for tools in servers)}
+    if len(specs) < len(servers):
+        raise ModuleError(f"{name}: two of its [[tools]] have the same namespace")
     try:
-        module, tools = raw["module"], raw["tools"]
-        if module["format"] != 1 or module["name"] != name:
-            raise ModuleError(f"{name}: its manifest must have format = 1 and name = {name!r}")
-        namespace, url, trust = str(tools["namespace"]), str(tools["url"]), Trust(tools["trust"])
-    except (KeyError, TypeError, ValueError) as exc:
-        if isinstance(exc, ModuleError):
-            raise
-        raise ModuleError(f"{name}: its manifest is missing or misstates {exc}") from None
-    if not NAMESPACE.fullmatch(namespace):
-        raise ModuleError(f"{name}: not a tool namespace: {namespace!r}")
-    host = urlsplit(url).hostname or ""
-    if not url.startswith("http://") or not NAME.fullmatch(host) or host == "localhost" or "@" in url:
-        raise ModuleError(f"{name}: its address must be a service on the internal networks, not {url!r}")
-    extractor = tools.get("extractor")
-    try:
-        rules = fragment(raw.get("policy", []), namespace, trust)
+        rules = fragments(raw.get("policy", []), {spec.name: spec.trust for spec in specs.values()})
     except ValueError as exc:
         raise ModuleError(f"{name}: {exc}") from None
-    return ServerSpec(namespace, url, trust, origins=tools.get("origins") is True, extractor=extractor), rules
+    return [(spec, rules[spec.name]) for spec in specs.values()]
 
 
 class Modules:
@@ -81,7 +91,7 @@ class Modules:
         self.store = store
         self.policy = policy  # the kernel's, with the loaded modules' rules merged in
         self.configured = configured or {}  # the trust mcp-servers.yaml gives each server, on or off
-        self.loaded: dict[str, str] = {}  # module -> its tools' namespace
+        self.loaded: dict[str, tuple[str, ...]] = {}  # module -> its servers' namespaces
         self.draining: set[str] = set()  # namespaces that take no new calls
         self.in_flight: Counter[str] = Counter()
         self._lock = asyncio.Lock()
@@ -95,29 +105,38 @@ class Modules:
         failed = []
         for name in names if isinstance(names, list) else []:
             try:
-                spec, rules = self.check(str(name))
+                served = self.check(str(name))
             except ModuleError as exc:
                 failed.append(str(exc))
                 continue
-            self.upstreams[spec.name] = UpstreamClient(spec, http)
-            self.loaded[str(name)] = spec.name
-            # Its server may not be up yet, so its tools can't be compared with the kernel's rules as in load.
+            # Its servers may not be up yet, so their tools can't be compared with the kernel's rules as in load.
             # The stricter of the two decides each call all the same.
-            self.policy = self.policy.with_fragment(spec.name, rules)
+            self._take(str(name), [(UpstreamClient(spec, http), rules) for spec, rules in served])
         return failed
 
-    def check(self, name: str) -> tuple[ServerSpec, tuple[ToolRule, ...]]:
-        """What can be checked before its server runs."""
-        spec, rules = read_spec(self.folder, name)
-        if name in self.loaded and self.loaded[name] != spec.name:
-            raise ModuleError(f"{name} is loaded as {self.loaded[name]}__*; unload it first", 409)
-        if name not in self.loaded and spec.name in self.upstreams:
-            raise ModuleError(f"{name}: the tools {spec.name}__* are already on, from the configuration", 409)
-        if spec.trust is Trust.TRUSTED and self.configured.get(spec.name) is Trust.UNTRUSTED:
-            raise ModuleError(
-                f"{name}: mcp-servers.yaml calls {spec.name} untrusted, so its module can't call it trusted"
-            )
-        return spec, rules
+    def _take(self, name: str, served: list[tuple[UpstreamClient, tuple[ToolRule, ...]]]) -> None:
+        for client, rules in served:
+            self.upstreams[client.spec.name] = client
+            self.policy = self.policy.with_fragment(client.spec.name, rules)
+        self.loaded[name] = tuple(client.spec.name for client, _ in served)
+
+    def check(self, name: str) -> Served:
+        """What can be checked before its servers run."""
+        served = read_specs(self.folder, name)
+        names = tuple(spec.name for spec, _ in served)
+        if name in self.loaded and self.loaded[name] != names:
+            had = ", ".join(f"{namespace}__*" for namespace in self.loaded[name])
+            raise ModuleError(f"{name} is loaded as {had}; unload it first", 409)
+        for spec, _ in served:
+            if name not in self.loaded and spec.name in self.upstreams:
+                owner = next((n for n, held in self.loaded.items() if spec.name in held), None)
+                where = f"the module {owner}" if owner else "config/mcp-servers.yaml; take its entry out"
+                raise ModuleError(f"{name}: the tools {spec.name}__* are already on, from {where}", 409)
+            if spec.trust is Trust.TRUSTED and self.configured.get(spec.name) is Trust.UNTRUSTED:
+                raise ModuleError(
+                    f"{name}: mcp-servers.yaml calls {spec.name} untrusted, so its module can't call it trusted"
+                )
+        return served
 
     def _save(self) -> None:
         part = self.store.with_suffix(".part")
@@ -125,42 +144,45 @@ class Modules:
         os.replace(part, self.store)
 
     async def load(self, name: str, http: Any) -> list[str]:
-        """Offer the module's tools, once its server has answered; returns their names."""
+        """Offer the module's tools, once all its servers have answered; returns their names."""
         async with self._lock:
-            spec, rules = self.check(name)
-            client = UpstreamClient(spec, http)
-            try:
-                tools = [f"{spec.name}__{tool['name']}" for tool in await client.list_tools()]
-            except UpstreamError as exc:
-                raise ModuleError(f"its server didn't answer: {exc}", 502) from None
-            policy = self.policy.with_fragment(spec.name, rules)
+            served = [(UpstreamClient(spec, http), rules) for spec, rules in self.check(name)]
+            policy, tools = self.policy, []
+            for client, rules in served:
+                try:
+                    tools += [f"{client.spec.name}__{tool['name']}" for tool in await client.list_tools()]
+                except UpstreamError as exc:
+                    raise ModuleError(f"its server didn't answer: {exc}", 502) from None
+                policy = policy.with_fragment(client.spec.name, rules)
             looser = [f"{tool}: {why}" for tool in tools if (why := policy.loosened(tool))]
             if looser:
                 raise ModuleError(f"{name}'s policy is looser than the kernel's. " + "; ".join(looser))
-            self.policy = policy
-            self.upstreams[spec.name] = client
-            self.loaded[name] = spec.name
+            self._take(name, served)
             self._save()
             return tools
 
     async def unload(self, name: str, wait: float) -> None:
         async with self._lock:
-            namespace = self.loaded.get(name)
-            if namespace is None:
+            namespaces = self.loaded.get(name)
+            if namespaces is None:
                 raise ModuleError(f"{name} isn't loaded", 404)
-            self.draining.add(namespace)
+            self.draining.update(namespaces)
             try:
                 deadline = asyncio.get_running_loop().time() + wait
-                while self.in_flight[namespace]:
+                while count := self._running(namespaces):
                     if asyncio.get_running_loop().time() >= deadline:
-                        count = self.in_flight[namespace]
                         raise ModuleError(f"{name} still has {count} call(s) running after {wait:g}s; kept loaded", 409)
                     await asyncio.sleep(0.05)
-                del self.upstreams[namespace], self.loaded[name]
-                self.policy = self.policy.without_fragment(namespace)
+                del self.loaded[name]
+                for namespace in namespaces:
+                    del self.upstreams[namespace]
+                    self.policy = self.policy.without_fragment(namespace)
                 self._save()
             finally:
-                self.draining.discard(namespace)
+                self.draining.difference_update(namespaces)
+
+    def _running(self, namespaces: tuple[str, ...]) -> int:
+        return sum(self.in_flight[namespace] for namespace in namespaces)
 
     @contextlib.contextmanager
     def calling(self, namespace: str) -> Iterator[None]:
@@ -175,6 +197,11 @@ class Modules:
 
     def report(self) -> list[dict[str, Any]]:
         return [
-            {"name": n, "namespace": ns, "in_flight": self.in_flight[ns], "draining": ns in self.draining}
-            for n, ns in sorted(self.loaded.items())
+            {
+                "name": name,
+                "namespaces": list(namespaces),
+                "in_flight": self._running(namespaces),
+                "draining": not self.draining.isdisjoint(namespaces),
+            }
+            for name, namespaces in sorted(self.loaded.items())
         ]

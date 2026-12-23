@@ -15,7 +15,10 @@ services:
     tmpfs:
       - /tmp:size=16m
     networks: [sandbox-fixture]
-    depends_on: [math-physics-mcp]
+    depends_on:
+      math-physics-mcp:  # builds the image this runs; a module's worker, so its profile can be off
+        condition: service_started
+        required: false
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3)"]
       interval: 5s
@@ -30,7 +33,7 @@ services:
     volumes:
       - ./tests/smoke/mcp-servers.yaml:/config/mcp-servers.yaml:ro
     networks: [control, sandbox-code, sandbox-math, sandbox-writing, sandbox-lean, sandbox-fixture]
-    depends_on: [model-router, code-worker, math-physics-mcp, writing-auditor, fixture-github]
+    depends_on: [model-router, fixture-github]
 
 networks:
   sandbox-fixture:

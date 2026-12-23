@@ -74,6 +74,8 @@ PY = sys.executable
 PROJECT = "aegis-release"
 STUB = [
     "--profile",
+    "workbench",
+    "--profile",
     "lean",
     "-f",
     "docker-compose.yml",
@@ -251,8 +253,8 @@ def restore_stack(check: Check) -> None:
         return
     subprocess.run([PY, "aegis.py", "down"], cwd=ROOT, capture_output=True, check=False)
     subprocess.run(
-        ["docker", "compose", "--profile", "web", "-f", "docker-compose.yml", "-f", "tests/smoke/compose.fixtures.yml",
-         "down", "-v", "--remove-orphans"],
+        ["docker", "compose", "--profile", "workbench", "--profile", "web", "-f", "docker-compose.yml",
+         "-f", "tests/smoke/compose.fixtures.yml", "down", "-v", "--remove-orphans"],
         cwd=ROOT, capture_output=True, check=False,
     )  # fmt: skip
     for volume in project_volumes(PROJECT):
@@ -320,7 +322,7 @@ def e1_tests(check: Check) -> None:
 
 def e2_images(check: Check) -> None:
     t = check.transcript("E2-image-builds", "E2: every image builds; Python version and user inside each")
-    profiles = ["--profile", "web", "--profile", "embeddings", "--profile", "lean"]
+    profiles = ["--profile", "workbench", "--profile", "web", "--profile", "embeddings", "--profile", "lean"]
     t.run(["docker", "compose", *profiles, "build"], setup=True)
     for name in IMAGES:
         code, out = t.run(

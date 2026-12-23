@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import copy
+import io
 import itertools
 import json
 import re
@@ -19,9 +21,10 @@ from fastapi.testclient import TestClient
 import aegis
 import aegis_modules
 from aegis_guard.app import app
+from aegis_guard.goals import GoalServer, GoalStore
 from aegis_guard.ledger import Ledger
-from aegis_guard.modules import ModuleError, Modules, read_spec
-from aegis_guard.policy import Action, Policy, SessionTaint, Trust, fragment
+from aegis_guard.modules import ModuleError, Modules, read_specs
+from aegis_guard.policy import Action, Policy, SessionTaint, Trust, fragments
 
 CLIENT = {"Authorization": "Bearer client-token-for-tests-0123456789"}
 ADMIN = {"Authorization": "Bearer admin-token-for-tests-0123456789"}
@@ -46,7 +49,10 @@ def test_shipped_manifests_are_valid_and_name_real_services(path, repo_root):
     services = yaml.safe_load((repo_root / "docker-compose.yml").read_text(encoding="utf-8"))["services"]
     for service in module["workers"]["services"]:
         assert services[service]["profiles"] == [module["workers"]["compose_profile"]]
-    assert read_spec(path.parent, path.stem)[0].name == module["tools"]["namespace"]  # the guard reads it too
+    for service in module["workers"].get("with_embeddings", []):
+        assert services[service]["profiles"] == ["embeddings"]
+    read = [spec.name for spec, _ in read_specs(path.parent, path.stem)]  # the guard reads it too
+    assert read == [tools["namespace"] for tools in module["tools"]]
 
 
 @pytest.mark.parametrize(
@@ -69,8 +75,16 @@ def test_shipped_manifests_are_valid_and_name_real_services(path, repo_root):
 )
 def test_a_bad_manifest_is_refused(section, key, value, problem):
     bad = manifest()
-    bad[section][key] = value
+    (bad["tools"][0] if section == "tools" else bad[section])[key] = value
     assert any(problem in p for p in aegis_modules.validate(bad, "lean", ["nvidia-12gb"]))
+
+
+def test_a_manifest_names_each_server_once():
+    bad = manifest()
+    bad["tools"] *= 2
+    assert any("same namespace" in p for p in aegis_modules.validate(bad, "lean", ["nvidia-12gb"]))
+    bad["tools"] = LEAN["tools"][0]  # [tools] rather than [[tools]]
+    assert any("missing [[tools]]" in p for p in aegis_modules.validate(bad, "lean", ["nvidia-12gb"]))
 
 
 def test_a_model_needs_a_known_profile_and_its_settings():
@@ -123,7 +137,9 @@ def stack(monkeypatch, tmp_path):
     text = (folder / "lean.toml").read_text(encoding="utf-8").replace('"lean"', '"brain"')
     body = "\n".join(f"{k} = {json.dumps(v)}" for k, v in {**MODEL, "model": model.as_posix()}.items())
     (folder / "brain.toml").write_text(f"{text}\n[model.nvidia-12gb]\n{body}\n", encoding="utf-8")
-    state = {"log": [], "guard": set(), "busy": 0, "fail": None}
+    workbench = (aegis.MODULES / "workbench.toml").read_text(encoding="utf-8")
+    (folder / "workbench.toml").write_text(workbench, encoding="utf-8")
+    state = {"log": [], "guard": {"workbench"}, "busy": 0, "fail": None}
     log = state["log"]
 
     def fake_compose(runtime, *args, env, capture=False, **kwargs):
@@ -132,7 +148,9 @@ def stack(monkeypatch, tmp_path):
 
     def fake_admin(path, method="GET", body=None, timeout=5.0):
         if path == "/admin/modules":
-            return {"loaded": [{"name": n, "namespace": n, "in_flight": 0, "draining": False} for n in state["guard"]]}
+            return {
+                "loaded": [{"name": n, "namespaces": [n], "in_flight": 0, "draining": False} for n in state["guard"]]
+            }
         name, action = path.split("?")[0].split("/")[3:]
         if state["fail"] == action:
             aegis.die("no")
@@ -167,11 +185,11 @@ def stack(monkeypatch, tmp_path):
 def test_load_and_unload_go_in_opposite_order(stack):
     assert aegis.main(["module", "load", "brain"]) == 0
     assert stack["log"] == ["workers up", "tier1 module", "guard load"]
-    assert json.loads(aegis.MODULES_LOADED.read_text(encoding="utf-8")) == ["brain"]
+    assert aegis.wanted_modules({}) == ["brain", "workbench"]
     stack["log"].clear()
     assert aegis.main(["module", "unload", "brain"]) == 0
     assert stack["log"] == ["guard unload", "tier1 own", "workers rm"]
-    assert aegis.loaded_modules() == []
+    assert aegis.wanted_modules({}) == ["workbench"]
 
 
 def test_a_module_without_a_model_leaves_tier_1_alone(stack):
@@ -208,7 +226,7 @@ def test_an_unload_that_stopped_at_the_swap_can_be_finished(stack):
     stack["busy"] = 1
     with pytest.raises(SystemExit):
         aegis.main(["module", "unload", "brain", "--wait", "0"])
-    assert [m["module"]["name"] for m in aegis.loaded_modules()] == ["brain"]
+    assert "brain" in aegis.wanted_modules({})
     stack["busy"] = 0
     assert aegis.main(["module", "unload", "brain"]) == 0
     assert stack["log"].count("guard unload") == 1 and stack["log"][-1] == "workers rm"
@@ -224,11 +242,65 @@ def test_a_load_over_the_budget_starts_nothing(stack, capsys):
     assert stack["log"] == []
 
 
-def test_a_broken_manifest_does_not_stop_down(stack, capsys):
-    aegis.main(["module", "load", "lean"])
-    (aegis.MODULES / "lean.toml").write_text("[module]\n", encoding="utf-8")
-    assert aegis.loaded_modules() == []
-    assert "left out" in capsys.readouterr().out
+def test_a_broken_manifest_does_not_stop_down(stack, monkeypatch, capsys):
+    (aegis.MODULES / "workbench.toml").write_text("[module]\n", encoding="utf-8")
+    ran = []
+    monkeypatch.setattr(aegis, "compose", lambda runtime, *args, **kw: ran.append(args))
+    monkeypatch.setattr(aegis, "stop_tiers", lambda: None)
+    assert aegis.main(["down"]) == 0
+    assert "workbench is left out" in capsys.readouterr().out
+    assert "workbench" in ran[0] and ran[0][-1] == "down"  # its workers are stopped all the same
+
+
+def test_up_wants_the_workbench_until_it_is_unloaded(stack):
+    """K3: the defaults, what was changed by hand, and `lean enable` from .env."""
+    on = {"AEGIS_LEAN_ENABLED": "true"}
+    assert aegis.wanted_modules({}) == ["workbench"] and aegis.wanted_modules(on) == ["lean", "workbench"]
+    assert aegis.main(["module", "unload", "workbench"]) == 0
+    assert stack["log"] == ["guard unload", "workers rm"] and aegis.wanted_modules(on) == ["lean"]
+    assert aegis.main(["module", "load", "lean"]) == 0
+    assert aegis.main(["module", "load", "workbench"]) == 0
+    assert aegis.module_changes() == ({"lean"}, set())  # back to the default leaves nothing to remember
+    # What .env turned on, it can turn off again.
+    aegis.remember_module(on, "lean", on=True)
+    assert aegis.wanted_modules(on) == ["lean", "workbench"] and aegis.wanted_modules({}) == ["workbench"]
+
+
+def test_the_auditors_vector_store_goes_with_the_workbench(stack, monkeypatch):
+    ran = []
+    monkeypatch.setattr(aegis, "embeddings_installed", lambda: True)
+    monkeypatch.setattr(aegis, "ensure_secret", lambda name: "key")
+
+    def compose(runtime, *args, env, **kw):
+        ran.append((args, env["AEGIS_QDRANT_KEY"]))
+        return subprocess.CompletedProcess(args, 0, "", "")
+
+    monkeypatch.setattr(aegis, "compose", compose)
+    assert aegis.main(["module", "unload", "workbench"]) == 0
+    assert aegis.main(["module", "load", "workbench"]) == 0
+    for args, key in ran:
+        assert args[-1] == "qdrant" and "embeddings" in args and key == "key"
+
+
+def test_up_puts_the_guard_in_step_and_says_when_it_cannot(monkeypatch, capsys):
+    asked, refuse = [], []
+
+    def http_json(url, *, method="GET", token=None, timeout=5.0, body=None):
+        if method == "GET":
+            return {"loaded": [{"name": "lean"}, {"name": "kept"}]}
+        asked.append(url.partition("/admin/modules/")[2])
+        if refuse:
+            raise aegis.urllib.error.HTTPError(url, 400, "Bad Request", {}, io.BytesIO(b'{"error": "too loose"}'))
+        return {}
+
+    monkeypatch.setattr(aegis, "http_json", http_json)
+    monkeypatch.setattr(aegis, "settings", lambda: {"AEGIS_ADMIN_TOKEN": "t"})
+    modules = [manifest("kept"), manifest("workbench")]
+    assert aegis.sync_modules(modules)
+    assert asked == ["lean/unload?wait=0", "workbench/load"]  # `kept` keeps its waiting approvals
+    refuse.append(True)
+    assert not aegis.sync_modules(modules)
+    assert "workbench: could not load it: too loose" in capsys.readouterr().out
 
 
 def test_tier1_busy_reads_the_metrics(monkeypatch):
@@ -368,7 +440,7 @@ def test_the_guard_checks_the_address_itself(tmp_path, url):
     text = (aegis.MODULES / "lean.toml").read_text(encoding="utf-8")
     (tmp_path / "lean.toml").write_text(text.replace("http://lean-worker:8000/mcp", url), encoding="utf-8")
     with pytest.raises(ModuleError, match="internal"):
-        read_spec(tmp_path, "lean")
+        read_specs(tmp_path, "lean")
 
 
 def test_unload_waits_for_running_calls_and_takes_no_new_ones(tmp_path):
@@ -408,7 +480,7 @@ KERNEL = Policy.from_dict(
 
 
 def merged(*rules: dict, namespace: str = "kept", trust: Trust = Trust.TRUSTED) -> Policy:
-    return KERNEL.with_fragment(namespace, fragment(list(rules), namespace, trust))
+    return KERNEL.with_fragment(namespace, fragments(list(rules), {namespace: trust})[namespace])
 
 
 @pytest.mark.parametrize(
@@ -431,7 +503,7 @@ def merged(*rules: dict, namespace: str = "kept", trust: Trust = Trust.TRUSTED) 
 )
 def test_a_fragment_is_checked_on_its_own(rule, problem):
     with pytest.raises(ValueError, match=problem):
-        fragment([rule], "new", Trust.UNTRUSTED)
+        fragments([rule], {"new": Trust.UNTRUSTED})
 
 
 @pytest.mark.parametrize(
@@ -496,7 +568,7 @@ def test_the_stricter_decision_holds_whatever_the_rules_say():
     for own in kinds:
         kernel = Policy.from_dict({"tools": [{"match": "m__x", **own}]})
         for theirs in kinds:
-            both = kernel.with_fragment("m", fragment([{"match": "m__*", **theirs}], "m", Trust.TRUSTED))
+            both = kernel.with_fragment("m", fragments([{"match": "m__*", **theirs}], {"m": Trust.TRUSTED})["m"])
             for tainted, private, isolated in itertools.product((False, True), repeat=3):
                 state = SessionTaint(tainted=tainted, private=private, isolated=isolated)
                 alone, now = kernel.decide("m__x", state).action, both.decide("m__x", state).action
@@ -527,7 +599,7 @@ def write_module(tmp_path, *, rule: str, namespace: str = "lean", trust: str = "
     ("change", "problem"),
     [
         ({"rule": 'match = "code__*"'}, "own tools"),
-        ({"rule": 'match = "lean__*"\nprogress = true'}, "looser than the kernel's"),
+        ({"rule": 'match = "math__*"\nprogress = true', "namespace": "math"}, "looser than the kernel's"),
         ({"rule": 'match = "new__*"\nmutating = true\napproval = "never"', "namespace": "new"}, "default approval"),
         (
             {"rule": 'match = "new__*"\nmutating = true\napproval = "never"', "namespace": "new", "trust": "untrusted"},
@@ -581,6 +653,77 @@ def test_a_modules_rules_come_and_go_with_it(start, tmp_path):
         assert rules(client) == []
         assert client.get("/admin/approvals", headers=ADMIN).json()["pending"] == []  # its approvals go with it
         assert client.get("/admin/policy", headers=CLIENT).status_code == 401
+
+
+def test_the_workbench_loads_and_unloads_as_one(start, tmp_path):
+    """K3: three servers behind one module, with their rules in config/policy.yaml."""
+    text = (aegis.MODULES / "workbench.toml").read_text(encoding="utf-8")
+    path = tmp_path / "modules" / "workbench.toml"
+    path.write_text(text.replace("http://writing-auditor:", "http://down-worker:"), encoding="utf-8")
+
+    def offered(client):
+        session = rpc(client, "initialize", {}).headers["mcp-session-id"]
+        return {
+            tool["name"].partition("__")[0] for tool in rpc(client, "tools/list", {}, session).json()["result"]["tools"]
+        }
+
+    with start() as client:
+        refused = client.post("/admin/modules/workbench/load", headers=ADMIN)
+        assert refused.status_code == 502 and offered(client) == {"goal"}  # one server down, so none is offered
+        path.write_text(text, encoding="utf-8")
+        assert client.post("/admin/modules/workbench/load", headers=ADMIN).json()["denied"] == []
+        assert offered(client) == {"goal", "code", "math", "writing"}
+        (report,) = client.get("/admin/modules", headers=ADMIN).json()["loaded"]
+        assert report["namespaces"] == ["code", "math", "writing"]
+        # Another module can't take one of its namespaces.
+        write_module(tmp_path, rule='match = "math__*"', namespace="math")
+        taken = client.post("/admin/modules/lean/load", headers=ADMIN)
+        assert taken.status_code == 409 and "the module workbench" in taken.json()["error"]
+    with start() as client:  # a restart brings all three back
+        assert offered(client) == {"goal", "code", "math", "writing"}
+        assert client.post("/admin/modules/workbench/unload", headers=ADMIN).status_code == 200
+        assert offered(client) == {"goal"}
+
+
+def test_a_tool_hidden_on_purpose_is_not_reported_as_uncovered(start, tmp_path):
+    write_module(tmp_path, rule='match = "lean__*"\ndeny = true')
+    with start() as client:
+        loaded = client.post("/admin/modules/lean/load", headers=ADMIN).json()
+        assert loaded["tools"] == [] and loaded["denied"] == []
+
+
+def test_an_untrusted_workspace_taints_the_chat(start, tmp_path):
+    """The setting for a repository you didn't write is in the manifest now."""
+    text = (aegis.MODULES / "workbench.toml").read_text(encoding="utf-8")
+    head, code, rest = text.partition('url = "http://code-worker:8000/mcp"')
+    text = head + code + rest.replace('trust = "trusted"', 'trust = "untrusted"', 1)
+    (tmp_path / "modules" / "workbench.toml").write_text(text, encoding="utf-8")
+    trust = {spec.name: spec.trust for spec, _ in read_specs(tmp_path / "modules", "workbench")}
+    assert trust == {"code": Trust.UNTRUSTED, "math": Trust.TRUSTED, "writing": Trust.TRUSTED}
+    with start() as client:
+        assert client.post("/admin/modules/workbench/load", headers=ADMIN).status_code == 200
+        session = rpc(client, "initialize", {}).headers["mcp-session-id"]
+        rpc(client, "tools/call", {"name": "code__read_file", "arguments": {"path": "a"}}, session)
+        (chat,) = client.get("/status", headers=ADMIN).json()["sessions"].values()
+        assert chat["tainted"] is True
+
+
+def test_an_unload_waits_for_a_goals_check(tmp_path):
+    """A goal's check calls the workers itself, so the unload has to count those calls too."""
+    used = []
+
+    @contextlib.contextmanager
+    def calling(namespace):
+        used.append(namespace)
+        yield
+
+    class Code:
+        async def call_tool(self, name, arguments):
+            assert used == ["code"]
+            return {"content": [{"type": "text", "text": "ok"}]}
+
+    server = GoalServer(None, GoalStore(":memory:"), {"code": Code()}, calling=calling)
+    assert asyncio.run(server._run({"kind": "run_check", "check": "pytest"}))[0]
 
 
 def test_expiring_a_namespace_leaves_the_others(tmp_path):

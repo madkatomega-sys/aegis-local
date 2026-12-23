@@ -163,25 +163,28 @@ FLAGS = ("mutating", "deny", "progress", "private", "outbound", "isolates")
 FRAGMENT_KEYS = {"match", "approval", "max_per_turn", *FLAGS}
 
 
-def fragment(raw: Any, namespace: str, trust: Trust) -> tuple[ToolRule, ...]:
-    """A module's own rules (K2), checked on their own: ValueError for one that reaches past its tools."""
+def fragments(raw: Any, servers: dict[str, Trust]) -> dict[str, tuple[ToolRule, ...]]:
+    """A module's own rules (K2) for each of its servers, checked on their own: ValueError for one that reaches
+    past its tools."""
     if not isinstance(raw, list) or not all(isinstance(entry, dict) for entry in raw):
         raise ValueError("policy must be a list of rules, [[policy]]")
-    rules = []
+    rules: dict[str, tuple[ToolRule, ...]] = dict.fromkeys(servers, ())
     for entry in raw:
         match = entry.get("match")
-        if not isinstance(match, str) or not match.startswith(f"{namespace}__"):
-            raise ValueError(f"policy rule {match!r} isn't limited to the module's own tools, {namespace}__*")
+        namespace = match.partition("__")[0] if isinstance(match, str) and "__" in match else ""
+        if namespace not in servers:
+            own = ", ".join(f"{name}__*" for name in servers)
+            raise ValueError(f"policy rule {match!r} isn't limited to the module's own tools, {own}")
         if unknown := set(entry) - FRAGMENT_KEYS:
             raise ValueError(f"{match}: {', '.join(sorted(unknown))} isn't a rule's setting")
         for flag in FLAGS:
             if not isinstance(entry.get(flag, False), bool):
                 raise ValueError(f"{match}: {flag} must be true or false")
         rule = _rule(entry)
-        if trust is Trust.UNTRUSTED and rule.approval in (Approval.NEVER, Approval.WHEN_CARRYING):
+        if servers[namespace] is Trust.UNTRUSTED and rule.approval in (Approval.NEVER, Approval.WHEN_CARRYING):
             raise ValueError(f"{match}: approval {rule.approval} would turn off taint for an untrusted server's tool")
-        rules.append(rule)
-    return tuple(rules)
+        rules[namespace] += (rule,)
+    return rules
 
 
 STRICTNESS = {Action.ALLOW: 0, Action.HOLD: 1, Action.DENY: 2}

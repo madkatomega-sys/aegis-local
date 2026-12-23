@@ -1,23 +1,7 @@
-# The shipped server list plus an untrusted fixture registered as "github", for smoke tests.
+# An untrusted fixture registered as "github", for smoke tests. The other tools come from the modules.
 version: 1
 
 servers:
-  math:
-    url: http://math-physics-mcp:8000/mcp
-    trust: trusted
-    enabled: true
-  code:
-    url: http://code-worker:8000/mcp
-    trust: trusted
-    enabled: true
-  writing:
-    url: http://writing-auditor:8000/mcp
-    trust: trusted
-    enabled: true
-  lean:
-    url: http://lean-worker:8000/mcp
-    trust: trusted
-    enabled: true
   github:
     url: http://fixture-github:8000/mcp
     trust: untrusted

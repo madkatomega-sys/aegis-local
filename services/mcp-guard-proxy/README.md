@@ -1,7 +1,8 @@
 # mcp-guard-proxy
 
 The control plane for tool use. OpenCode (or any MCP client) connects only to this service. It
-fronts the upstream tool servers in [`config/mcp-servers.yaml`](../../config/mcp-servers.yaml)
+fronts the tool servers of the loaded modules ([`config/modules`](../../config/modules)) and those in
+[`config/mcp-servers.yaml`](../../config/mcp-servers.yaml),
 and applies [`config/policy.yaml`](../../config/policy.yaml) to every call.
 
 | Module | Responsibility |

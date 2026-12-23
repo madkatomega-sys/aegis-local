@@ -1,5 +1,5 @@
 # Lean 4 proof checking, as a module: `python aegis.py module load lean`. docs/design/modules.md has the format.
-# `python aegis.py lean enable` is the other way to turn it on: from .env, at every `up`.
+# `python aegis.py lean enable` has every `up` load it, from .env.
 
 [module]
 format = 1
@@ -11,12 +11,13 @@ compose_profile = "lean"
 services = ["lean-worker"]
 vram_gb = 0
 
-[tools]
+[[tools]]
 namespace = "lean"
 url = "http://lean-worker:8000/mcp"
 trust = "trusted"
 
-# The module's rules for its own tools, as in config/policy.yaml. The guard keeps the stricter of the two.
+# The module's rules for its own tools, written as in config/policy.yaml. Lean checks proofs in a sandbox with no
+# network, and nothing outside it changes.
 [[policy]]
 match = "lean__*"
 mutating = false

@@ -1,7 +1,7 @@
 """MCP guard proxy: the only MCP server the IDE talks to.
 
 Speaks Streamable HTTP MCP to the client (JSON responses, no server-initiated streams) and fans
-out to upstream servers listed in mcp-servers.yaml. Every tools/call passes through, in order:
+out to upstream servers: the loaded modules', and those in mcp-servers.yaml. Every tools/call passes through, in order:
 
     policy (deny / hold / allow)  ->  circuit breaker  ->  upstream  ->  taint + quarantine  ->  ledger
 
@@ -120,6 +120,7 @@ async def lifespan(app: FastAPI):
         app.state.upstreams,
         roles=lambda: app.state.modules.policy.roles,
         stopped=lambda chat: _stopped(app, chat),
+        calling=lambda namespace: app.state.modules.calling(namespace),
     )
     escalate = app.state.escalation
     app.state.upstreams["goal"].task_failures = escalate.task_failures if escalate.enabled else 0
@@ -830,10 +831,14 @@ async def change_module(request: Request, name: str, action: str, wait: float = 
         if action == "load":
             tools = await modules.load(name, request.app.state.http)
             offered = [tool for tool in tools if modules.policy.is_visible(tool)]
-            body = {"name": name, "tools": offered, "denied": sorted(set(tools) - set(offered))}
+            # A tool that a rule hides on purpose isn't worth a word; one that no rule covers is.
+            denied = sorted(tool for tool in tools if modules.policy.rule_for(tool) is None)
+            body = {"name": name, "tools": offered, "denied": denied}
         elif action == "check":  # before the launcher starts anything
-            spec, rules = modules.check(name)
-            return JSONResponse({"name": name, "namespace": spec.name, "rules": len(rules)})
+            served = modules.check(name)
+            namespaces = [spec.name for spec, _ in served]
+            count = sum(len(rules) for _, rules in served)
+            return JSONResponse({"name": name, "namespaces": namespaces, "rules": count})
         elif action == "unload":
             await modules.unload(name, min(max(wait, 0.0), 600.0))
             body = {"name": name, "unloaded": True}
@@ -843,8 +848,7 @@ async def change_module(request: Request, name: str, action: str, wait: float = 
         return JSONResponse({"error": str(exc)}, status_code=exc.status)
     request.app.state.tool_cache = None
     # A yes was given under the rules, and to the server, of that moment. Neither may be the same now.
-    namespace = modules.loaded.get(name) or before.get(name)
-    if namespace:
+    for namespace in modules.loaded.get(name) or before.get(name) or ():
         request.app.state.ledger.expire(note=f"the module {name} was {action}ed", tools=f"{namespace}__")
     return JSONResponse(body)
 

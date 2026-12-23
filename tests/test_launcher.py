@@ -652,7 +652,7 @@ def test_a_changed_config_file_recreates_the_services_that_read_it(repo_root, mo
     monkeypatch.setattr(aegis, "ROOT", tmp_path)
     before = aegis.config_hash()
     assert before == aegis.config_hash()
-    for name in ("router.yaml", "policy.yaml", "mcp-servers.yaml", "web-sources.toml"):
+    for name in ("router.yaml", "policy.yaml", "mcp-servers.yaml", "web-sources.toml", "modules/workbench.toml"):
         with (tmp_path / "config" / name).open("a", encoding="utf-8") as fh:
             fh.write("\n# changed\n")
         assert (after := aegis.config_hash()) != before
@@ -735,7 +735,7 @@ def fake_up(monkeypatch, tmp_path):
     monkeypatch.setattr(aegis, "AUDITOR_MODELS", tmp_path / "models" / "auditor")
     monkeypatch.setattr(aegis, "EMBEDDINGS", tmp_path / "models" / "auditor" / "embeddings")
     monkeypatch.setattr(aegis, "MODULES_LOADED", tmp_path / ".aegis" / "modules.json")
-    monkeypatch.setattr(aegis, "sync_modules", lambda modules: None)
+    monkeypatch.setattr(aegis, "sync_modules", lambda modules: True)
     monkeypatch.setattr(aegis, "settings", lambda: {})
     monkeypatch.setattr(aegis, "detect_runtime", lambda cfg: "docker")
 
@@ -803,21 +803,20 @@ def test_the_lean_worker_is_isolated_like_a_sandbox(repo_root):
     assert "\nUSER 10001\n" in dockerfile
 
 
-def test_the_guard_turns_lean_on_with_the_same_setting(repo_root):
+def test_the_guard_waits_for_no_module(repo_root):
     import yaml
 
+    services = yaml.safe_load((repo_root / "docker-compose.yml").read_text(encoding="utf-8"))["services"]
+    guard = services["mcp-guard-proxy"]
+    assert guard["depends_on"] == ["model-router"]  # Compose refuses a dependency whose profile is off
     servers = yaml.safe_load((repo_root / "config" / "mcp-servers.yaml").read_text(encoding="utf-8"))["servers"]
-    assert servers["lean"]["enabled"] is False and servers["lean"]["enabled_env"] == "AEGIS_LEAN_ENABLED"
-    guard = yaml.safe_load((repo_root / "docker-compose.yml").read_text(encoding="utf-8"))["services"][
-        "mcp-guard-proxy"
-    ]
-    assert guard["environment"]["AEGIS_LEAN_ENABLED"] == "${AEGIS_LEAN_ENABLED:-false}"
+    assert set(servers) == {"github", "web"}
 
 
 def test_up_leaves_lean_off_unless_enabled(fake_up):
     assert aegis.main(["up", "--no-inference", "--no-build"]) == 0
     up = next(env for args, env in fake_up if args[0] == "up")
-    assert "lean" not in up.get("COMPOSE_PROFILES", "").split(",") and "AEGIS_LEAN_ENABLED" not in up
+    assert "lean" not in up["COMPOSE_PROFILES"].split(",")
     assert any(args[:4] == ("--profile", "lean", "rm", "--stop") for args, _ in fake_up)  # stopped if running
 
 
@@ -825,7 +824,7 @@ def test_up_starts_lean_when_enabled(fake_up, monkeypatch):
     monkeypatch.setattr(aegis, "settings", lambda: {"AEGIS_LEAN_ENABLED": "true"})
     assert aegis.main(["up", "--no-inference", "--no-build"]) == 0
     up = next(env for args, env in fake_up if args[0] == "up")
-    assert "lean" in up["COMPOSE_PROFILES"].split(",") and up["AEGIS_LEAN_ENABLED"] == "true"
+    assert {"lean", "workbench"} <= set(up["COMPOSE_PROFILES"].split(","))
 
 
 def test_lean_enable_and_disable_write_env(monkeypatch, tmp_path):

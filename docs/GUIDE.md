@@ -161,8 +161,8 @@ downloads a small NLI model (293 MB) into `models/auditor/nli`. With it there, a
 support. It is a score, so read what it flags rather than trusting it blindly; delete the folder to
 turn it off.
 
-**Optional: check proofs with Lean 4.** `python aegis.py lean enable` turns on a Lean worker (its
-image is about 4.5 GB), from the next `python aegis.py up`. The verifier agent then checks a
+**Optional: check proofs with Lean 4.** `python aegis.py lean enable` turns on the Lean module (its
+worker's image is about 4.5 GB), from the next `python aegis.py up`. The verifier agent then checks a
 mathematical claim by proving it in Lean: `lean__check_theorem` says `proved` only if Lean accepts
 the proof with no `sorry` and no extra axiom, and points at the line and column where a proof fails.
 `python aegis.py lean mathlib` adds Mathlib (about 7.3 GB on disk), fetched by a separate container;
@@ -170,7 +170,8 @@ the worker itself has no network. With Mathlib, the worker can use up to 8 GB of
 
 To have Lean only for a while, `python aegis.py module load lean` starts it without restarting anything, and
 `module unload lean` stops it ([modules](design/modules.md)). The first load needs `--build`. Open a new chat to
-see its tools.
+see its tools. The code, math and writing tools are a module too, `workbench`, which `up` loads:
+`python aegis.py module unload workbench` takes them away until you load it again or run `down`.
 
 `config/models.toml` pins every file by repository, name, size and SHA-256, so a file that changes
 upstream is refused rather than run. Read each model's license before you use it; all the files
