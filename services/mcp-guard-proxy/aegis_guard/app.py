@@ -118,7 +118,7 @@ async def lifespan(app: FastAPI):
         goal_spec,
         app.state.goals,
         app.state.upstreams,
-        roles=lambda: kernel_policy.roles,
+        roles=lambda: app.state.modules.policy.roles,
         stopped=lambda chat: _stopped(app, chat),
     )
     escalate = app.state.escalation

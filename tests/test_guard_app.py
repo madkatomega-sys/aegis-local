@@ -1191,9 +1191,9 @@ def reader_role(guard):
     """A subagent role that may read GitHub issues and patch, to run the injection fixture through a tree."""
     from aegis_guard.policy import Role
 
-    policy = app.state.policy
+    policy = app.state.modules.policy
     roles = {**policy.roles, "reader": Role("reader", ("github__get_issue", "code__apply_patch"), 20)}
-    app.state.policy = dataclasses.replace(policy, roles=roles)
+    app.state.modules.policy = dataclasses.replace(policy, roles=roles)
     return guard
 
 
@@ -1917,7 +1917,7 @@ def test_the_auditor_is_asked_only_on_a_failing_streak(auditor):
 
 def test_models_never_see_or_call_the_similarity_tool(auditor):
     client, _ = auditor
-    policy = app.state.policy
+    policy = app.state.modules.policy
     assert not policy.is_visible("writing__chain_similarity") and policy.is_visible("writing__search")
     session = open_session(client)
     refused = call(client, session, "writing__chain_similarity", {"texts": ["a", "b"]})
