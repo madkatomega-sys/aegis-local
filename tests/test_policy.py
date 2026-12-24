@@ -1,10 +1,12 @@
+import contextlib
 import fnmatch
 import json
+import sqlite3
 
 import pytest
 import yaml
 
-from aegis_guard.ledger import Decision, Ledger
+from aegis_guard.ledger import Decision, Ledger, Place
 from aegis_guard.policy import Action, Policy, SessionTaint
 from aegis_guard.quarantine import (
     BEGIN,
@@ -575,3 +577,21 @@ def test_each_subagent_has_a_role_with_the_tools_opencode_gives_it(policy, repo_
 def test_a_bad_role_is_refused(roles):
     with pytest.raises(ValueError, match="roles"):
         Policy.from_dict({"roles": roles})
+
+
+def test_a_ledger_from_before_traces_gains_their_columns(tmp_path):
+    path = tmp_path / "ledger.sqlite"
+    with contextlib.closing(sqlite3.connect(path)) as db:
+        db.execute(
+            "CREATE TABLE events (id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL NOT NULL, session TEXT NOT NULL, "
+            "tool TEXT NOT NULL, digest TEXT NOT NULL, decision TEXT NOT NULL, rule TEXT, reason TEXT, ok INTEGER, "
+            "result_digest TEXT, tainted INTEGER NOT NULL DEFAULT 0)"
+        )
+        db.execute("INSERT INTO events (ts, session, tool, digest, decision) VALUES (1, 'c:old', 't', 'd', 'allow')")
+        db.commit()
+    ledger = Ledger(path)
+    ledger.log(session="c:new", tool="t", digest="d", decision="allow", place=Place("new", "top"), marks=["private"])
+    assert ledger.tree_of("old") == "" and ledger.tree_of("new") == "top"
+    assert [(row["chat"], row["marks"]) for row in ledger.calls(tree="top")] == [("new", ["private"])]
+    ledger.close()
+    Ledger(path).close()  # and opening it again changes nothing

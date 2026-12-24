@@ -72,6 +72,7 @@ TOKENS = STATE / "tokens.env"
 IMAGES = STATE / "images.env"
 PROFILES = ROOT / "config" / "profiles"
 MODULES = ROOT / "config" / "modules"
+TRACES = STATE / "traces"
 CHECKS = STATE / "checks"  # what `module check` adds to docker-compose.yml, one file per module
 MODULES_LOADED = STATE / "modules.json"  # what `module load` and `unload` changed; `up` keeps it, `down` forgets it
 MODELS_FILE = ROOT / "config" / "models.toml"
@@ -1356,12 +1357,13 @@ def _admin(path: str, method: str = "GET", body: Any = None, timeout: float = 5.
     try:
         return http_json(f"{GUARD}{path}", method=method, token=token, body=body, timeout=timeout)
     except urllib.error.HTTPError as exc:
-        if path.startswith(("/admin/goals", "/admin/modules", "/admin/policy")):
+        if path.startswith(("/admin/goals", "/admin/modules", "/admin/policy", "/admin/trace")):
             try:
                 message = json.loads(exc.read() or b"{}").get("error")
             except ValueError:
                 message = None
-            die(message or f"guard returned HTTP {exc.code} for {path}")
+            older = "; `python aegis.py up` rebuilds an older guard" if exc.code == 404 else ""
+            die(message or f"guard returned HTTP {exc.code} for {path}{older}")
         if exc.code in (404, 409) and path.startswith("/admin/approvals/"):
             approval_id = path.split("/")[3]
             try:
@@ -1919,6 +1921,40 @@ def cmd_goal(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_trace(args: argparse.Namespace) -> int:
+    """Write one run as JSONL (K7, docs/design/trace.md): a goal's, or a chat's with its subagents."""
+    events = []
+    for file in args.events:
+        try:
+            text = Path(file).read_text(encoding="utf-8")
+        except (OSError, ValueError) as exc:
+            die(f"can't read {file}: {exc}")
+        for number, line in enumerate(text.splitlines(), 1):
+            try:
+                events += [json.loads(line)] if line.strip() else []
+            except ValueError:
+                die(f"{file}, line {number}: not JSON")
+    subject = {"goal" if args.id.startswith("g-") else "chat": args.id}
+    lines = _admin("/admin/trace", method="POST", body={**subject, "events": events}, timeout=60)["lines"]
+    text = "".join(json.dumps(line, ensure_ascii=False) + "\n" for line in lines)
+    if args.out == "-":
+        sys.stdout.write(text)
+        return 0
+    out = Path(args.out) if args.out else TRACES / f"{re.sub(r'[^A-Za-z0-9_-]', '_', args.id)}.jsonl"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(text, encoding="utf-8", newline="\n")
+    about, counts = lines[0]["data"], {}
+    for line in lines[1:]:
+        what = line["data"]["decision"] if line["kind"] == "call" else line["kind"]
+        counts[what] = counts.get(what, 0) + 1
+    print(f"{out}: {len(lines)} lines; " + ", ".join(f"{count} {what}" for what, count in sorted(counts.items())))
+    if about.get("goal_logs_cut"):
+        print(f"the log of {', '.join(about['goal_logs_cut'])} has dropped its oldest entries")
+    if about.get("module_events_of_other_runs"):
+        print(f"{about['module_events_of_other_runs']} module event(s) belong to other runs and were left out")
+    return 0
+
+
 def cmd_decide(args: argparse.Namespace) -> int:
     verdict = "approve" if args.command == "approve" else "deny"
     result = _admin(f"/admin/approvals/{args.id}/{verdict}", method="POST")
@@ -2403,6 +2439,12 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--tool-calls", type=int, default=0)
     g.add_argument("--rounds", type=int, default=0)
     p.set_defaults(func=cmd_goal)
+
+    p = sub.add_parser("trace", help="write one run, a goal's or a chat's, as a JSONL file (docs/design/trace.md)")
+    p.add_argument("id", help="a goal's ID (g-...), or a chat's: its whole tree is in the trace")
+    p.add_argument("--out", help="the file to write, or - for the terminal (default: .aegis/traces/ID.jsonl)")
+    p.add_argument("--events", metavar="FILE", action="append", default=[], help="add events a module recorded")
+    p.set_defaults(func=cmd_trace)
 
     p = sub.add_parser("reset", help="resume a paused session (only needed without the chat plugin)")
     p.add_argument("session")

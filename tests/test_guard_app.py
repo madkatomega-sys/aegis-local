@@ -22,7 +22,7 @@ import pytest
 import yaml
 from fastapi.testclient import TestClient
 
-from aegis_guard import chat, escalation
+from aegis_guard import chat, contracts, escalation
 from aegis_guard.app import app
 from aegis_guard.breaker import CycleBreaker
 from aegis_guard.escalation import EscalationConfig
@@ -1924,3 +1924,145 @@ def test_models_never_see_or_call_the_similarity_tool(auditor):
     session = open_session(client)
     refused = call(client, session, "writing__chain_similarity", {"texts": ["a", "b"]})
     assert refused["isError"]
+
+
+# -- one trace per run (K7) ------------------------------------------------------------------------------
+
+
+def trace_of(client: TestClient, status: int = 200, **asked: Any) -> list[dict]:
+    answer = client.post("/admin/trace", json=asked, headers={"Authorization": f"Bearer {ADMIN_TOKEN}"})
+    assert answer.status_code == status, answer.text
+    return answer.json().get("lines") or [answer.json()]
+
+
+def told(result: dict) -> str:
+    """What a chat was told became of its call."""
+    said = text_of(result)
+    for start, decision in (("Held", "hold"), ("Denied", "deny"), ("Refused", "refuse"), ("Paused", "trip")):
+        if f"[AEGIS] {start}" in said:
+            return decision
+    return "error" if "failed. Its error text" in said else "allow"
+
+
+def test_a_hierarchys_decisions_are_rebuilt_from_its_trace_alone(guard):
+    client, fakes = guard
+    goal_id = new_goal(client, TWO_TASKS)
+    connection = open_session(client)
+    happened: list[tuple] = []  # (chat, message, tool, decision, approval), as each chat was told
+    admin = {"Authorization": f"Bearer {ADMIN_TOKEN}"}
+    roles = {"lead": "planner", "bld": "builder", "ver": "verifier"}
+
+    def does(chat_id: str, tool: str, arguments: dict, turn: str = "msg_1") -> str:
+        parent = "" if chat_id == "lead" else "lead"
+        signed = tree(chat_id, arguments, parent=parent, root=parent, role=roles[chat_id], turn=turn)
+        result = call(client, connection, tool, signed)
+        approval = re.search(r"approval \(id (\w+)\)", text_of(result))
+        happened.append((chat_id, turn, tool, told(result), approval and approval[1]))
+        return approval[1] if approval else ""
+
+    def patch(name: str) -> dict:
+        return {"diff": FIX_APP + name}
+
+    does("lead", "goal__read", {"goal": goal_id})
+    does("lead", "goal__brief", brief())
+    does("lead", "goal__brief", brief(role="verifier", task="lint"))
+    does("bld", "code__read_file", {"path": "src/app.py"})
+    does("bld", "code__apply_patch", patch("1"))
+    does("ver", "code__apply_patch", patch("2"))  # not a verifier's tool
+    does("bld", "code__apply_patch", {"diff": FIX_APP.replace("app.py", "other.py")})  # not its brief's file
+    does("lead", "github__get_issue", {"number": 7})  # and now the tree is tainted
+    yes = does("bld", "code__apply_patch", patch("3"))
+    client.post(f"/admin/approvals/{yes}/approve", headers=admin)
+    does("bld", "code__apply_patch", patch("3"))
+    no = does("bld", "code__apply_patch", patch("4"))
+    client.post(f"/admin/approvals/{no}/deny", headers=admin)
+    fakes.error = "boom"
+    for number in range(5):
+        does("lead", "github__get_issue", {"number": number})
+    does("lead", "code__read_file", {"path": "a"})  # five failures in a row: the lead is stopped
+    does("bld", "code__read_file", {"path": "src/app.py"})  # and so is the chat below it
+    does("lead", "code__read_file", {"path": "a"}, turn="msg_2")  # until the user writes again
+    assert {h[3] for h in happened} == {"allow", "deny", "hold", "error", "trip"}
+
+    lines = [json.loads(json.dumps(line)) for line in trace_of(client, goal=goal_id)]
+    assert all(contracts.event_problems(line) == [] for line in lines)
+    assert [line["ts"] for line in lines] == sorted(line["ts"] for line in lines)
+    assert lines[0]["kind"] == "run" and lines[0]["data"]["calls"] == len(happened)
+    calls = [line for line in lines if line["kind"] == "call"]
+    asked = [line["data"] for line in lines if line["kind"] == "approval"]
+
+    held = {a["approval"] for a in asked if a["status"] == "asked"}
+    rebuilt = [
+        (c["data"]["chat"], c["turn"], c["data"]["tool"], c["data"]["decision"],
+         c["data"].get("approval") if c["data"]["decision"] == "hold" else None)
+        for c in calls
+    ]  # fmt: skip
+    assert rebuilt == happened
+    # Who worked for whom, as what, and to which brief.
+    placed = {c["data"]["chat"]: (c["data"].get("parent"), c["data"]["role"], c["data"].get("brief")) for c in calls}
+    assert placed == {
+        "lead": (None, "planner", None),
+        "bld": ("lead", "builder", "b1"),
+        "ver": ("lead", "verifier", None),  # it never got as far as taking its brief
+    }
+    assert {line["tree"] for line in calls} == {"lead"}
+    # The approvals: asked, decided, and the one that was used, by which call.
+    assert held == {yes, no}
+    assert {a["approval"]: a["status"] for a in asked if a["status"] != "asked"} == {yes: "approved", no: "denied"}
+    used = [c for c in calls if c["data"].get("approval") == yes and c["data"]["decision"] == "allow"]
+    assert len(used) == 1 and used[0]["data"]["digest"] == next(a["digest"] for a in asked if a["approval"] == yes)
+    # Taint: every decision after the mark was made in a tainted tree, and none before it.
+    first = next(n for n, c in enumerate(calls) if "untrusted:github" in c["data"].get("marks", []))
+    assert calls[first]["data"]["tool"] == "github__get_issue"
+    assert [c["data"]["tainted"] for c in calls] == [n >= first for n in range(len(calls))]
+    # Why each refusal happened, the breaker's stop included.
+    rules = [c["data"].get("rule") for c in calls if c["data"]["decision"] in ("deny", "trip")]
+    assert rules == ["role", "misalignment", "failures", "failures"]
+    # The goal's log, with the message each entry came after.
+    entries = [(g["data"]["entry"], g["turn"]) for g in lines if g["kind"] == "goal"]
+    assert entries[0] == ("created", None) and ("round", "msg_1") in entries and ("failure", "msg_1") in entries
+    text = json.dumps(lines)
+    assert FIX_APP.splitlines()[-1] not in text and CLIENT_TOKEN not in text  # no arguments, no tokens
+
+
+def test_a_chats_trace_is_its_tree_and_no_other(guard):
+    client, _ = guard
+    connection = open_session(client)
+    call(client, connection, "code__read_file", tree("lead", {"path": "a"}, turn="msg_1"))
+    call(client, connection, "code__review_checks", child("rev", {}))
+    call(client, connection, "code__read_file", tree("other", {"path": "b"}, turn="msg_9"))
+    call(client, connection, "code__read_file", {"path": "c"})
+    for asked in ("lead", "rev"):  # a subagent's trace is the run it was part of
+        assert [c["data"]["chat"] for c in trace_of(client, chat=asked)[1:]] == ["lead", "rev"]
+    assert [c["data"]["chat"] for c in trace_of(client, chat=connection)[1:]] == [connection]  # no chat tag
+    assert "no calls are recorded" in trace_of(client, 404, chat="nobody")[0]["error"]
+    assert "no goal" in trace_of(client, 404, goal="g-000000")[0]["error"]
+
+
+def test_a_modules_events_take_their_places_in_a_trace(guard):
+    client, _ = guard
+    connection = open_session(client)
+    for path in ("a", "b"):
+        call(client, connection, "code__read_file", tree("lead", {"path": path}, turn="msg_1"))
+    first, second = (line["ts"] for line in trace_of(client, chat="lead")[1:])
+
+    def event(**change: Any) -> dict:
+        given = {"v": 1, "ts": (first + second) / 2, "source": "robot", "kind": "stall", "tree": None, "turn": None}
+        return {**given, "data": {}, **change}
+
+    events = [event(), event(tree="lead", ts=second + 9), event(tree="other"), event(ts=second + 9)]
+    lines = trace_of(client, chat="lead", events=events)
+    assert [line["source"] for line in lines] == ["guard", "guard", "robot", "guard", "robot"]
+    assert lines[0]["data"]["module_events"] == 2 and lines[0]["data"]["module_events_of_other_runs"] == 2
+    assert "event 1: kind must be" in trace_of(client, 400, chat="lead", events=[event(kind="tick")])[0]["error"]
+    forged = event(source="guard", kind="call")  # a recording can't add to what the guard decided
+    assert "the guard's own" in trace_of(client, 400, chat="lead", events=[forged])[0]["error"]
+
+
+def test_a_trace_is_the_admins_and_needs_one_subject(guard):
+    client, _ = guard
+    answer = client.post("/admin/trace", json={"chat": "a"}, headers={"Authorization": f"Bearer {CLIENT_TOKEN}"})
+    assert answer.status_code == 401
+    for body in ({}, {"goal": "g-1", "chat": "a"}, {"chat": 7}, {"chat": "a", "events": "x"}, []):
+        answer = client.post("/admin/trace", json=body, headers={"Authorization": f"Bearer {ADMIN_TOKEN}"})
+        assert answer.status_code == 400, body
